@@ -340,12 +340,24 @@
     /** M6: a point dispatch's own coordinates ride along (meshPendingDispatches()'s dest) - very often brand new, unlike a sector the phone likely already has cached. */
     function sendDispatchOverMesh(node, dispatchId) {
         const d = (state.dispatchPicker.dispatches || []).find(x => x.id === dispatchId);
-        write(MP.encodeToRadioPacket({
-            to: node, portnum: MP.PORT.PRIVATE,
-            payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.DISPATCH_ASSIGN, orderId: dispatchId, dest: d ? d.dest : null}),
-            id: (Math.random() * 0xffffffff) >>> 0 || 1,
-        })).then(() => message(t('mesh.toast_dispatch_sent', {id: dispatchId}), 'text-success'))
-            .catch(e => message((e && e.message) || t('common.failed'), 'text-danger'));
+        const dest = d ? d.dest : null;
+        const payload = MP.encodeOrderMsg({type: MP.ORDER_MSG.DISPATCH_ASSIGN, orderId: dispatchId, dest});
+        const bytes = MP.encodeToRadioPacket({to: node, portnum: MP.PORT.PRIVATE, payload, id: (Math.random() * 0xffffffff) >>> 0 || 1});
+        // TEMPORARY, remove once the downlink field test is done: confirms the
+        // click reached here at all, what dest was actually found, and whether
+        // the write to this laptop's own node succeeded or threw - the
+        // uplink (phone -> laptop) is proven working, but nothing has yet
+        // confirmed this direction (laptop -> phone) on real hardware.
+        const hex = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join(' ');
+        console.debug('[mesh-gateway] sendDispatchOverMesh: node=' + MP.nodeHex(node) + ' dispatchId=' + dispatchId
+            + ' dest=' + JSON.stringify(dest) + ' bytes(' + bytes.length + ')=' + hex);
+        write(bytes).then(() => {
+            console.debug('[mesh-gateway] sendDispatchOverMesh: write() resolved');
+            message(t('mesh.toast_dispatch_sent', {id: dispatchId}), 'text-success');
+        }).catch(e => {
+            console.debug('[mesh-gateway] sendDispatchOverMesh: write() threw', e);
+            message((e && e.message) || t('common.failed'), 'text-danger');
+        });
     }
 
     // ── The window ──────────────────────────────────────────────────────────
