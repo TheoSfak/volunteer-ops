@@ -302,18 +302,47 @@ function meshOrderLabel(string $orderType, ?string $taskText): string {
     return $label;
 }
 
-/** This person's orders on $missionId not yet acknowledged - what a LoRa notify is for; newest first, capped. */
+/**
+ * This person's orders on $missionId not yet acknowledged - what a LoRa notify
+ * is for; newest first, capped. A 'route' order's first waypoint rides along
+ * as `dest` (M5, 2026-11-30): the one piece of a route worth a volunteer's
+ * phone knowing immediately while still offline is where to start walking,
+ * never the rest of the stops or their instructions.
+ */
 function meshPendingOrders(int $missionId, int $userId): array {
     $rows = dbFetchAll(
-        "SELECT o.id, o.order_type, o.task_text
+        "SELECT o.id, o.order_type, o.task_text, w.lat AS dest_lat, w.lng AS dest_lng
            FROM mission_order_recipients r
            JOIN mission_orders o ON o.id = r.order_id
+      LEFT JOIN mission_routes mr ON mr.order_id = o.id
+      LEFT JOIN mission_route_waypoints w ON w.route_id = mr.id
+            AND w.seq = (SELECT MIN(seq) FROM mission_route_waypoints WHERE route_id = mr.id)
           WHERE o.mission_id = ? AND r.user_id = ? AND r.acknowledged_at IS NULL
           ORDER BY o.created_at DESC
           LIMIT 20",
         [$missionId, $userId]
     );
-    return array_map(fn($r) => ['id' => (int) $r['id'], 'label' => meshOrderLabel($r['order_type'], $r['task_text'])], $rows);
+    return array_map(fn($r) => [
+        'id' => (int) $r['id'],
+        'label' => meshOrderLabel($r['order_type'], $r['task_text']),
+        'dest' => $r['dest_lat'] !== null ? ['kind' => 'point', 'lat' => (float) $r['dest_lat'], 'lng' => (float) $r['dest_lng']] : null,
+    ], $rows);
+}
+
+/** This person's own team's sector assignments not yet acknowledged - the sector-assign counterpart of meshPendingOrders(). */
+function meshPendingSectors(int $missionId, int $userId): array {
+    $teamId = getUserTeamIdForMission($missionId, $userId);
+    if ($teamId === null) {
+        return [];
+    }
+    $rows = dbFetchAll(
+        "SELECT id, label FROM mission_search_sectors
+          WHERE mission_id = ? AND team_id = ? AND acknowledged_at IS NULL
+          ORDER BY id DESC
+          LIMIT 20",
+        [$missionId, $teamId]
+    );
+    return array_map(fn($r) => ['id' => (int) $r['id'], 'label' => (string) $r['label']], $rows);
 }
 
 /** Bind a node to a person (replacing whoever had it). False when the number is not a node number. */

@@ -247,9 +247,21 @@
         if (msg.type === 'myInfo') { state.myNum = msg.nodeNum; return; }
         if (msg.type !== 'packet' || !msg.packet || msg.packet.portnum !== MP.PORT.PRIVATE) return;
         const order = MP.decodeOrderMsg(msg.packet.payload);
-        if (!order || order.type !== MP.ORDER_MSG.NOTIFY) return;
-        log('order notify received: #' + order.orderId);
-        if (host && typeof host.onOrderNotify === 'function') host.onOrderNotify(order.orderId);
+        if (!order) return;
+        // M5: a sector assignment is its own kind, not an order - it acks through
+        // mission_search_sectors.acknowledged_at/by (its own existing column,
+        // already how an in-app sector ack works), never mission_orders, so it
+        // cannot share ORDER_MSG.NOTIFY/ACK without conflating two different
+        // ack targets under one id.
+        if (order.type === MP.ORDER_MSG.SECTOR_ASSIGN) {
+            log('sector assigned: #' + order.orderId);
+            if (host && typeof host.onSectorAssigned === 'function') host.onSectorAssigned(order.orderId);
+            sendSectorAck(order.orderId);
+            return;
+        }
+        if (order.type !== MP.ORDER_MSG.NOTIFY) return;
+        log('order notify received: #' + order.orderId + (order.dest ? ' dest=' + JSON.stringify(order.dest) : ''));
+        if (host && typeof host.onOrderNotify === 'function') host.onOrderNotify(order.orderId, order.dest);
         sendOrderAck(order.orderId);
     }
 
@@ -262,6 +274,18 @@
             log('order ack sent: #' + orderId);
         } catch (e) {
             log('order ack failed: ' + (e && e.message ? e.message : e));
+        }
+    }
+
+    async function sendSectorAck(sectorId) {
+        try {
+            const payload = MP.encodeOrderMsg({type: MP.ORDER_MSG.SECTOR_ACK, orderId: sectorId});
+            const id = (Math.random() * 0xffffffff) >>> 0 || 1;
+            const bytes = MP.encodeToRadioPacket({portnum: MP.PORT.PRIVATE, payload, id});
+            await writeToRadio(bytes);
+            log('sector ack sent: #' + sectorId);
+        } catch (e) {
+            log('sector ack failed: ' + (e && e.message ? e.message : e));
         }
     }
 

@@ -275,25 +275,60 @@ test('encodeToRadioPacket is unframed: the node reads it back as a plain MeshPac
 // round trip and the exact wire size (every byte counts on a shared radio).
 test('encodeOrderMsg/decodeOrderMsg round-trips type and a 32-bit order id', () => {
     const bytes = M.encodeOrderMsg({type: M.ORDER_MSG.NOTIFY, orderId: 42});
-    assert.equal(bytes.length, 5, 'one type byte + a 4-byte id, nothing more');
-    assert.deepEqual(M.decodeOrderMsg(bytes), {type: M.ORDER_MSG.NOTIFY, orderId: 42});
+    assert.equal(bytes.length, 6, 'type byte + 4-byte id + a 1-byte "no destination" tail');
+    assert.deepEqual(M.decodeOrderMsg(bytes), {type: M.ORDER_MSG.NOTIFY, orderId: 42, dest: null});
 
     const big = M.encodeOrderMsg({type: M.ORDER_MSG.ACK, orderId: 0xfffffffe});
+    assert.equal(big.length, 5, 'ACK never carries a destination');
     assert.deepEqual(M.decodeOrderMsg(big), {type: M.ORDER_MSG.ACK, orderId: 0xfffffffe});
 });
 
-test('decodeOrderMsg refuses anything that is not exactly 5 bytes', () => {
-    assert.equal(M.decodeOrderMsg(null), null);
-    assert.equal(M.decodeOrderMsg(Uint8Array.of(1, 2, 3)), null);
-    assert.equal(M.decodeOrderMsg(Uint8Array.of(1, 2, 3, 4, 5, 6)), null);
+// M5 (2026-11-30): a NOTIFY can point somewhere - a sector by id (the volunteer's
+// own phone already has its geometry cached from before going offline, in the
+// common case) or a bare point (a route order's first waypoint).
+test('encodeOrderMsg/decodeOrderMsg carries a sector destination', () => {
+    const bytes = M.encodeOrderMsg({type: M.ORDER_MSG.NOTIFY, orderId: 5, dest: {kind: 'sector', sectorId: 91}});
+    assert.equal(bytes.length, 10);
+    assert.deepEqual(M.decodeOrderMsg(bytes), {type: M.ORDER_MSG.NOTIFY, orderId: 5, dest: {kind: 'sector', sectorId: 91}});
 });
 
-test('an order notify travels end to end through the same ToRadio/MeshPacket path as a position', () => {
-    const payload = M.encodeOrderMsg({type: M.ORDER_MSG.NOTIFY, orderId: 123456});
+test('encodeOrderMsg/decodeOrderMsg carries a point destination, same precision as a position fix', () => {
+    const bytes = M.encodeOrderMsg({type: M.ORDER_MSG.NOTIFY, orderId: 6, dest: {kind: 'point', lat: 35.338712, lng: 25.144511}});
+    assert.equal(bytes.length, 14);
+    const back = M.decodeOrderMsg(bytes);
+    assert.equal(back.type, M.ORDER_MSG.NOTIFY);
+    assert.ok(Math.abs(back.dest.lat - 35.338712) < 1e-6);
+    assert.ok(Math.abs(back.dest.lng - 25.144511) < 1e-6);
+});
+
+test('SECTOR_ASSIGN/SECTOR_ACK round-trip the same 5-byte shape as ACK, no destination field at all', () => {
+    const assign = M.encodeOrderMsg({type: M.ORDER_MSG.SECTOR_ASSIGN, orderId: 14});
+    assert.equal(assign.length, 5);
+    assert.deepEqual(M.decodeOrderMsg(assign), {type: M.ORDER_MSG.SECTOR_ASSIGN, orderId: 14});
+
+    const ack = M.encodeOrderMsg({type: M.ORDER_MSG.SECTOR_ACK, orderId: 14});
+    assert.deepEqual(M.decodeOrderMsg(ack), {type: M.ORDER_MSG.SECTOR_ACK, orderId: 14});
+});
+
+test('decodeOrderMsg refuses anything too short, an unknown type, or a mismatched destination tail', () => {
+    assert.equal(M.decodeOrderMsg(null), null);
+    assert.equal(M.decodeOrderMsg(Uint8Array.of(1, 2, 3)), null);
+    assert.equal(M.decodeOrderMsg(Uint8Array.of(99, 0, 0, 0, 1)), null, 'not one of our four types');
+    // ACK/SECTOR_* must be exactly 5 bytes - extra bytes are not a destination they can have.
+    assert.equal(M.decodeOrderMsg(Uint8Array.of(M.ORDER_MSG.ACK, 0, 0, 0, 1, 0)), null);
+    // A NOTIFY tail that claims SECTOR but is the wrong length is dropped, not misread.
+    assert.deepEqual(
+        M.decodeOrderMsg(Uint8Array.of(M.ORDER_MSG.NOTIFY, 0, 0, 0, 1, M.ORDER_DEST.SECTOR, 0, 0)),
+        {type: M.ORDER_MSG.NOTIFY, orderId: 1, dest: null}
+    );
+});
+
+test('an order notify with a sector destination travels end to end through the same ToRadio/MeshPacket path as a position', () => {
+    const payload = M.encodeOrderMsg({type: M.ORDER_MSG.NOTIFY, orderId: 123456, dest: {kind: 'sector', sectorId: 7}});
     const bytes = M.encodeToRadioPacket({portnum: M.PORT.PRIVATE, payload, id: 7, to: 0x570dee8c});
     const inner = bytes.slice(2);
     const pkt = M.decodeMeshPacket(inner);
     assert.equal(pkt.portnum, M.PORT.PRIVATE);
     assert.equal(pkt.to, 0x570dee8c);
-    assert.deepEqual(M.decodeOrderMsg(pkt.payload), {type: M.ORDER_MSG.NOTIFY, orderId: 123456});
+    assert.deepEqual(M.decodeOrderMsg(pkt.payload), {type: M.ORDER_MSG.NOTIFY, orderId: 123456, dest: {kind: 'sector', sectorId: 7}});
 });

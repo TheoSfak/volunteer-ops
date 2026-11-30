@@ -359,24 +359,72 @@
     }
 
     // ── M4: orders over the radio (PORT.PRIVATE) ────────────────────────────
-    // Not a Meshtastic message - ours alone, so no protobuf, just 5 bytes: one
-    // type byte and the order id as a plain big-endian uint32. LoRa airtime is
-    // scarce and shared, so this carries only enough to look the order up
-    // server-side once the result reaches it - never the order's own text.
-    const ORDER_MSG = {NOTIFY: 1, ACK: 2};
+    // Not a Meshtastic message - ours alone, so no protobuf. One type byte and
+    // a plain big-endian uint32 id, same shape for all four kinds - ACK and
+    // SECTOR_ACK are always exactly that, 5 bytes. NOTIFY alone may carry a
+    // few more bytes naming where to go (M5, 2026-11-30): LoRa airtime is
+    // scarce and shared, so even this stays a handful of numbers, never the
+    // order's own text, and a volunteer whose node is offline still looks the
+    // order up server-side once back online, same as before.
+    const ORDER_MSG = {NOTIFY: 1, ACK: 2, SECTOR_ASSIGN: 3, SECTOR_ACK: 4};
+    // A NOTIFY's optional destination, appended after the 5-byte head.
+    // SECTOR_ASSIGN/SECTOR_ACK need no destination of their own - the id IS
+    // the sector, there is nowhere else it could point.
+    const ORDER_DEST = {NONE: 0, SECTOR: 1, POINT: 2};
 
-    /** {type, orderId} -> 5 bytes, to go as the Data.payload of a PORT.PRIVATE packet. */
+    /** {type, orderId, dest?} -> bytes, to go as the Data.payload of a PORT.PRIVATE packet.
+     * dest (NOTIFY only): null/omitted, {kind:'sector', sectorId}, or {kind:'point', lat, lng}. */
     function encodeOrderMsg(m) {
-        const out = new Uint8Array(5);
-        out[0] = m.type & 0xff;
-        new DataView(out.buffer).setUint32(1, m.orderId >>> 0, false);
-        return out;
+        const head = new Uint8Array(5);
+        head[0] = m.type & 0xff;
+        new DataView(head.buffer).setUint32(1, m.orderId >>> 0, false);
+        if (m.type !== ORDER_MSG.NOTIFY) return head;
+
+        const dest = m.dest;
+        let tail;
+        if (!dest) {
+            tail = Uint8Array.of(ORDER_DEST.NONE);
+        } else if (dest.kind === 'sector') {
+            tail = new Uint8Array(5);
+            tail[0] = ORDER_DEST.SECTOR;
+            new DataView(tail.buffer).setUint32(1, dest.sectorId >>> 0, false);
+        } else if (dest.kind === 'point') {
+            tail = new Uint8Array(9);
+            tail[0] = ORDER_DEST.POINT;
+            const dv = new DataView(tail.buffer);
+            dv.setInt32(1, Math.round(dest.lat * 1e7), false);
+            dv.setInt32(5, Math.round(dest.lng * 1e7), false);
+        } else {
+            tail = Uint8Array.of(ORDER_DEST.NONE);
+        }
+        return concat([head, tail]);
     }
 
-    /** The reverse, or null for anything that is not 5 bytes of ours. */
+    /**
+     * The reverse. {type, orderId} for ACK/SECTOR_ASSIGN/SECTOR_ACK (exactly 5
+     * bytes); {type, orderId, dest} for NOTIFY, dest null when there was none
+     * or the tail could not be read. null for anything not ours.
+     */
     function decodeOrderMsg(bytes) {
-        if (!bytes || bytes.length !== 5) return null;
-        return {type: bytes[0], orderId: new DataView(bytes.buffer, bytes.byteOffset, 5).getUint32(1, false)};
+        if (!bytes || bytes.length < 5) return null;
+        const type = bytes[0];
+        if (type !== ORDER_MSG.NOTIFY && type !== ORDER_MSG.ACK
+            && type !== ORDER_MSG.SECTOR_ASSIGN && type !== ORDER_MSG.SECTOR_ACK) return null;
+        const orderId = new DataView(bytes.buffer, bytes.byteOffset, 5).getUint32(1, false);
+        if (type !== ORDER_MSG.NOTIFY) {
+            return bytes.length === 5 ? {type, orderId} : null;
+        }
+        if (bytes.length === 5) return {type, orderId, dest: null};
+        const destKind = bytes[5];
+        if (destKind === ORDER_DEST.SECTOR && bytes.length === 10) {
+            const sectorId = new DataView(bytes.buffer, bytes.byteOffset + 6, 4).getUint32(0, false);
+            return {type, orderId, dest: {kind: 'sector', sectorId}};
+        }
+        if (destKind === ORDER_DEST.POINT && bytes.length === 14) {
+            const dv = new DataView(bytes.buffer, bytes.byteOffset + 6, 8);
+            return {type, orderId, dest: {kind: 'point', lat: dv.getInt32(0, false) / 1e7, lng: dv.getInt32(4, false) / 1e7}};
+        }
+        return {type, orderId, dest: null};
     }
 
     // ── What the gateway makes of it ────────────────────────────────────────
@@ -426,7 +474,7 @@
     }
 
     const api = {
-        START1, START2, MAX_FRAME, PORT, BLE, ORDER_MSG,
+        START1, START2, MAX_FRAME, PORT, BLE, ORDER_MSG, ORDER_DEST,
         frame, FrameReader, encodeWantConfig, encodeHeartbeat, encodeDisconnect, wakeBytes,
         decodeFromRadio, decodeMeshPacket, decodePosition, decodeNodeInfo,
         nodeHex, hopsOf, positionRecord, encodePosition, encodeToRadioPacket, encodeOrderMsg, decodeOrderMsg,

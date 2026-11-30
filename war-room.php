@@ -19103,6 +19103,21 @@ function meshBleOpen() {
     if (window.MeshBle) window.MeshBle.open();
 }
 
+// M5 (2026-11-30): a NOTIFY's destination is only ever an id - a sector (this
+// phone's own `sectors` array, loaded before it went offline, in the common
+// case) or a bare point (a route order's first waypoint, carried whole since
+// there is nowhere local to look it up). Null when there is nothing to show
+// or the sector was never seen by this page.
+function meshDestToNav(dest) {
+    if (!dest) return null;
+    if (dest.kind === 'point') return {lat: dest.lat, lng: dest.lng};
+    if (dest.kind === 'sector') {
+        const sec = sectors.find(s => String(s.id) === String(dest.sectorId));
+        return sec ? polygonNavTarget(sec.geo) : null;
+    }
+    return null;
+}
+
 (function meshBleWire() {
     if (!window.MeshBle || !document.getElementById('meshBleModal')) return;
     window.MeshBle.init({
@@ -19115,8 +19130,22 @@ function meshBleOpen() {
         // M4: an order's own text never arrives this way (see mesh-protocol.js
         // ORDER_MSG) - just enough to tell the volunteer now, in case this device
         // is offline for a while yet, rather than leaving them to only find out
-        // once the normal connection is back.
-        onOrderNotify: orderId => opToast(t('mesh_ble.order_received', {id: orderId}), {ms: 10000}),
+        // once the normal connection is back. M5: a destination opens the same
+        // Πυξίδα compass a normal order card would, straight away, rather than
+        // leaving someone offline to find a button for it.
+        onOrderNotify: (orderId, dest) => {
+            opToast(t('mesh_ble.order_received', {id: orderId}), {ms: 10000});
+            const nav = meshDestToNav(dest);
+            if (nav) arrowOpen({key: 'mesh-order-' + orderId, target: {kind: 'point', nav}});
+        },
+        // A sector assignment is not an order (see mesh-ble.js's handleDecodedMessage) -
+        // its own notification, acked through the sector's own acknowledged_at/by.
+        onSectorAssigned: sectorId => {
+            const sec = sectors.find(s => String(s.id) === String(sectorId));
+            opToast(t('mesh_ble.sector_assigned', {label: sec ? sec.label : ('#' + sectorId)}), {ms: 10000});
+            const nav = sec ? polygonNavTarget(sec.geo) : null;
+            if (nav) arrowOpen({key: 'mesh-sector-' + sectorId, target: {kind: 'point', nav}});
+        },
     });
 })();
 

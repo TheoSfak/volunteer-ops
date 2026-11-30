@@ -15,6 +15,11 @@ use PHPUnit\Framework\TestCase;
  * receiveMissionOrder() caller (see tests/OrderReceiptTest.php for the
  * shared rules - idempotent, refuses a stranger's order, records who/how).
  *
+ * M5 (2026-11-30): a route order's first waypoint travels as NOTIFY's `dest`,
+ * and a sector assignment is its own kind (SECTOR_ASSIGN/SECTOR_ACK) acking
+ * through receiveMissionSector() instead - never mission_orders, since a
+ * sector was never one.
+ *
  * Runs inside a transaction that is always rolled back.
  */
 final class MeshOrderDownlinkTest extends TestCase
@@ -82,6 +87,52 @@ final class MeshOrderDownlinkTest extends TestCase
         return $orderId;
     }
 
+    /** A 'route' order with two waypoints, for $userId - meshPendingOrders() offers its first one as dest. */
+    private function routeOrderFor(int $userId, float $firstLat, float $firstLng): int
+    {
+        $orderId = (int) dbInsert(
+            "INSERT INTO mission_orders (mission_id, order_type, created_by) VALUES (?, 'route', ?)",
+            [$this->missionId, $this->adminId]
+        );
+        dbInsert("INSERT INTO mission_order_recipients (order_id, user_id) VALUES (?, ?)", [$orderId, $userId]);
+        $routeId = (int) dbInsert(
+            "INSERT INTO mission_routes (mission_id, order_id, created_by) VALUES (?, ?, ?)",
+            [$this->missionId, $orderId, $this->adminId]
+        );
+        dbInsert(
+            "INSERT INTO mission_route_waypoints (route_id, seq, lat, lng) VALUES (?, 1, ?, ?)",
+            [$routeId, $firstLat, $firstLng]
+        );
+        dbInsert(
+            "INSERT INTO mission_route_waypoints (route_id, seq, lat, lng) VALUES (?, 2, ?, ?)",
+            [$routeId, $firstLat + 0.01, $firstLng + 0.01]
+        );
+        return $orderId;
+    }
+
+    private int $nextTeamNumber = 1;
+
+    private function makeTeam(string $codename = 'Alpha'): int
+    {
+        return (int) dbInsert(
+            "INSERT INTO mission_teams (mission_id, codename, team_number, color, created_by) VALUES (?, ?, ?, '#ff0000', ?)",
+            [$this->missionId, $codename, $this->nextTeamNumber++, $this->adminId]
+        );
+    }
+
+    private function sectorFor(int $teamId, string $label = 'Τομέας Ε'): int
+    {
+        $areaId = (int) dbInsert(
+            "INSERT INTO mission_search_areas (mission_id, label, geo, created_by) VALUES (?, ?, ?, ?)",
+            [$this->missionId, 'Ζώνη', json_encode([[35.1, 25.1], [35.2, 25.1], [35.2, 25.2]]), $this->adminId]
+        );
+        return (int) dbInsert(
+            "INSERT INTO mission_search_sectors (mission_id, area_id, team_id, label, geo, status, status_updated_at, created_by)
+             VALUES (?, ?, ?, ?, ?, 'assigned', NOW(), ?)",
+            [$this->missionId, $areaId, $teamId, $label, json_encode([[35.30, 25.10], [35.30, 25.12], [35.32, 25.12], [35.32, 25.10]]), $this->adminId]
+        );
+    }
+
     public function testPendingOrdersListsOnlyWhatThisPersonHasNotAcknowledgedYet(): void
     {
         $pending = $this->orderFor($this->alice, 'location', null);
@@ -147,5 +198,72 @@ final class MeshOrderDownlinkTest extends TestCase
         $owner = meshBoundUsers([self::NODE_ALICE])[self::NODE_ALICE] ?? null;
         $this->assertSame($this->outsider, $owner);
         $this->assertNotContains($owner, actionRoomParticipantIds($this->missionId), 'the outsider is not a participant of this mission');
+    }
+
+    // ── M5 (2026-11-30): a route order's first waypoint, and sector assignment downlink ──
+
+    public function testPendingOrdersCarriesARouteOrdersFirstWaypointAsDestButNoOtherTypeDoes(): void
+    {
+        $routeId = $this->routeOrderFor($this->alice, 35.3387, 25.1442);
+        $taskId = $this->orderFor($this->alice, 'task', 'κάτι');
+
+        $orders = meshPendingOrders($this->missionId, $this->alice);
+        $byId = [];
+        foreach ($orders as $o) { $byId[$o['id']] = $o; }
+
+        $this->assertSame(['kind' => 'point', 'lat' => 35.3387, 'lng' => 25.1442], $byId[$routeId]['dest'], 'the FIRST waypoint, not the second');
+        $this->assertNull($byId[$taskId]['dest'], 'a task order has nowhere to point to');
+    }
+
+    public function testPendingSectorsListsOnlyThisPersonsOwnTeamsUnacknowledgedSectors(): void
+    {
+        $myTeam = $this->makeTeam('Alpha');
+        $otherTeam = $this->makeTeam('Bravo');
+        dbInsert("INSERT INTO mission_team_members (team_id, mission_id, user_id) VALUES (?, ?, ?)", [$myTeam, $this->missionId, $this->alice]);
+
+        $mine = $this->sectorFor($myTeam, 'Τομέας Α');
+        $alreadyAcked = $this->sectorFor($myTeam, 'Τομέας Β');
+        dbExecute("UPDATE mission_search_sectors SET acknowledged_at = NOW(), acknowledged_by = ? WHERE id = ?", [$this->alice, $alreadyAcked]);
+        $this->sectorFor($otherTeam, 'Τομέας Γ'); // another team's - never offered to alice
+
+        $sectors = meshPendingSectors($this->missionId, $this->alice);
+
+        $this->assertCount(1, $sectors);
+        $this->assertSame($mine, $sectors[0]['id']);
+        $this->assertSame('Τομέας Α', $sectors[0]['label']);
+    }
+
+    public function testPendingSectorsIsEmptyForSomebodyOnNoTeamAtAll(): void
+    {
+        $this->assertSame([], meshPendingSectors($this->missionId, $this->outsider));
+    }
+
+    public function testASectorAckWithViaMeshIsIndistinguishableFromAnyOtherReceipt(): void
+    {
+        $myTeam = $this->makeTeam('Alpha');
+        dbInsert("INSERT INTO mission_team_members (team_id, mission_id, user_id) VALUES (?, ?, ?)", [$myTeam, $this->missionId, $this->alice]);
+        $sectorId = $this->sectorFor($myTeam);
+        $mission = dbFetchOne("SELECT id, title, responsible_user_id FROM missions WHERE id = ?", [$this->missionId]);
+
+        $error = receiveMissionSector($mission, $sectorId, $this->alice, 'Alice A.', false, true, MESH_ACK_VIA);
+
+        $this->assertNull($error);
+        $row = dbFetchOne("SELECT acknowledged_at, acknowledged_by FROM mission_search_sectors WHERE id = ?", [$sectorId]);
+        $this->assertNotNull($row['acknowledged_at']);
+        $this->assertSame($this->alice, (int) $row['acknowledged_by']);
+    }
+
+    public function testASectorAckForAnotherTeamsSectorIsRefused(): void
+    {
+        $otherTeam = $this->makeTeam('Bravo');
+        $sectorId = $this->sectorFor($otherTeam);
+        $mission = dbFetchOne("SELECT id, title, responsible_user_id FROM missions WHERE id = ?", [$this->missionId]);
+
+        // Alice is on no team at all here, so this is certainly not hers.
+        $error = receiveMissionSector($mission, $sectorId, $this->alice, 'Alice A.', false, true, MESH_ACK_VIA);
+
+        $this->assertNotNull($error);
+        $row = dbFetchOne("SELECT acknowledged_at FROM mission_search_sectors WHERE id = ?", [$sectorId]);
+        $this->assertNull($row['acknowledged_at']);
     }
 }

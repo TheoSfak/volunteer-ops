@@ -94,6 +94,8 @@
         // M4: which bound node's order picker is open, and what it loaded -
         // null orders means "loading", [] means "nothing pending".
         orderPicker: {node: null, orders: null},
+        // M5: the sector-assignment counterpart, same shape.
+        sectorPicker: {node: null, sectors: null},
     };
     let host = null;
     let port = null, reader = null, writer = null;
@@ -178,17 +180,25 @@
                 state.ownNode = {num: myNum, name: (msg.node.longName || msg.node.shortName || '') + ' ' + MP.nodeHex(myNum)};
                 render();
             } else if (msg.type === 'packet' && msg.packet.portnum === MP.PORT.PRIVATE) {
-                // M4: an order's "Ελήφθη" arriving by radio instead of the app.
-                // Same dedupe set as positions - a repeated/relayed ack must not
-                // call receiveMissionOrder() twice (harmless, since it is
-                // idempotent, but there is no reason to spam the request).
+                // M4/M5: an order's or a sector's "Ελήφθη" arriving by radio
+                // instead of the app. Same dedupe set as positions - a
+                // repeated/relayed ack must not call receiveMission{Order,Sector}()
+                // twice (harmless, since both are idempotent, but there is no
+                // reason to spam the request).
                 const order = MP.decodeOrderMsg(msg.packet.payload);
                 const node = msg.packet.from;
-                if (!order || order.type !== MP.ORDER_MSG.ACK || node === myNum || !seen.add(node, msg.packet.id)) return;
-                if (host) host.post({action: 'order_ack', node, order_id: order.orderId}).then(res => {
-                    message(res && res.ok ? t('mesh.toast_order_acked', {id: order.orderId}) : (res && res.error) || t('common.failed'),
-                        res && res.ok ? 'text-success' : 'text-danger');
-                });
+                if (!order || node === myNum || !seen.add(node, msg.packet.id)) return;
+                if (order.type === MP.ORDER_MSG.ACK) {
+                    if (host) host.post({action: 'order_ack', node, order_id: order.orderId}).then(res => {
+                        message(res && res.ok ? t('mesh.toast_order_acked', {id: order.orderId}) : (res && res.error) || t('common.failed'),
+                            res && res.ok ? 'text-success' : 'text-danger');
+                    });
+                } else if (order.type === MP.ORDER_MSG.SECTOR_ACK) {
+                    if (host) host.post({action: 'sector_ack', node, sector_id: order.orderId}).then(res => {
+                        message(res && res.ok ? t('mesh.toast_sector_acked', {id: order.orderId}) : (res && res.error) || t('common.failed'),
+                            res && res.ok ? 'text-success' : 'text-danger');
+                    });
+                }
             } else if (msg.type === 'packet') {
                 const rec = MP.positionRecord(msg.packet, Date.now());
                 // The gateway's own node reports itself too; its position is
@@ -259,13 +269,47 @@
         });
     }
 
-    /** M4: writes an order-notify addressed to one node's own number - never a broadcast. */
+    /**
+     * M4: writes an order-notify addressed to one node's own number - never a
+     * broadcast. M5: a 'route' order's dest (its first waypoint, from
+     * meshPendingOrders()) rides along if the currently loaded picker has one
+     * for this order - looked up here rather than threaded through the click
+     * event, since the list is already in state and a stale id just finds
+     * nothing.
+     */
     function sendOrderOverMesh(node, orderId) {
+        const order = (state.orderPicker.orders || []).find(o => o.id === orderId);
         write(MP.encodeToRadioPacket({
             to: node, portnum: MP.PORT.PRIVATE,
-            payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.NOTIFY, orderId}),
+            payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.NOTIFY, orderId, dest: order ? order.dest : null}),
             id: (Math.random() * 0xffffffff) >>> 0 || 1,
         })).then(() => message(t('mesh.toast_order_sent', {id: orderId}), 'text-success'))
+            .catch(e => message((e && e.message) || t('common.failed'), 'text-danger'));
+    }
+
+    /** M5: the sector-assignment counterpart of toggleOrderPicker(). */
+    function toggleSectorPicker(node) {
+        if (state.sectorPicker.node === node) {
+            state.sectorPicker = {node: null, sectors: null};
+            render();
+            return;
+        }
+        state.sectorPicker = {node, sectors: null};
+        render();
+        host.post({action: 'pending_sectors', node}).then(res => {
+            if (state.sectorPicker.node !== node) return;
+            state.sectorPicker = {node, sectors: (res && res.ok) ? res.sectors : []};
+            render();
+        });
+    }
+
+    /** M5: SECTOR_ASSIGN carries only the sector id - its geometry/label are already on the volunteer's own phone, or not worth sending if not. */
+    function sendSectorOverMesh(node, sectorId) {
+        write(MP.encodeToRadioPacket({
+            to: node, portnum: MP.PORT.PRIVATE,
+            payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.SECTOR_ASSIGN, orderId: sectorId}),
+            id: (Math.random() * 0xffffffff) >>> 0 || 1,
+        })).then(() => message(t('mesh.toast_sector_sent', {id: sectorId}), 'text-success'))
             .catch(e => message((e && e.message) || t('common.failed'), 'text-danger'));
     }
 
@@ -308,8 +352,22 @@
             if (orders === null) body2 = `<div class="small text-muted">${esc(t('mesh.orders_loading'))}</div>`;
             else if (!orders.length) body2 = `<div class="small text-muted">${esc(t('mesh.orders_none'))}</div>`;
             else body2 = orders.map(o => `<div class="d-flex align-items-center gap-2 mb-1">
-                    <span class="small flex-grow-1">#${o.id} — ${esc(o.label)}</span>
+                    <span class="small flex-grow-1">#${o.id} — ${esc(o.label)}${o.dest ? ` <i class="bi bi-geo-alt-fill text-muted" title="${esc(t('mesh.has_destination'))}"></i>` : ''}</span>
                     <button type="button" class="btn btn-sm btn-outline-primary mesh-send-order" data-node="${node}" data-order="${o.id}">${esc(t('mesh.send_order_btn'))}</button>
+                </div>`).join('');
+            return `<div class="ms-3 ps-2 border-start mb-2">${body2}</div>`;
+        };
+        // M5: the sector-assignment counterpart of orderPickerHtml - a sector
+        // carries no "dest" marker of its own since it's always a place.
+        const sectorPickerHtml = node => {
+            if (state.sectorPicker.node !== node) return '';
+            const secs = state.sectorPicker.sectors;
+            let body2;
+            if (secs === null) body2 = `<div class="small text-muted">${esc(t('mesh.sectors_loading'))}</div>`;
+            else if (!secs.length) body2 = `<div class="small text-muted">${esc(t('mesh.sectors_none'))}</div>`;
+            else body2 = secs.map(s => `<div class="d-flex align-items-center gap-2 mb-1">
+                    <span class="small flex-grow-1">#${s.id} — ${esc(s.label)}</span>
+                    <button type="button" class="btn btn-sm btn-outline-primary mesh-send-sector" data-node="${node}" data-sector="${s.id}">${esc(t('mesh.send_order_btn'))}</button>
                 </div>`).join('');
             return `<div class="ms-3 ps-2 border-start mb-2">${body2}</div>`;
         };
@@ -319,8 +377,9 @@
                     <code class="small">${esc(MP.nodeHex(n.node))}</code>${n.label ? `<span class="small text-muted">${esc(n.label)}</span>` : ''}
                     <span class="small text-muted ms-auto">${ageOf(n)}${signalText(n) ? ' · ' + esc(signalText(n)) : ''}</span>
                     <button type="button" class="btn btn-sm btn-link p-0 mesh-order-toggle" data-node="${n.node}" title="${esc(t('mesh.orders_btn_title'))}"><i class="bi bi-envelope${state.orderPicker.node === n.node ? '-open' : ''}"></i></button>
+                    <button type="button" class="btn btn-sm btn-link p-0 mesh-sector-toggle" data-node="${n.node}" title="${esc(t('mesh.sectors_btn_title'))}"><i class="bi bi-geo-alt${state.sectorPicker.node === n.node ? '-fill' : ''}"></i></button>
                     <button type="button" class="btn btn-sm btn-link text-danger p-0 mesh-unbind" data-node="${n.node}" title="${esc(t('mesh.unbind_btn'))}"><i class="bi bi-x-circle"></i></button>
-                </div>${orderPickerHtml(n.node)}`).join('')
+                </div>${orderPickerHtml(n.node)}${sectorPickerHtml(n.node)}`).join('')
             : `<div class="small text-muted">${esc(t('mesh.bound_none'))}</div>`;
 
         const options = `<option value="">${esc(t('mesh.pick_person'))}</option>` + state.people.map(g =>
@@ -385,6 +444,10 @@
         if (orderToggle) { toggleOrderPicker(Number(orderToggle.dataset.node)); return; }
         const sendOrder = e.target.closest('.mesh-send-order');
         if (sendOrder) { sendOrderOverMesh(Number(sendOrder.dataset.node), Number(sendOrder.dataset.order)); return; }
+        const sectorToggle = e.target.closest('.mesh-sector-toggle');
+        if (sectorToggle) { toggleSectorPicker(Number(sectorToggle.dataset.node)); return; }
+        const sendSector = e.target.closest('.mesh-send-sector');
+        if (sendSector) { sendSectorOverMesh(Number(sendSector.dataset.node), Number(sendSector.dataset.sector)); return; }
     }
 
     function open() {

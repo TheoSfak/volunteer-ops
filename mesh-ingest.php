@@ -14,6 +14,8 @@
  *   unbind   node
  *   pending_orders  node: that person's orders on this mission not yet acknowledged
  *   order_ack       node + order_id: their "Ελήφθη" arrived by radio, not the app
+ *   pending_sectors node: that person's own team's unacknowledged sector assignments
+ *   sector_ack      node + sector_id: their sector "Ελήφθη" arrived by radio, not the app
  */
 
 require_once __DIR__ . '/bootstrap.php';
@@ -141,6 +143,35 @@ if ($action === 'order_ack') {
     }
     $ownerName = (string) (dbFetchValue("SELECT name FROM users WHERE id = ?", [$owner]) ?? '');
     $error = receiveMissionOrder($orderId, $owner, $ownerName, MESH_ACK_VIA);
+    echo json_encode($error === null ? ['ok' => true] : ['ok' => false, 'error' => $error], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// M5 (2026-11-30): a sector assignment, not an order - acked through
+// mission_search_sectors.acknowledged_at/by (receiveMissionSector(), the same
+// function the in-app "Ελήφθη" uses), never mission_orders.
+if ($action === 'pending_sectors') {
+    $owner = $meshOwnerOf((int) post('node'));
+    if ($owner === null) {
+        echo json_encode(['ok' => false, 'error' => t('mesh.err_person')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    echo json_encode(['ok' => true, 'sectors' => meshPendingSectors($missionId, $owner)], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+if ($action === 'sector_ack') {
+    $owner = $meshOwnerOf((int) post('node'));
+    if ($owner === null) {
+        echo json_encode(['ok' => false, 'error' => t('mesh.err_person')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $sectorId = (int) post('sector_id');
+    $ownerName = (string) (dbFetchValue("SELECT name FROM users WHERE id = ?", [$owner]) ?? '');
+    // canManage=false, isApprovedParticipant=true: $meshOwnerOf already proved
+    // $owner takes part in this Action Room, and receiveMissionSector() itself
+    // still refuses a sector that is not their own team's.
+    $error = receiveMissionSector($mission, $sectorId, $owner, $ownerName, false, true, MESH_ACK_VIA);
     echo json_encode($error === null ? ['ok' => true] : ['ok' => false, 'error' => $error], JSON_UNESCAPED_UNICODE);
     exit;
 }
