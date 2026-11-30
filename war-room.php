@@ -25850,6 +25850,9 @@ function renderMeshDebug() {
         'lastPollOkAt age(ms): ' + (Date.now() - lastPollOkAt),
         'ble.state.phase: ' + (ble ? ble.state.phase : '-'),
         'ble.savedDeviceId(): ' + (ble ? ble.savedDeviceId() : '-'),
+        'this phone\'s own node id (for binding at the gateway): ' + (ble && ble.state.myNum
+            ? (window.MeshProtocol ? window.MeshProtocol.nodeHex(ble.state.myNum) : ble.state.myNum)
+            : 'not seen yet - myInfo not decoded this connection'),
         'latestAutoPosition age(ms): ' + (latestAutoPosition ? (Date.now() - latestAutoPosition.timestamp) : 'NULL'),
         'AUTO_PING_MAX_FIX_AGE_MS: ' + AUTO_PING_MAX_FIX_AGE_MS,
         'last 4 ble.state.log lines of any kind: ' + (ble && ble.state.log.length ? ('\n' + ble.state.log.slice(-4).join('\n')) : '(empty)'),

@@ -238,6 +238,12 @@
             if (state.phase === 'reading') setPhase('done');
             return;
         }
+        // state.myNum existed as a field but nothing ever actually set it from the
+        // real myInfo reply - the only record of this phone's own node id was one
+        // text line in the capped 50-line log, which a busy mesh channel evicts
+        // within seconds of connecting. Binding the right node to this volunteer
+        // needs this id kept somewhere that does not scroll away.
+        if (msg.type === 'myInfo') { state.myNum = msg.nodeNum; return; }
         if (msg.type !== 'packet' || !msg.packet || msg.packet.portnum !== MP.PORT.PRIVATE) return;
         const order = MP.decodeOrderMsg(msg.packet.payload);
         if (!order || order.type !== MP.ORDER_MSG.NOTIFY) return;
