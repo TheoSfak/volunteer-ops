@@ -336,8 +336,12 @@ if (isLoggedIn() && getSetting('achievements_enabled', '1') === '1') {
 <script>VoPush.init('<?= h($__vapidKey) ?>', '<?= rtrim(BASE_URL, '/') ?>');</script>
 <?php endif; ?>
 <!-- Online/Offline Indicator -->
-<div id="vo-offline-bar" style="display:none;position:fixed;top:var(--app-clock-h, 0px);left:0;right:0;z-index:99999;background:#dc3545;color:#fff;text-align:center;padding:8px 12px;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.2);transition:transform .3s ease;">
+<div id="vo-offline-bar" style="display:none;position:fixed;top:var(--app-clock-h, 0px);left:0;right:0;z-index:99999;background:#dc3545;color:#fff;text-align:center;padding:8px 36px 8px 12px;font-size:13px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.2);transition:transform .3s ease;">
     <i class="bi bi-wifi-off"></i> <span id="vo-offline-bar-text"><?= h(t('gui.offline_bar')) ?></span>
+    <button type="button" id="vo-offline-bar-toggle" aria-label="<?= h(t('gui.offline_bar_toggle')) ?>"
+        style="position:absolute;top:4px;right:4px;background:none;border:0;color:#fff;padding:4px 8px;line-height:1;">
+        <i class="bi bi-chevron-up" id="vo-offline-bar-toggle-icon"></i>
+    </button>
 </div>
 <script>
 (function() {
@@ -368,6 +372,10 @@ if (isLoggedIn() && getSetting('achievements_enabled', '1') === '1') {
     // v3.425.0: outside the app the page itself keeps the last half hour of
     // positions (war-room.php's enqueuePing), for as long as it stays open.
     var webKeeps = <?= json_encode(t('myping.web_keeps'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
+    // M5 (2026-11-30): the same sentence war-room.php's own banner already
+    // shows, read through a global accessor (window.wrMeshFallbackActive) since
+    // meshFallback itself is a const private to that page's own big script.
+    var meshActiveText = <?= json_encode(t('poll.offline_mesh_active'), JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT) ?>;
     function update() {
         var offline = !navigator.onLine;
         bar.style.display = offline ? 'block' : 'none';
@@ -376,7 +384,10 @@ if (isLoggedIn() && getSetting('achievements_enabled', '1') === '1') {
             refreshNativeTrackingLive().then(function (live) {
                 if (navigator.onLine) return;
                 var webKept = typeof webPositionsKept === 'function' && webPositionsKept();
-                barText.textContent = baseBarText + (live ? ' ' + nativeKeeps : (webKept ? ' ' + webKeeps : ''));
+                var meshActive = typeof wrMeshFallbackActive === 'function' && wrMeshFallbackActive();
+                barText.textContent = baseBarText
+                    + (live ? ' ' + nativeKeeps : (webKept ? ' ' + webKeeps : ''))
+                    + (meshActive ? ' ' + meshActiveText : '');
                 document.body.style.paddingTop = bar.offsetHeight + 'px';
             }).catch(function () {});
         }
@@ -385,6 +396,23 @@ if (isLoggedIn() && getSetting('achievements_enabled', '1') === '1') {
     window.addEventListener('offline', update);
     window.addEventListener('resize', function() { if (!navigator.onLine) update(); });
     update();
+
+    // Collapsible (2026-11-30): a phone in the field has little screen, and
+    // this bar sits fixed above everything else on every page for as long as
+    // the connection is down - a tap shrinks it to just the icon and chevron.
+    // Not remembered across reloads: the point is to get it out of the way
+    // for now, not to silence a real outage permanently.
+    var toggleBtn = document.getElementById('vo-offline-bar-toggle');
+    var toggleIcon = document.getElementById('vo-offline-bar-toggle-icon');
+    var collapsed = false;
+    if (toggleBtn && barText && toggleIcon) {
+        toggleBtn.onclick = function () {
+            collapsed = !collapsed;
+            barText.style.display = collapsed ? 'none' : '';
+            toggleIcon.className = 'bi ' + (collapsed ? 'bi-chevron-down' : 'bi-chevron-up');
+            document.body.style.paddingTop = (!navigator.onLine ? bar.offsetHeight : 0) + 'px';
+        };
+    }
 })();
 </script>
 <style>

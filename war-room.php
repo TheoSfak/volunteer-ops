@@ -25794,6 +25794,9 @@ function pollIsOffline() {
 // the very top of renderPollStaleness(), so every poll outcome reaches it the
 // same tick the banner itself reacts to, not on some separate timer of its own.
 const meshFallback = (window.MeshBle && WR_BOOT.meshFallbackEnabled) ? new MeshBle.FallbackState() : null;
+// includes/footer.php's site-wide offline bar is a separate script with no
+// access to this page's own const meshFallback - this is its only window in.
+window.wrMeshFallbackActive = () => !!(meshFallback && meshFallback.mode === 'mesh');
 function meshFallbackTick() {
     if (!meshFallback) return;
     const change = meshFallback.tick(pollIsOffline(), Date.now());
