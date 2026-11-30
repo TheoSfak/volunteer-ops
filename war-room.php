@@ -25802,19 +25802,34 @@ function meshFallbackTick() {
 // the phone account testing this is ordinarily a plain participant, not admin.
 const MESH_DEBUG = /(?:^\?|[?&])meshdebug=1(?:&|$)/.test(location.search) || !!window.MeshBle;
 let meshDebugEl = null;
+let meshDebugBody = null;
+// Starts collapsed: the expanded box used to sit over the very modal someone
+// needed to see underneath it (the BLE log, its buttons) with no way to get
+// it out of the way. One line, tap to expand/collapse, remembered only for
+// this page load - the whole point is to be out of the way until wanted.
+let meshDebugCollapsed = true;
 function renderMeshDebug() {
     if (!MESH_DEBUG) return;
     if (!meshDebugEl) {
         meshDebugEl = document.createElement('div');
         meshDebugEl.id = 'meshDebugOverlay';
         meshDebugEl.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;'
-            + 'background:#000;color:#0f0;font:11px monospace;padding:6px;'
-            + 'white-space:pre-wrap;max-height:60vh;overflow-y:auto;'
+            + 'background:#000;color:#0f0;font:11px monospace;';
+        const head = document.createElement('div');
+        head.textContent = '▲▼ mesh debug (tap to expand/collapse)';
+        head.style.cssText = 'padding:4px 6px;background:#030;cursor:pointer;';
+        head.onclick = () => { meshDebugCollapsed = !meshDebugCollapsed; renderMeshDebug(); };
+        meshDebugBody = document.createElement('div');
+        meshDebugBody.style.cssText = 'padding:6px;white-space:pre-wrap;max-height:55vh;overflow-y:auto;'
             + '-webkit-overflow-scrolling:touch;touch-action:pan-y;';
+        meshDebugEl.appendChild(head);
+        meshDebugEl.appendChild(meshDebugBody);
         document.body.appendChild(meshDebugEl);
     }
+    meshDebugBody.style.display = meshDebugCollapsed ? 'none' : '';
+    if (meshDebugCollapsed) return;
     const ble = window.MeshBle;
-    meshDebugEl.textContent = [
+    meshDebugBody.textContent = [
         // Most important line first, no scrolling needed to see it: a busy mesh channel
         // floods ble.state.log with ordinary "packet from X" heard lines, drowning out
         // whether a position was actually auto-sent, so that gets pulled out and put
