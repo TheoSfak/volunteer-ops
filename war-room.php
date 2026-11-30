@@ -7166,21 +7166,6 @@ const WR_BOOT = {
     chatHeadsAtLoad: <?= json_encode((object) $chatHeadsAtLoad) ?>,
 };
 </script>
-<?php if (($_GET['meshdebug'] ?? '') === '1' || $meshBleAvailable): /* TEMPORARY, remove once the LoRa field test is
-    done - also on for anyone the BLE feature itself is available to (admin or an eligible field participant),
-    with no param needed, since the APK has no address bar to add it to. Deliberately
-    outside WR_BOOT (not a real boot value, and every WR_BOOT key must be read by the big script or the boot tests
-    fail) so it needs its own tiny script, read by renderMeshDebug() in the big script below. */ ?>
-<script>
-window.MESH_DEBUG_SERVER = {
-    meshFallbackSetting: <?= json_encode(meshFallbackEnabled()) ?>,
-    iTakePartInActionRoom: <?= json_encode($iTakePartInActionRoom) ?>,
-    myAssignmentsCount: <?= (int) count($myAssignments) ?>,
-    canManageWarRoom: <?= json_encode($canManageWarRoom) ?>,
-    meshBleAvailable: <?= json_encode($meshBleAvailable) ?>,
-};
-</script>
-<?php endif; ?>
 <?php if ($__wrExt): ?>
 <script src="<?= h($__wrExtUrl) ?>"></script>
 <script>
@@ -25790,75 +25775,6 @@ function meshFallbackTick() {
     else if (change === 'exited') window.MeshBle.disconnect(false);
 }
 
-// TEMPORARY (remove once the LoRa fallback field test is done): an on-screen
-// readout for phones where remote Chrome debugging isn't practical to set up.
-// Opt-in via ?meshdebug=1 so it never shows up unasked.
-// Also shows with no param needed for anyone the BLE feature itself is even
-// available to (admin or an eligible field participant - window.MeshBle only
-// loads at all when $meshBleAvailable was true server-side): the APK has no
-// address bar to add &meshdebug=1 to, and the field test has to run inside
-// the APK (the native BluetoothLe path, not Chrome's Web Bluetooth - see
-// autoConnect()'s 'native' branch), not in a regular mobile browser tab, and
-// the phone account testing this is ordinarily a plain participant, not admin.
-const MESH_DEBUG = /(?:^\?|[?&])meshdebug=1(?:&|$)/.test(location.search) || !!window.MeshBle;
-let meshDebugEl = null;
-let meshDebugBody = null;
-// Starts collapsed: the expanded box used to sit over the very modal someone
-// needed to see underneath it (the BLE log, its buttons) with no way to get
-// it out of the way. One line, tap to expand/collapse, remembered only for
-// this page load - the whole point is to be out of the way until wanted.
-let meshDebugCollapsed = true;
-function renderMeshDebug() {
-    if (!MESH_DEBUG) return;
-    if (!meshDebugEl) {
-        meshDebugEl = document.createElement('div');
-        meshDebugEl.id = 'meshDebugOverlay';
-        meshDebugEl.style.cssText = 'position:fixed;left:0;right:0;bottom:0;z-index:99999;'
-            + 'background:#000;color:#0f0;font:11px monospace;';
-        const head = document.createElement('div');
-        head.textContent = '▲▼ mesh debug (tap to expand/collapse)';
-        head.style.cssText = 'padding:4px 6px;background:#030;cursor:pointer;';
-        head.onclick = () => { meshDebugCollapsed = !meshDebugCollapsed; renderMeshDebug(); };
-        meshDebugBody = document.createElement('div');
-        meshDebugBody.style.cssText = 'padding:6px;white-space:pre-wrap;max-height:55vh;overflow-y:auto;'
-            + '-webkit-overflow-scrolling:touch;touch-action:pan-y;';
-        meshDebugEl.appendChild(head);
-        meshDebugEl.appendChild(meshDebugBody);
-        document.body.appendChild(meshDebugEl);
-    }
-    meshDebugBody.style.display = meshDebugCollapsed ? 'none' : '';
-    if (meshDebugCollapsed) return;
-    const ble = window.MeshBle;
-    meshDebugBody.textContent = [
-        // Most important line first, no scrolling needed to see it: a busy mesh channel
-        // floods ble.state.log with ordinary "packet from X" heard lines, drowning out
-        // whether a position was actually auto-sent, so that gets pulled out and put
-        // right at the top instead of making someone scroll a fixed box on a phone to
-        // find it.
-        '>>> auto-send / autoConnect lines (all of them, oldest first) <<<',
-        (ble && ble.state.log.length
-            ? (ble.state.log.filter(l => /^auto|^autoConnect/.test(l)).join('\n') || '(none yet)')
-            : '(empty)'),
-        '--- everything else below ---',
-        'MeshBle loaded: ' + !!ble,
-        // meshFallback is itself null exactly when the boot flag was off (or MeshBle never
-        // loaded) - read that instead of taking a second direct look at the boot flag itself.
-        'meshFallback: ' + (meshFallback ? ('mode=' + meshFallback.mode + ' offlineSince=' + meshFallback.offlineSince) : 'NULL (boot flag off or MeshBle not loaded)'),
-        'server (why the boot flag is what it is): ' + JSON.stringify(window.MESH_DEBUG_SERVER || 'not present - reload with &meshdebug=1'),
-        'pollIsOffline(): ' + pollIsOffline(),
-        'lastPollFailure: ' + JSON.stringify(lastPollFailure),
-        'lastPollOkAt age(ms): ' + (Date.now() - lastPollOkAt),
-        'ble.state.phase: ' + (ble ? ble.state.phase : '-'),
-        'ble.savedDeviceId(): ' + (ble ? ble.savedDeviceId() : '-'),
-        'this phone\'s own node id (for binding at the gateway): ' + (ble && ble.state.myNum
-            ? (window.MeshProtocol ? window.MeshProtocol.nodeHex(ble.state.myNum) : ble.state.myNum)
-            : 'not seen yet - myInfo not decoded this connection'),
-        'latestAutoPosition age(ms): ' + (latestAutoPosition ? (Date.now() - latestAutoPosition.timestamp) : 'NULL'),
-        'AUTO_PING_MAX_FIX_AGE_MS: ' + AUTO_PING_MAX_FIX_AGE_MS,
-        'last 4 ble.state.log lines of any kind: ' + (ble && ble.state.log.length ? ('\n' + ble.state.log.slice(-4).join('\n')) : '(empty)'),
-    ].join('\n');
-}
-
 // Told people what was wrong and left them with nothing to do about it — the
 // one thing everybody tried anyway was to reload, so the banner now carries
 // the button. Built ONCE and thereafter only updated, never re-innerHTML'd:
@@ -25866,9 +25782,13 @@ function renderMeshDebug() {
 // the button away mid-press, resetting its "refreshing…" state and dropping
 // keyboard focus on a control someone in the field is actively using.
 let pollStaleBuilt = false;
+// Starts expanded: this is the offline/SOS-queue status, not something to
+// hide by default. A phone in the field has limited screen, though, so a
+// tap collapses it down to just the title line - the choice is remembered
+// only for this page view, never sticky across a reload.
+let pollStaleCollapsed = false;
 function renderPollStaleness() {
     meshFallbackTick();
-    renderMeshDebug();
     const el = document.getElementById('pollStaleBanner');
     if (!el) return;
     const ageMs = Date.now() - lastPollOkAt;
@@ -25884,10 +25804,14 @@ function renderPollStaleness() {
         // 360px phone, a box half a screen tall (seen on the emulator).
         el.innerHTML = '<div class="d-flex gap-2 flex-grow-1" style="flex-basis:16rem;min-width:0">'
             + '<i class="bi bi-exclamation-triangle-fill flex-shrink-0"></i>'
-            + '<div><strong id="pollStaleTitle"></strong>'
-            + '<div class="small" id="pollStaleHelp"></div>'
-            + '<div class="small fw-semibold" id="pollStaleLastTry"></div></div></div>'
-            + '<div class="d-flex gap-2 ms-auto">'
+            + '<div class="flex-grow-1" style="min-width:0">'
+            + '<div class="d-flex align-items-center gap-2">'
+            + '<strong id="pollStaleTitle" class="flex-grow-1"></strong>'
+            + '<button type="button" id="pollStaleToggle" class="btn btn-sm btn-link p-0 flex-shrink-0 text-reset" style="text-decoration:none">'
+            + '<i class="bi" id="pollStaleToggleIcon"></i></button></div>'
+            + '<div id="pollStaleDetails"><div class="small" id="pollStaleHelp"></div>'
+            + '<div class="small fw-semibold" id="pollStaleLastTry"></div></div></div></div>'
+            + '<div class="d-flex gap-2 ms-auto" id="pollStaleButtons">'
             + '<button type="button" id="pollStaleRetry" class="btn btn-sm btn-light border flex-shrink-0">'
             + '<i class="bi bi-arrow-clockwise me-1"></i><span id="pollStaleRetryLabel"></span></button>'
             + '<button type="button" id="pollStaleReload" class="btn btn-sm btn-light border flex-shrink-0 d-none"></button></div>';
@@ -25896,7 +25820,14 @@ function renderPollStaleness() {
         const reloadBtn = document.getElementById('pollStaleReload');
         reloadBtn.textContent = t('poll.stale_reload');
         reloadBtn.onclick = () => location.reload();
+        document.getElementById('pollStaleToggle').onclick = () => {
+            pollStaleCollapsed = !pollStaleCollapsed;
+            renderPollStaleness();
+        };
     }
+    document.getElementById('pollStaleDetails').classList.toggle('d-none', pollStaleCollapsed);
+    document.getElementById('pollStaleButtons').classList.toggle('d-none', pollStaleCollapsed);
+    document.getElementById('pollStaleToggleIcon').className = 'bi ' + (pollStaleCollapsed ? 'bi-chevron-down' : 'bi-chevron-up');
     const mins = Math.floor(ageMs / 60000);
     const age = mins > 1 ? t('poll.stale_minutes', {n: mins})
         : mins === 1 ? t('poll.stale_minute_one')

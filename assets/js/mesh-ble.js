@@ -137,9 +137,10 @@
 
     // M3: how often a position goes out while in MESH mode. LoRa airtime is
     // shared and regulated, unlike the phone's own data connection, so this
-    // is far slower than a normal ping - roughly how often a walking pace
-    // meaningfully changes someone's position, not a tracking-grade rate.
-    const MESH_SEND_CADENCE_MS = 90000;
+    // is still far slower than a normal ping, not a tracking-grade rate -
+    // the user's own call to trade more airtime for fresher positions
+    // (2026-11-30, after the first real field test): 30s instead of 90s.
+    const MESH_SEND_CADENCE_MS = 30000;
     const DEVICE_STORAGE_KEY = 'vo_mesh_ble_device_id';
     let sendTimer = null;
 
