@@ -259,6 +259,15 @@
             sendSectorAck(order.orderId);
             return;
         }
+        // M6: a dispatch point ("Στείλε ομάδα εδώ") is a third kind again - its
+        // own table (mission_dispatch_points/_receipts), never an order or a
+        // sector. Shares NOTIFY's optional destination (see mesh-protocol.js).
+        if (order.type === MP.ORDER_MSG.DISPATCH_ASSIGN) {
+            log('dispatch assigned: #' + order.orderId + (order.dest ? ' dest=' + JSON.stringify(order.dest) : ''));
+            if (host && typeof host.onDispatchAssigned === 'function') host.onDispatchAssigned(order.orderId, order.dest);
+            sendDispatchAck(order.orderId);
+            return;
+        }
         if (order.type !== MP.ORDER_MSG.NOTIFY) return;
         log('order notify received: #' + order.orderId + (order.dest ? ' dest=' + JSON.stringify(order.dest) : ''));
         if (host && typeof host.onOrderNotify === 'function') host.onOrderNotify(order.orderId, order.dest);
@@ -286,6 +295,18 @@
             log('sector ack sent: #' + sectorId);
         } catch (e) {
             log('sector ack failed: ' + (e && e.message ? e.message : e));
+        }
+    }
+
+    async function sendDispatchAck(dispatchId) {
+        try {
+            const payload = MP.encodeOrderMsg({type: MP.ORDER_MSG.DISPATCH_ACK, orderId: dispatchId});
+            const id = (Math.random() * 0xffffffff) >>> 0 || 1;
+            const bytes = MP.encodeToRadioPacket({portnum: MP.PORT.PRIVATE, payload, id});
+            await writeToRadio(bytes);
+            log('dispatch ack sent: #' + dispatchId);
+        } catch (e) {
+            log('dispatch ack failed: ' + (e && e.message ? e.message : e));
         }
     }
 

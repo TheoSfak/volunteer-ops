@@ -19146,6 +19146,18 @@ function meshDestToNav(dest) {
             const nav = sec ? polygonNavTarget(sec.geo) : null;
             if (nav) arrowOpen({key: 'mesh-sector-' + sectorId, target: {kind: 'point', nav}});
         },
+        // M6: a dispatch point ("Στείλε ομάδα εδώ") is a third kind again, not
+        // an order or a sector - its own acknowledgement (mission_dispatch_receipts).
+        // Prefers the coordinates sent directly (dest - the common case, since a
+        // point dispatch is very often brand new) over the cached `dispatches`
+        // array, falling back to that cache (dispatchNavPoint(), also covers an
+        // area dispatch, which carries no dest of its own) when dest is absent.
+        onDispatchAssigned: (dispatchId, dest) => {
+            const d = dispatches.find(x => String(x.id) === String(dispatchId));
+            opToast(t('mesh_ble.dispatch_assigned', {label: d && d.label ? d.label : ('#' + dispatchId)}), {ms: 10000});
+            const nav = meshDestToNav(dest) || (d ? dispatchNavPoint(d) : null);
+            if (nav) arrowOpen({key: 'mesh-dispatch-' + dispatchId, target: {kind: 'point', nav}});
+        },
     });
 })();
 

@@ -358,27 +358,30 @@
         return enc.bytes(1, concat(parts));
     }
 
-    // ── M4: orders over the radio (PORT.PRIVATE) ────────────────────────────
+    // ── M4/M5/M6: orders, sectors and dispatch points over the radio (PORT.PRIVATE) ──
     // Not a Meshtastic message - ours alone, so no protobuf. One type byte and
-    // a plain big-endian uint32 id, same shape for all four kinds - ACK and
-    // SECTOR_ACK are always exactly that, 5 bytes. NOTIFY alone may carry a
-    // few more bytes naming where to go (M5, 2026-11-30): LoRa airtime is
-    // scarce and shared, so even this stays a handful of numbers, never the
-    // order's own text, and a volunteer whose node is offline still looks the
-    // order up server-side once back online, same as before.
-    const ORDER_MSG = {NOTIFY: 1, ACK: 2, SECTOR_ASSIGN: 3, SECTOR_ACK: 4};
-    // A NOTIFY's optional destination, appended after the 5-byte head.
-    // SECTOR_ASSIGN/SECTOR_ACK need no destination of their own - the id IS
-    // the sector, there is nowhere else it could point.
+    // a plain big-endian uint32 id, same shape for the plain ones - ACK,
+    // SECTOR_ASSIGN, SECTOR_ACK and DISPATCH_ACK are always exactly that, 5
+    // bytes. NOTIFY and DISPATCH_ASSIGN alone may carry a few more bytes
+    // naming where to go: LoRa airtime is scarce and shared, so even this
+    // stays a handful of numbers, never the order's own text, and a volunteer
+    // whose node is offline still looks the rest up server-side once back
+    // online, same as before.
+    const ORDER_MSG = {NOTIFY: 1, ACK: 2, SECTOR_ASSIGN: 3, SECTOR_ACK: 4, DISPATCH_ASSIGN: 5, DISPATCH_ACK: 6};
+    // The set that may carry an optional destination tail; everything else is
+    // always the bare 5-byte head - SECTOR_ASSIGN/SECTOR_ACK need none of
+    // their own (the id IS the sector, there is nowhere else it could point),
+    // and an ack is never going anywhere.
+    const HAS_DEST = new Set([ORDER_MSG.NOTIFY, ORDER_MSG.DISPATCH_ASSIGN]);
     const ORDER_DEST = {NONE: 0, SECTOR: 1, POINT: 2};
 
     /** {type, orderId, dest?} -> bytes, to go as the Data.payload of a PORT.PRIVATE packet.
-     * dest (NOTIFY only): null/omitted, {kind:'sector', sectorId}, or {kind:'point', lat, lng}. */
+     * dest (NOTIFY/DISPATCH_ASSIGN only): null/omitted, {kind:'sector', sectorId}, or {kind:'point', lat, lng}. */
     function encodeOrderMsg(m) {
         const head = new Uint8Array(5);
         head[0] = m.type & 0xff;
         new DataView(head.buffer).setUint32(1, m.orderId >>> 0, false);
-        if (m.type !== ORDER_MSG.NOTIFY) return head;
+        if (!HAS_DEST.has(m.type)) return head;
 
         const dest = m.dest;
         let tail;
@@ -401,17 +404,17 @@
     }
 
     /**
-     * The reverse. {type, orderId} for ACK/SECTOR_ASSIGN/SECTOR_ACK (exactly 5
-     * bytes); {type, orderId, dest} for NOTIFY, dest null when there was none
-     * or the tail could not be read. null for anything not ours.
+     * The reverse. {type, orderId} for the plain 5-byte kinds (exactly 5
+     * bytes); {type, orderId, dest} for NOTIFY/DISPATCH_ASSIGN, dest null
+     * when there was none or the tail could not be read. null for anything
+     * not ours.
      */
     function decodeOrderMsg(bytes) {
         if (!bytes || bytes.length < 5) return null;
         const type = bytes[0];
-        if (type !== ORDER_MSG.NOTIFY && type !== ORDER_MSG.ACK
-            && type !== ORDER_MSG.SECTOR_ASSIGN && type !== ORDER_MSG.SECTOR_ACK) return null;
+        if (!Object.values(ORDER_MSG).includes(type)) return null;
         const orderId = new DataView(bytes.buffer, bytes.byteOffset, 5).getUint32(1, false);
-        if (type !== ORDER_MSG.NOTIFY) {
+        if (!HAS_DEST.has(type)) {
             return bytes.length === 5 ? {type, orderId} : null;
         }
         if (bytes.length === 5) return {type, orderId, dest: null};

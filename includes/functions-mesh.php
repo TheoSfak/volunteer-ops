@@ -345,6 +345,42 @@ function meshPendingSectors(int $missionId, int $userId): array {
     return array_map(fn($r) => ['id' => (int) $r['id'], 'label' => (string) $r['label']], $rows);
 }
 
+/**
+ * This person's own team's dispatch points ("Στείλε ομάδα εδώ") not yet
+ * received - a THIRD thing a radio notify can point to, separate from both
+ * orders and sectors (mission_dispatch_points/_receipts, M6 2026-11-30). A
+ * point dispatch is very often created on the spot, possibly while the team
+ * is already offline, so its own coordinates ride along as `dest` - there is
+ * usually nothing cached client-side yet to look it up by id alone, unlike a
+ * sector that was likely already on the map before the radio fallback armed.
+ * A dispatch *area* (polygon) has no single point to send this way; its dest
+ * is null, same as an order with nowhere to point.
+ */
+function meshPendingDispatches(int $missionId, int $userId): array {
+    $teamId = getUserTeamIdForMission($missionId, $userId);
+    if ($teamId === null) {
+        return [];
+    }
+    $rows = dbFetchAll(
+        "SELECT d.id, d.label, d.type, d.geo FROM mission_dispatch_points d
+          WHERE d.mission_id = ? AND d.team_id = ?
+            AND NOT EXISTS (SELECT 1 FROM mission_dispatch_receipts r WHERE r.dispatch_id = d.id AND r.user_id = ?)
+          ORDER BY d.id DESC
+          LIMIT 20",
+        [$missionId, $teamId, $userId]
+    );
+    return array_map(function ($r) {
+        $dest = null;
+        if ($r['type'] === 'point') {
+            $geo = json_decode((string) $r['geo'], true);
+            if (is_array($geo) && isset($geo['lat'], $geo['lng'])) {
+                $dest = ['kind' => 'point', 'lat' => (float) $geo['lat'], 'lng' => (float) $geo['lng']];
+            }
+        }
+        return ['id' => (int) $r['id'], 'label' => (string) ($r['label'] ?? ''), 'dest' => $dest];
+    }, $rows);
+}
+
 /** Bind a node to a person (replacing whoever had it). False when the number is not a node number. */
 function meshBindNode(int $nodeNum, int $userId, ?string $label, int $boundBy): bool {
     if ($nodeNum < 1 || $nodeNum > 4294967295 || $userId < 1) {

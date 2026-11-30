@@ -310,10 +310,34 @@ test('SECTOR_ASSIGN/SECTOR_ACK round-trip the same 5-byte shape as ACK, no desti
     assert.deepEqual(M.decodeOrderMsg(ack), {type: M.ORDER_MSG.SECTOR_ACK, orderId: 14});
 });
 
+// M6 (2026-11-30): a dispatch point ("Στείλε ομάδα εδώ") is its own third kind,
+// separate from both orders and sectors (mission_dispatch_points/_receipts,
+// never mission_orders or mission_search_sectors) - DISPATCH_ASSIGN shares
+// NOTIFY's optional destination (a point dispatch is very often brand new,
+// created while the team may already be offline, so its coordinates are
+// usually worth sending outright rather than hoping the phone cached it).
+test('DISPATCH_ASSIGN carries a destination like NOTIFY does, DISPATCH_ACK is a plain 5-byte ack', () => {
+    const assign = M.encodeOrderMsg({type: M.ORDER_MSG.DISPATCH_ASSIGN, orderId: 21, dest: {kind: 'point', lat: 35.33, lng: 25.14}});
+    assert.equal(assign.length, 14);
+    const back = M.decodeOrderMsg(assign);
+    assert.equal(back.type, M.ORDER_MSG.DISPATCH_ASSIGN);
+    assert.equal(back.orderId, 21);
+    assert.ok(Math.abs(back.dest.lat - 35.33) < 1e-6);
+    assert.ok(Math.abs(back.dest.lng - 25.14) < 1e-6);
+
+    const bare = M.encodeOrderMsg({type: M.ORDER_MSG.DISPATCH_ASSIGN, orderId: 22});
+    assert.equal(bare.length, 6, 'no dest given - still the 1-byte "none" tail, same as a bare NOTIFY');
+    assert.deepEqual(M.decodeOrderMsg(bare), {type: M.ORDER_MSG.DISPATCH_ASSIGN, orderId: 22, dest: null});
+
+    const ack = M.encodeOrderMsg({type: M.ORDER_MSG.DISPATCH_ACK, orderId: 21});
+    assert.equal(ack.length, 5);
+    assert.deepEqual(M.decodeOrderMsg(ack), {type: M.ORDER_MSG.DISPATCH_ACK, orderId: 21});
+});
+
 test('decodeOrderMsg refuses anything too short, an unknown type, or a mismatched destination tail', () => {
     assert.equal(M.decodeOrderMsg(null), null);
     assert.equal(M.decodeOrderMsg(Uint8Array.of(1, 2, 3)), null);
-    assert.equal(M.decodeOrderMsg(Uint8Array.of(99, 0, 0, 0, 1)), null, 'not one of our four types');
+    assert.equal(M.decodeOrderMsg(Uint8Array.of(99, 0, 0, 0, 1)), null, 'not one of our six types');
     // ACK/SECTOR_* must be exactly 5 bytes - extra bytes are not a destination they can have.
     assert.equal(M.decodeOrderMsg(Uint8Array.of(M.ORDER_MSG.ACK, 0, 0, 0, 1, 0)), null);
     // A NOTIFY tail that claims SECTOR but is the wrong length is dropped, not misread.

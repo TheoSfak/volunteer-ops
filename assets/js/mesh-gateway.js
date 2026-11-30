@@ -96,6 +96,8 @@
         orderPicker: {node: null, orders: null},
         // M5: the sector-assignment counterpart, same shape.
         sectorPicker: {node: null, sectors: null},
+        // M6: the dispatch-point counterpart, same shape again.
+        dispatchPicker: {node: null, dispatches: null},
     };
     let host = null;
     let port = null, reader = null, writer = null;
@@ -180,11 +182,12 @@
                 state.ownNode = {num: myNum, name: (msg.node.longName || msg.node.shortName || '') + ' ' + MP.nodeHex(myNum)};
                 render();
             } else if (msg.type === 'packet' && msg.packet.portnum === MP.PORT.PRIVATE) {
-                // M4/M5: an order's or a sector's "Ελήφθη" arriving by radio
-                // instead of the app. Same dedupe set as positions - a
-                // repeated/relayed ack must not call receiveMission{Order,Sector}()
-                // twice (harmless, since both are idempotent, but there is no
-                // reason to spam the request).
+                // M4/M5/M6: an order's, a sector's or a dispatch point's
+                // "Ελήφθη" arriving by radio instead of the app. Same dedupe
+                // set as positions - a repeated/relayed ack must not call
+                // receiveMission{Order,Sector,Dispatch}() twice (harmless,
+                // since all three are idempotent, but there is no reason to
+                // spam the request).
                 const order = MP.decodeOrderMsg(msg.packet.payload);
                 const node = msg.packet.from;
                 if (!order || node === myNum || !seen.add(node, msg.packet.id)) return;
@@ -196,6 +199,11 @@
                 } else if (order.type === MP.ORDER_MSG.SECTOR_ACK) {
                     if (host) host.post({action: 'sector_ack', node, sector_id: order.orderId}).then(res => {
                         message(res && res.ok ? t('mesh.toast_sector_acked', {id: order.orderId}) : (res && res.error) || t('common.failed'),
+                            res && res.ok ? 'text-success' : 'text-danger');
+                    });
+                } else if (order.type === MP.ORDER_MSG.DISPATCH_ACK) {
+                    if (host) host.post({action: 'dispatch_ack', node, dispatch_id: order.orderId}).then(res => {
+                        message(res && res.ok ? t('mesh.toast_dispatch_acked', {id: order.orderId}) : (res && res.error) || t('common.failed'),
                             res && res.ok ? 'text-success' : 'text-danger');
                     });
                 }
@@ -313,6 +321,33 @@
             .catch(e => message((e && e.message) || t('common.failed'), 'text-danger'));
     }
 
+    /** M6: the dispatch-point counterpart of toggleOrderPicker()/toggleSectorPicker(). */
+    function toggleDispatchPicker(node) {
+        if (state.dispatchPicker.node === node) {
+            state.dispatchPicker = {node: null, dispatches: null};
+            render();
+            return;
+        }
+        state.dispatchPicker = {node, dispatches: null};
+        render();
+        host.post({action: 'pending_dispatches', node}).then(res => {
+            if (state.dispatchPicker.node !== node) return;
+            state.dispatchPicker = {node, dispatches: (res && res.ok) ? res.dispatches : []};
+            render();
+        });
+    }
+
+    /** M6: a point dispatch's own coordinates ride along (meshPendingDispatches()'s dest) - very often brand new, unlike a sector the phone likely already has cached. */
+    function sendDispatchOverMesh(node, dispatchId) {
+        const d = (state.dispatchPicker.dispatches || []).find(x => x.id === dispatchId);
+        write(MP.encodeToRadioPacket({
+            to: node, portnum: MP.PORT.PRIVATE,
+            payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.DISPATCH_ASSIGN, orderId: dispatchId, dest: d ? d.dest : null}),
+            id: (Math.random() * 0xffffffff) >>> 0 || 1,
+        })).then(() => message(t('mesh.toast_dispatch_sent', {id: dispatchId}), 'text-success'))
+            .catch(e => message((e && e.message) || t('common.failed'), 'text-danger'));
+    }
+
     // ── The window ──────────────────────────────────────────────────────────
     function el(id) { return document.getElementById(id); }
 
@@ -371,6 +406,20 @@
                 </div>`).join('');
             return `<div class="ms-3 ps-2 border-start mb-2">${body2}</div>`;
         };
+        // M6: the dispatch-point counterpart - a point dispatch DOES carry a
+        // dest marker (its own coordinates, likely brand new); an area one never does.
+        const dispatchPickerHtml = node => {
+            if (state.dispatchPicker.node !== node) return '';
+            const dps = state.dispatchPicker.dispatches;
+            let body2;
+            if (dps === null) body2 = `<div class="small text-muted">${esc(t('mesh.dispatches_loading'))}</div>`;
+            else if (!dps.length) body2 = `<div class="small text-muted">${esc(t('mesh.dispatches_none'))}</div>`;
+            else body2 = dps.map(d => `<div class="d-flex align-items-center gap-2 mb-1">
+                    <span class="small flex-grow-1">#${d.id} — ${esc(d.label || t('mesh.dispatch_unlabeled'))}${d.dest ? ` <i class="bi bi-geo-alt-fill text-muted" title="${esc(t('mesh.has_destination'))}"></i>` : ''}</span>
+                    <button type="button" class="btn btn-sm btn-outline-primary mesh-send-dispatch" data-node="${node}" data-dispatch="${d.id}">${esc(t('mesh.send_order_btn'))}</button>
+                </div>`).join('');
+            return `<div class="ms-3 ps-2 border-start mb-2">${body2}</div>`;
+        };
         const bound = state.bound.length
             ? state.bound.map(n => `<div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
                     <span class="fw-semibold">${esc(n.name)}</span>
@@ -378,8 +427,9 @@
                     <span class="small text-muted ms-auto">${ageOf(n)}${signalText(n) ? ' · ' + esc(signalText(n)) : ''}</span>
                     <button type="button" class="btn btn-sm btn-link p-0 mesh-order-toggle" data-node="${n.node}" title="${esc(t('mesh.orders_btn_title'))}"><i class="bi bi-envelope${state.orderPicker.node === n.node ? '-open' : ''}"></i></button>
                     <button type="button" class="btn btn-sm btn-link p-0 mesh-sector-toggle" data-node="${n.node}" title="${esc(t('mesh.sectors_btn_title'))}"><i class="bi bi-geo-alt${state.sectorPicker.node === n.node ? '-fill' : ''}"></i></button>
+                    <button type="button" class="btn btn-sm btn-link p-0 mesh-dispatch-toggle" data-node="${n.node}" title="${esc(t('mesh.dispatches_btn_title'))}"><i class="bi bi-send${state.dispatchPicker.node === n.node ? '-fill' : ''}"></i></button>
                     <button type="button" class="btn btn-sm btn-link text-danger p-0 mesh-unbind" data-node="${n.node}" title="${esc(t('mesh.unbind_btn'))}"><i class="bi bi-x-circle"></i></button>
-                </div>${orderPickerHtml(n.node)}${sectorPickerHtml(n.node)}`).join('')
+                </div>${orderPickerHtml(n.node)}${sectorPickerHtml(n.node)}${dispatchPickerHtml(n.node)}`).join('')
             : `<div class="small text-muted">${esc(t('mesh.bound_none'))}</div>`;
 
         const options = `<option value="">${esc(t('mesh.pick_person'))}</option>` + state.people.map(g =>
@@ -448,6 +498,10 @@
         if (sectorToggle) { toggleSectorPicker(Number(sectorToggle.dataset.node)); return; }
         const sendSector = e.target.closest('.mesh-send-sector');
         if (sendSector) { sendSectorOverMesh(Number(sendSector.dataset.node), Number(sendSector.dataset.sector)); return; }
+        const dispatchToggle = e.target.closest('.mesh-dispatch-toggle');
+        if (dispatchToggle) { toggleDispatchPicker(Number(dispatchToggle.dataset.node)); return; }
+        const sendDispatch = e.target.closest('.mesh-send-dispatch');
+        if (sendDispatch) { sendDispatchOverMesh(Number(sendDispatch.dataset.node), Number(sendDispatch.dataset.dispatch)); return; }
     }
 
     function open() {

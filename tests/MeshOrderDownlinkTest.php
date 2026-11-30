@@ -20,6 +20,13 @@ use PHPUnit\Framework\TestCase;
  * through receiveMissionSector() instead - never mission_orders, since a
  * sector was never one.
  *
+ * M6 (2026-11-30): a dispatch point ("Στείλε ομάδα εδώ") is a THIRD such
+ * kind (DISPATCH_ASSIGN/DISPATCH_ACK, receiveMissionDispatch(),
+ * mission_dispatch_points/_receipts) - found missing entirely the first time
+ * someone actually tried sending one over the radio in the field: only
+ * orders and sectors had been wired in, so there was nothing in the gateway's
+ * picker to send for a plain dispatch point at all.
+ *
  * Runs inside a transaction that is always rolled back.
  */
 final class MeshOrderDownlinkTest extends TestCase
@@ -130,6 +137,26 @@ final class MeshOrderDownlinkTest extends TestCase
             "INSERT INTO mission_search_sectors (mission_id, area_id, team_id, label, geo, status, status_updated_at, created_by)
              VALUES (?, ?, ?, ?, ?, 'assigned', NOW(), ?)",
             [$this->missionId, $areaId, $teamId, $label, json_encode([[35.30, 25.10], [35.30, 25.12], [35.32, 25.12], [35.32, 25.10]]), $this->adminId]
+        );
+    }
+
+    /** A point dispatch ("Στείλε ομάδα εδώ") for $teamId. */
+    private function dispatchPointFor(int $teamId, float $lat = 35.34, float $lng = 25.15, ?string $label = 'Σημείο Α'): int
+    {
+        return (int) dbInsert(
+            "INSERT INTO mission_dispatch_points (mission_id, team_id, type, geo, label, created_by)
+             VALUES (?, ?, 'point', ?, ?, ?)",
+            [$this->missionId, $teamId, json_encode(['lat' => $lat, 'lng' => $lng]), $label, $this->adminId]
+        );
+    }
+
+    /** A dispatch *area* (polygon) - never carries a dest of its own. */
+    private function dispatchAreaFor(int $teamId): int
+    {
+        return (int) dbInsert(
+            "INSERT INTO mission_dispatch_points (mission_id, team_id, type, geo, label, created_by)
+             VALUES (?, ?, 'polygon', ?, ?, ?)",
+            [$this->missionId, $teamId, json_encode([[35.30, 25.10], [35.30, 25.12], [35.32, 25.12]]), 'Ζώνη Β', $this->adminId]
         );
     }
 
@@ -265,5 +292,73 @@ final class MeshOrderDownlinkTest extends TestCase
         $this->assertNotNull($error);
         $row = dbFetchOne("SELECT acknowledged_at FROM mission_search_sectors WHERE id = ?", [$sectorId]);
         $this->assertNull($row['acknowledged_at']);
+    }
+
+    // ── M6 (2026-11-30): dispatch points ("Στείλε ομάδα εδώ") - a third thing, not an order or a sector ──
+
+    public function testPendingDispatchesCarriesAPointsOwnCoordinatesAsDestButAnAreaNeverDoes(): void
+    {
+        $myTeam = $this->makeTeam('Alpha');
+        dbInsert("INSERT INTO mission_team_members (team_id, mission_id, user_id) VALUES (?, ?, ?)", [$myTeam, $this->missionId, $this->alice]);
+        $pointId = $this->dispatchPointFor($myTeam, 35.3387, 25.1442);
+        $areaId = $this->dispatchAreaFor($myTeam);
+
+        $dispatches = meshPendingDispatches($this->missionId, $this->alice);
+        $byId = [];
+        foreach ($dispatches as $d) { $byId[$d['id']] = $d; }
+
+        $this->assertSame(['kind' => 'point', 'lat' => 35.3387, 'lng' => 25.1442], $byId[$pointId]['dest']);
+        $this->assertNull($byId[$areaId]['dest'], 'an area has no single point to send this way');
+    }
+
+    public function testPendingDispatchesListsOnlyThisPersonsOwnTeamsUnreceivedPoints(): void
+    {
+        $myTeam = $this->makeTeam('Alpha');
+        $otherTeam = $this->makeTeam('Bravo');
+        dbInsert("INSERT INTO mission_team_members (team_id, mission_id, user_id) VALUES (?, ?, ?)", [$myTeam, $this->missionId, $this->alice]);
+
+        $mine = $this->dispatchPointFor($myTeam, 35.1, 25.1, 'Σημείο Α');
+        $alreadyReceived = $this->dispatchPointFor($myTeam, 35.2, 25.2, 'Σημείο Β');
+        dbInsert("INSERT INTO mission_dispatch_receipts (dispatch_id, team_id, user_id) VALUES (?, ?, ?)", [$alreadyReceived, $myTeam, $this->alice]);
+        $this->dispatchPointFor($otherTeam, 35.3, 25.3, 'Σημείο Γ'); // another team's - never offered to alice
+
+        $dispatches = meshPendingDispatches($this->missionId, $this->alice);
+
+        $this->assertCount(1, $dispatches);
+        $this->assertSame($mine, $dispatches[0]['id']);
+        $this->assertSame('Σημείο Α', $dispatches[0]['label']);
+    }
+
+    public function testPendingDispatchesIsEmptyForSomebodyOnNoTeamAtAll(): void
+    {
+        $this->assertSame([], meshPendingDispatches($this->missionId, $this->outsider));
+    }
+
+    public function testADispatchAckWithViaMeshIsIndistinguishableFromAnyOtherReceipt(): void
+    {
+        $myTeam = $this->makeTeam('Alpha');
+        dbInsert("INSERT INTO mission_team_members (team_id, mission_id, user_id) VALUES (?, ?, ?)", [$myTeam, $this->missionId, $this->alice]);
+        $dispatchId = $this->dispatchPointFor($myTeam);
+        $mission = dbFetchOne("SELECT id, title, responsible_user_id FROM missions WHERE id = ?", [$this->missionId]);
+
+        $error = receiveMissionDispatch($mission, $dispatchId, $this->alice, 'Alice A.', MESH_ACK_VIA);
+
+        $this->assertNull($error);
+        $row = dbFetchOne("SELECT user_id FROM mission_dispatch_receipts WHERE dispatch_id = ? AND user_id = ?", [$dispatchId, $this->alice]);
+        $this->assertNotNull($row);
+    }
+
+    public function testADispatchAckForAnotherTeamsPointIsRefused(): void
+    {
+        $otherTeam = $this->makeTeam('Bravo');
+        $dispatchId = $this->dispatchPointFor($otherTeam);
+        $mission = dbFetchOne("SELECT id, title, responsible_user_id FROM missions WHERE id = ?", [$this->missionId]);
+
+        // Alice is on no team at all here, so this is certainly not hers.
+        $error = receiveMissionDispatch($mission, $dispatchId, $this->alice, 'Alice A.', MESH_ACK_VIA);
+
+        $this->assertNotNull($error);
+        $row = dbFetchOne("SELECT user_id FROM mission_dispatch_receipts WHERE dispatch_id = ? AND user_id = ?", [$dispatchId, $this->alice]);
+        $this->assertNull($row);
     }
 }
