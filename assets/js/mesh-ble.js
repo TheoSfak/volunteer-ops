@@ -591,7 +591,13 @@
         body.innerHTML = `
             <p class="small text-muted mb-2">${esc(t('mesh_ble.intro'))}</p>
             <div class="d-flex align-items-center gap-3 mb-2 flex-wrap"><div class="flex-grow-1">${status}</div>${sendBtn}${btn}</div>
-            <pre class="small bg-body-secondary p-2 rounded" style="max-height:16rem;overflow-y:auto;white-space:pre-wrap">${logHtml}</pre>`;
+            <pre class="small bg-body-secondary p-2 rounded" id="meshBleLog" style="max-height:16rem;overflow-y:auto;white-space:pre-wrap">${logHtml}</pre>`;
+        // Rebuilt via innerHTML on every single log line (a busy mesh channel adds
+        // one every second or so), which silently resets scroll to the top each
+        // time - someone watching this on a phone had to manually scroll down
+        // after every new line just to see what just arrived.
+        const logEl = el('meshBleLog');
+        if (logEl) logEl.scrollTop = logEl.scrollHeight;
     }
 
     function onClick(e) {
