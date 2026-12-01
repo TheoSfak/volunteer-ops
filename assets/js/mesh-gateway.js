@@ -122,6 +122,18 @@
         await writer.write(bytes);
     }
 
+    /**
+     * A ToRadio{packet} to this laptop's node, over SERIAL: it must go inside
+     * the 0x94 0xC3 <len> frame. encodeToRadioPacket() is unframed (BLE writes
+     * it as is), and unframed bytes on the serial line are skipped by the node
+     * as debug noise - the write "succeeds" and nothing is ever transmitted.
+     * That was the whole downlink bug (v3.513.0-v3.514.2): every order, sector
+     * and dispatch point written here was silently dropped by the node.
+     */
+    function packetFrame(p) {
+        return MP.frame(MP.encodeToRadioPacket(p));
+    }
+
     async function connect(existingPort) {
         if (!('serial' in navigator)) return;
         closing = false;
@@ -287,7 +299,7 @@
      */
     function sendOrderOverMesh(node, orderId) {
         const order = (state.orderPicker.orders || []).find(o => o.id === orderId);
-        write(MP.encodeToRadioPacket({
+        write(packetFrame({
             to: node, portnum: MP.PORT.PRIVATE,
             payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.NOTIFY, orderId, dest: order ? order.dest : null}),
             id: (Math.random() * 0xffffffff) >>> 0 || 1,
@@ -313,7 +325,7 @@
 
     /** M5: SECTOR_ASSIGN carries only the sector id - its geometry/label are already on the volunteer's own phone, or not worth sending if not. */
     function sendSectorOverMesh(node, sectorId) {
-        write(MP.encodeToRadioPacket({
+        write(packetFrame({
             to: node, portnum: MP.PORT.PRIVATE,
             payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.SECTOR_ASSIGN, orderId: sectorId}),
             id: (Math.random() * 0xffffffff) >>> 0 || 1,
@@ -342,7 +354,7 @@
         const d = (state.dispatchPicker.dispatches || []).find(x => x.id === dispatchId);
         const dest = d ? d.dest : null;
         const payload = MP.encodeOrderMsg({type: MP.ORDER_MSG.DISPATCH_ASSIGN, orderId: dispatchId, dest});
-        const bytes = MP.encodeToRadioPacket({to: node, portnum: MP.PORT.PRIVATE, payload, id: (Math.random() * 0xffffffff) >>> 0 || 1});
+        const bytes = packetFrame({to: node, portnum: MP.PORT.PRIVATE, payload, id: (Math.random() * 0xffffffff) >>> 0 || 1});
         // TEMPORARY, remove once the downlink field test is done: confirms the
         // click reached here at all, what dest was actually found, and whether
         // the write to this laptop's own node succeeded or threw - the
@@ -544,7 +556,7 @@
         }
     }
 
-    const api = {init, open, connect, disconnect, state, SeenSet, SendQueue, ageText, signalText};
+    const api = {init, open, connect, disconnect, state, SeenSet, SendQueue, ageText, signalText, packetFrame};
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     root.MeshGateway = api;
 })(typeof window !== 'undefined' ? window : globalThis);

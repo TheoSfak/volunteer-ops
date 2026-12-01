@@ -60,3 +60,22 @@ test('ages and signal read as one short line', () => {
     assert.equal(signalText({}), '');
     assert.equal(signalText({snr: 0, rssi: 0, hops: 0}), 'SNR 0 dB · 0 dBm · 0 hop');
 });
+
+test('a downlink packet goes to the serial node inside a 0x94 0xC3 frame (the v3.514.x silent-drop bug)', () => {
+    const MP = require('../../assets/js/mesh-protocol.js');
+    const {packetFrame} = require('../../assets/js/mesh-gateway.js');
+    const p = {to: 0x570dee8c, portnum: MP.PORT.PRIVATE, id: 7,
+        payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.DISPATCH_ASSIGN, orderId: 42, dest: {kind: 'point', lat: 35.3, lng: 25.1}})};
+    const bytes = packetFrame(p);
+    const inner = MP.encodeToRadioPacket(p);
+    assert.equal(bytes[0], 0x94);
+    assert.equal(bytes[1], 0xC3);
+    assert.equal((bytes[2] << 8) | bytes[3], inner.length);
+    assert.deepEqual(Array.from(bytes.subarray(4)), Array.from(inner));
+    // What the node's own serial parser would make of it: exactly one frame, the whole ToRadio.
+    const frames = new MP.FrameReader().push(bytes);
+    assert.equal(frames.length, 1);
+    assert.deepEqual(Array.from(frames[0]), Array.from(inner));
+    // ...and the bare, unframed bytes - what was written before - yield nothing at all.
+    assert.equal(new MP.FrameReader().push(inner).length, 0);
+});
