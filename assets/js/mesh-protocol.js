@@ -374,10 +374,27 @@
     // and an ack is never going anywhere.
     const HAS_DEST = new Set([ORDER_MSG.NOTIFY, ORDER_MSG.DISPATCH_ASSIGN]);
     const ORDER_DEST = {NONE: 0, SECTOR: 1, POINT: 2};
+    // v3.514.4: the downlink goes as a CHANNEL BROADCAST with the target node
+    // inside the payload, not as a MeshPacket addressed to that node. Firmware
+    // 2.5+ encrypts a packet addressed to one node with PKI (that node's own
+    // key pair) instead of the channel key, and the receiver can only decrypt
+    // it if it already holds the SENDER's public key - a field node that has
+    // never heard the command post's node drops it silently, no error, no NAK
+    // (seen live: uplink broadcasts worked, every unicast downlink vanished).
+    // A broadcast uses the channel key, exactly like the uplink that works.
+    // Layout: 0x80, target node uint32 BE, then the plain message as before.
+    const TARGETED = 0x80;
 
-    /** {type, orderId, dest?} -> bytes, to go as the Data.payload of a PORT.PRIVATE packet.
-     * dest (NOTIFY/DISPATCH_ASSIGN only): null/omitted, {kind:'sector', sectorId}, or {kind:'point', lat, lng}. */
+    /** {type, orderId, dest?, target?} -> bytes, to go as the Data.payload of a PORT.PRIVATE packet.
+     * dest (NOTIFY/DISPATCH_ASSIGN only): null/omitted, {kind:'sector', sectorId}, or {kind:'point', lat, lng}.
+     * target: the node number this is meant for (only that phone acts on it); null/omitted = no prefix. */
     function encodeOrderMsg(m) {
+        if (m.target != null) {
+            const pre = new Uint8Array(5);
+            pre[0] = TARGETED;
+            new DataView(pre.buffer).setUint32(1, m.target >>> 0, false);
+            return concat([pre, encodeOrderMsg(Object.assign({}, m, {target: null}))]);
+        }
         const head = new Uint8Array(5);
         head[0] = m.type & 0xff;
         new DataView(head.buffer).setUint32(1, m.orderId >>> 0, false);
@@ -411,6 +428,13 @@
      */
     function decodeOrderMsg(bytes) {
         if (!bytes || bytes.length < 5) return null;
+        if (bytes[0] === TARGETED) {
+            if (bytes.length < 10) return null;
+            const inner = decodeOrderMsg(bytes.subarray(5));
+            if (!inner) return null;
+            inner.target = new DataView(bytes.buffer, bytes.byteOffset, 5).getUint32(1, false);
+            return inner;
+        }
         const type = bytes[0];
         if (!Object.values(ORDER_MSG).includes(type)) return null;
         const orderId = new DataView(bytes.buffer, bytes.byteOffset, 5).getUint32(1, false);

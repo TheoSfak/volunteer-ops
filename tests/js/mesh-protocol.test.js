@@ -356,3 +356,35 @@ test('an order notify with a sector destination travels end to end through the s
     assert.equal(pkt.to, 0x570dee8c);
     assert.deepEqual(M.decodeOrderMsg(pkt.payload), {type: M.ORDER_MSG.NOTIFY, orderId: 123456, dest: {kind: 'sector', sectorId: 7}});
 });
+
+test('a targeted downlink names its node in front of the plain message and round-trips (v3.514.4 broadcast downlink)', () => {
+    const plain = M.encodeOrderMsg({type: M.ORDER_MSG.DISPATCH_ASSIGN, orderId: 42, dest: {kind: 'point', lat: 35.3387, lng: 25.1442}});
+    const bytes = M.encodeOrderMsg({type: M.ORDER_MSG.DISPATCH_ASSIGN, orderId: 42, dest: {kind: 'point', lat: 35.3387, lng: 25.1442}, target: 0x570dee8c});
+    assert.deepEqual(Array.from(bytes.subarray(0, 5)), [0x80, 0x57, 0x0d, 0xee, 0x8c]);
+    assert.deepEqual(Array.from(bytes.subarray(5)), Array.from(plain));
+    const back = M.decodeOrderMsg(bytes);
+    assert.equal(back.type, M.ORDER_MSG.DISPATCH_ASSIGN);
+    assert.equal(back.orderId, 42);
+    assert.equal(back.target, 0x570dee8c);
+    assert.equal(back.dest.kind, 'point');
+    assert.ok(Math.abs(back.dest.lat - 35.3387) < 1e-6);
+    // The plain 5-byte kinds keep their exact-length rule behind the prefix.
+    const sec = M.decodeOrderMsg(M.encodeOrderMsg({type: M.ORDER_MSG.SECTOR_ASSIGN, orderId: 7, target: 0xfffffffe}));
+    assert.deepEqual(sec, {type: M.ORDER_MSG.SECTOR_ASSIGN, orderId: 7, target: 0xfffffffe});
+    // Untargeted messages (the phone's acks) carry no target at all.
+    assert.equal(M.decodeOrderMsg(M.encodeOrderMsg({type: M.ORDER_MSG.ACK, orderId: 3})).target, undefined);
+    // A truncated or garbage prefix is not ours.
+    assert.equal(M.decodeOrderMsg(Uint8Array.of(0x80, 1, 2, 3, 4)), null);
+    assert.equal(M.decodeOrderMsg(Uint8Array.of(0x80, 1, 2, 3, 4, 99, 0, 0, 0, 1)), null);
+});
+
+test('the downlink ToRadio is a channel broadcast, so the channel key encrypts it, not PKI', () => {
+    const payload = M.encodeOrderMsg({type: M.ORDER_MSG.NOTIFY, orderId: 5, target: 0x570dee8c});
+    const toRadio = M.encodeToRadioPacket({portnum: M.PORT.PRIVATE, payload, id: 9});
+    // ToRadio{packet = 1}: tag 0x0a, then a one-byte length (short packet), then the MeshPacket.
+    assert.equal(toRadio[0], 0x0a);
+    assert.equal(toRadio[1], toRadio.length - 2);
+    const pkt = M.decodeMeshPacket(toRadio.subarray(2));
+    assert.equal(pkt.to, 0xffffffff);
+    assert.equal(M.decodeOrderMsg(pkt.payload).target, 0x570dee8c);
+});

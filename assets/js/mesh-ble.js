@@ -248,6 +248,15 @@
         if (msg.type !== 'packet' || !msg.packet || msg.packet.portnum !== MP.PORT.PRIVATE) return;
         const order = MP.decodeOrderMsg(msg.packet.payload);
         if (!order) return;
+        // v3.514.4: the downlink is now a channel broadcast that names its
+        // target node inside the payload (see TARGETED in mesh-protocol.js), so
+        // every phone on the channel hears every team's orders - act only on
+        // ours. Without our own node number yet (no myInfo) we cannot tell, and
+        // acting on another team's order is worse than waiting for a resend.
+        if (order.target != null && (state.myNum === null || (order.target >>> 0) !== (state.myNum >>> 0))) {
+            log('radio message for ' + MP.nodeHex(order.target) + ' - not this node, ignored');
+            return;
+        }
         // M5: a sector assignment is its own kind, not an order - it acks through
         // mission_search_sectors.acknowledged_at/by (its own existing column,
         // already how an in-app sector ack works), never mission_orders, so it
@@ -419,6 +428,13 @@
                 log('want_config sent (id ' + wantConfigId + ')');
                 drainWeb(fromradio);
             }
+            // v3.514.4: the 30 s position sender starts on EVERY successful
+            // connect, a manual pairing included - before, only autoConnect()
+            // (the phone's own data dropping for ~75 s) started it, so a node
+            // paired by hand sent nothing on its own at all. Harmless while the
+            // phone is still online: the server skips a radio fix whenever the
+            // phone delivered its own within 90 s (MESH_PHONE_ACTIVE_SECONDS).
+            startAutoSending();
             return true;
         } catch (e) {
             device = null;
@@ -498,9 +514,8 @@
             return false;
         }
         log('autoConnect: reconnecting to remembered device…');
-        const ok = await connectToDevice(pick);
-        if (ok) startAutoSending();
-        else log('autoConnect: connectToDevice() failed');
+        const ok = await connectToDevice(pick); // starts the auto-sender itself on success
+        if (!ok) log('autoConnect: connectToDevice() failed');
         return ok;
     }
 

@@ -290,8 +290,10 @@
     }
 
     /**
-     * M4: writes an order-notify addressed to one node's own number - never a
-     * broadcast. M5: a 'route' order's dest (its first waypoint, from
+     * M4: writes an order-notify meant for one node. Since v3.514.4 it goes
+     * out as a channel broadcast with that node's number inside the payload
+     * (see TARGETED in mesh-protocol.js for why unicast never arrived); only
+     * the phone whose node matches acts on it. M5: a 'route' order's dest (its first waypoint, from
      * meshPendingOrders()) rides along if the currently loaded picker has one
      * for this order - looked up here rather than threaded through the click
      * event, since the list is already in state and a stale id just finds
@@ -300,8 +302,8 @@
     function sendOrderOverMesh(node, orderId) {
         const order = (state.orderPicker.orders || []).find(o => o.id === orderId);
         write(packetFrame({
-            to: node, portnum: MP.PORT.PRIVATE,
-            payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.NOTIFY, orderId, dest: order ? order.dest : null}),
+            portnum: MP.PORT.PRIVATE,
+            payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.NOTIFY, orderId, dest: order ? order.dest : null, target: node}),
             id: (Math.random() * 0xffffffff) >>> 0 || 1,
         })).then(() => message(t('mesh.toast_order_sent', {id: orderId}), 'text-success'))
             .catch(e => message((e && e.message) || t('common.failed'), 'text-danger'));
@@ -326,8 +328,8 @@
     /** M5: SECTOR_ASSIGN carries only the sector id - its geometry/label are already on the volunteer's own phone, or not worth sending if not. */
     function sendSectorOverMesh(node, sectorId) {
         write(packetFrame({
-            to: node, portnum: MP.PORT.PRIVATE,
-            payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.SECTOR_ASSIGN, orderId: sectorId}),
+            portnum: MP.PORT.PRIVATE,
+            payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.SECTOR_ASSIGN, orderId: sectorId, target: node}),
             id: (Math.random() * 0xffffffff) >>> 0 || 1,
         })).then(() => message(t('mesh.toast_sector_sent', {id: sectorId}), 'text-success'))
             .catch(e => message((e && e.message) || t('common.failed'), 'text-danger'));
@@ -353,8 +355,8 @@
     function sendDispatchOverMesh(node, dispatchId) {
         const d = (state.dispatchPicker.dispatches || []).find(x => x.id === dispatchId);
         const dest = d ? d.dest : null;
-        const payload = MP.encodeOrderMsg({type: MP.ORDER_MSG.DISPATCH_ASSIGN, orderId: dispatchId, dest});
-        const bytes = packetFrame({to: node, portnum: MP.PORT.PRIVATE, payload, id: (Math.random() * 0xffffffff) >>> 0 || 1});
+        const payload = MP.encodeOrderMsg({type: MP.ORDER_MSG.DISPATCH_ASSIGN, orderId: dispatchId, dest, target: node});
+        const bytes = packetFrame({portnum: MP.PORT.PRIVATE, payload, id: (Math.random() * 0xffffffff) >>> 0 || 1});
         // TEMPORARY, remove once the downlink field test is done: confirms the
         // click reached here at all, what dest was actually found, and whether
         // the write to this laptop's own node succeeded or threw - the
