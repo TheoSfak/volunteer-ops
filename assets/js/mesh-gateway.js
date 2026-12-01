@@ -35,6 +35,18 @@
     // it the oldest go, as the fix of an hour ago is worth less than the new one.
     const QUEUE_MAX = 500;
     const AUTO_KEY = 'vo_mesh_gateway_auto';
+    // v3.516.0: automatic downlink to people whose phones are offline (see
+    // meshAutoPending() in includes/functions-mesh.php for who and what). On
+    // unless command staff switched it off on this computer.
+    const AUTO_SEND_KEY = 'vo_mesh_gateway_autosend';
+    const AUTO_EVERY_MS = 20000;
+    // Not acked by radio yet: once more after this long, at most AUTO_MAX_TRIES
+    // times in all - the phone may be out of range, and LoRa airtime is shared.
+    const AUTO_RESEND_MS = 120000;
+    const AUTO_MAX_TRIES = 3;
+    // Between two writes of one round, so the node's transmit queue never
+    // receives a burst (each packet takes ~1 s of air on LongFast).
+    const AUTO_GAP_MS = 3000;
 
     // ── Pure bookkeeping ────────────────────────────────────────────────────
     /** Remembers which (node, packet id) pairs were already taken. */
@@ -60,6 +72,45 @@
         get length() { return this.items.length; }
         take(n) { return this.items.splice(0, n); }
         giveBack(batch) { this.items.unshift(...batch); if (this.items.length > this.max) this.items.splice(0, this.items.length - this.max); }
+    }
+
+    /**
+     * v3.516.0: what the automatic downlink already sent - key "node:kind:id"
+     * -> {tries, lastAt}. due() says whether to send it (again) now; forget()
+     * drops whatever the server no longer lists (acked, deleted, or the phone
+     * back online), so a later new item with nothing in common starts fresh.
+     */
+    class AutoSendLog {
+        constructor(resendMs, maxTries) {
+            this.resendMs = resendMs == null ? AUTO_RESEND_MS : resendMs;
+            this.maxTries = maxTries == null ? AUTO_MAX_TRIES : maxTries;
+            this.map = new Map();
+        }
+        due(key, now) {
+            const e = this.map.get(key);
+            if (!e) return true;
+            return e.tries < this.maxTries && now - e.lastAt >= this.resendMs;
+        }
+        mark(key, now) {
+            const e = this.map.get(key);
+            this.map.set(key, {tries: (e ? e.tries : 0) + 1, lastAt: now});
+        }
+        forget(activeKeys) {
+            const keep = new Set(activeKeys);
+            Array.from(this.map.keys()).forEach(k => { if (!keep.has(k)) this.map.delete(k); });
+        }
+    }
+
+    /** The server's auto_pending answer -> one flat list of {key, kind, node, item}. */
+    function autoItems(people) {
+        const out = [];
+        (people || []).forEach(p => {
+            const node = p.node >>> 0;
+            (p.dispatches || []).forEach(item => out.push({key: node + ':dispatch:' + item.id, kind: 'dispatch', node, item}));
+            (p.orders || []).forEach(item => out.push({key: node + ':order:' + item.id, kind: 'order', node, item}));
+            (p.sectors || []).forEach(item => out.push({key: node + ':sector:' + item.id, kind: 'sector', node, item}));
+        });
+        return out;
     }
 
     /** "12 s", "4 min", "2 h" from seconds. Language-neutral on purpose; the units are universal. */
@@ -98,11 +149,17 @@
         sectorPicker: {node: null, sectors: null},
         // M6: the dispatch-point counterpart, same shape again.
         dispatchPicker: {node: null, dispatches: null},
+        // v3.516.0: the automatic downlink - on/off, and its last round's line.
+        autoSend: true,
+        autoLast: '',
     };
+    try { state.autoSend = localStorage.getItem(AUTO_SEND_KEY) !== '0'; } catch (e) { /* private window */ }
+    const autoLog = new AutoSendLog();
+    let autoBusy = false;
     let host = null;
     let port = null, reader = null, writer = null;
     let frames = null;
-    let timers = {flush: null, heartbeat: null, nodes: null};
+    let timers = {flush: null, heartbeat: null, nodes: null, auto: null};
     let flushing = false, closing = false;
     let myNum = null;
 
@@ -161,6 +218,7 @@
             await write(MP.encodeWantConfig((Math.random() * 0xffffffff) >>> 0 || 1));
             timers.heartbeat = setInterval(() => { write(MP.encodeHeartbeat()).catch(() => {}); }, HEARTBEAT_EVERY_MS);
             timers.flush = setInterval(flush, FLUSH_EVERY_MS);
+            timers.auto = setInterval(autoRound, AUTO_EVERY_MS);
             setPhase('listening');
             readLoop();
         } catch (e) {
@@ -232,8 +290,8 @@
     }
 
     async function release() {
-        clearInterval(timers.heartbeat); clearInterval(timers.flush);
-        timers.heartbeat = timers.flush = null;
+        clearInterval(timers.heartbeat); clearInterval(timers.flush); clearInterval(timers.auto);
+        timers.heartbeat = timers.flush = timers.auto = null;
         try { if (reader) { await reader.cancel(); reader.releaseLock(); } } catch (e) { /* already gone */ }
         try { if (writer) { await writer.close(); } } catch (e) { /* already gone */ }
         try { if (port) await port.close(); } catch (e) { /* already gone */ }
@@ -354,24 +412,59 @@
     /** M6: a point dispatch's own coordinates ride along (meshPendingDispatches()'s dest) - very often brand new, unlike a sector the phone likely already has cached. */
     function sendDispatchOverMesh(node, dispatchId) {
         const d = (state.dispatchPicker.dispatches || []).find(x => x.id === dispatchId);
-        const dest = d ? d.dest : null;
-        const payload = MP.encodeOrderMsg({type: MP.ORDER_MSG.DISPATCH_ASSIGN, orderId: dispatchId, dest, target: node});
-        const bytes = packetFrame({portnum: MP.PORT.PRIVATE, payload, id: (Math.random() * 0xffffffff) >>> 0 || 1});
-        // TEMPORARY, remove once the downlink field test is done: confirms the
-        // click reached here at all, what dest was actually found, and whether
-        // the write to this laptop's own node succeeded or threw - the
-        // uplink (phone -> laptop) is proven working, but nothing has yet
-        // confirmed this direction (laptop -> phone) on real hardware.
-        const hex = Array.from(bytes).map(b => b.toString(16).padStart(2, '0')).join(' ');
-        console.debug('[mesh-gateway] sendDispatchOverMesh: node=' + MP.nodeHex(node) + ' dispatchId=' + dispatchId
-            + ' dest=' + JSON.stringify(dest) + ' bytes(' + bytes.length + ')=' + hex);
-        write(bytes).then(() => {
-            console.debug('[mesh-gateway] sendDispatchOverMesh: write() resolved');
-            message(t('mesh.toast_dispatch_sent', {id: dispatchId}), 'text-success');
-        }).catch(e => {
-            console.debug('[mesh-gateway] sendDispatchOverMesh: write() threw', e);
-            message((e && e.message) || t('common.failed'), 'text-danger');
-        });
+        write(downlinkBytes('dispatch', node, d || {id: dispatchId, dest: null}))
+            .then(() => message(t('mesh.toast_dispatch_sent', {id: dispatchId}), 'text-success'))
+            .catch(e => message((e && e.message) || t('common.failed'), 'text-danger'));
+    }
+
+    /** One downlink packet, framed for the serial node: an order, a sector or a dispatch point meant for `node`. */
+    function downlinkBytes(kind, node, item) {
+        const type = kind === 'order' ? MP.ORDER_MSG.NOTIFY : (kind === 'sector' ? MP.ORDER_MSG.SECTOR_ASSIGN : MP.ORDER_MSG.DISPATCH_ASSIGN);
+        const msg = {type, orderId: item.id, target: node};
+        if (kind !== 'sector') msg.dest = item.dest || null;
+        return packetFrame({portnum: MP.PORT.PRIVATE, payload: MP.encodeOrderMsg(msg), id: (Math.random() * 0xffffffff) >>> 0 || 1});
+    }
+
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+    /**
+     * v3.516.0: one round of the automatic downlink. Asks the server what was
+     * made for people whose phones are offline since they last polled, and
+     * writes whatever is due (AutoSendLog) to the node, a few seconds apart.
+     * The phone acks by radio on its own, which takes the item off the
+     * server's list, which ends the resends.
+     */
+    async function autoRound() {
+        if (!state.autoSend || autoBusy || state.phase !== 'listening' || !host) return;
+        autoBusy = true;
+        try {
+            const res = await host.post({action: 'auto_pending'});
+            if (!res || !res.ok) return;
+            const items = autoItems(res.people);
+            autoLog.forget(items.map(x => x.key));
+            const now = Date.now();
+            const due = items.filter(x => autoLog.due(x.key, now));
+            let sent = 0;
+            for (const x of due) {
+                if (state.phase !== 'listening' || !state.autoSend) break;
+                if (sent) await sleep(AUTO_GAP_MS);
+                try {
+                    await write(downlinkBytes(x.kind, x.node, x.item));
+                    autoLog.mark(x.key, Date.now());
+                    sent++;
+                } catch (e) { break; } // the cable is gone; the next round starts over
+            }
+            if (sent) {
+                const nodes = new Set(due.slice(0, sent).map(x => x.node)).size;
+                const time = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+                state.autoLast = host.t('mesh.auto_sent_line', {count: sent, people: nodes, time});
+                render();
+            }
+        } catch (e) {
+            /* the server is unreachable: the next round tries again */
+        } finally {
+            autoBusy = false;
+        }
     }
 
     // ── The window ──────────────────────────────────────────────────────────
@@ -403,6 +496,13 @@
 
         const counts = state.phase === 'listening' || state.heard
             ? `<div class="small text-muted mt-1">${esc(t('mesh.counts', {heard: state.heard, sent: state.sent, recorded: state.recorded, waiting: queue.length}))}</div>` : '';
+        // v3.516.0: the automatic downlink's switch and what it last did.
+        const autoHtml = supported
+            ? `<div class="form-check form-switch small mt-2 mb-0">
+                    <input class="form-check-input" type="checkbox" id="meshAutoSendSwitch"${state.autoSend ? ' checked' : ''}>
+                    <label class="form-check-label" for="meshAutoSendSwitch">${esc(t('mesh.auto_send_label'))}</label>
+                    <div class="text-muted">${esc(state.autoLast || t('mesh.auto_send_hint'))}</div>
+               </div>` : '';
 
         const ageOf = n => n.age_s === null || n.age_s === undefined ? esc(t('mesh.never')) : esc(t('mesh.heard_ago', {age: ageText(n.age_s)}));
         // M4: the order list under whichever bound node currently has it open.
@@ -475,7 +575,7 @@
 
         body.innerHTML = `
             <p class="small text-muted mb-2">${esc(t('mesh.intro'))}</p>
-            <div class="d-flex align-items-center gap-3 mb-1 flex-wrap"><div class="flex-grow-1">${status}${counts}</div>${connectBtn}</div>
+            <div class="d-flex align-items-center gap-3 mb-1 flex-wrap"><div class="flex-grow-1">${status}${counts}</div>${connectBtn}</div>${autoHtml}
             <h6 class="mt-3 mb-2">${esc(t('mesh.bound_title'))}</h6>${bound}
             <h6 class="mt-3 mb-1">${esc(t('mesh.heard_title'))}</h6>
             <div class="small text-muted mb-2">${esc(t('mesh.heard_hint'))}</div>${heard}
@@ -493,6 +593,12 @@
 
     function onClick(e) {
         const t = host.t;
+        if (e.target.closest('#meshAutoSendSwitch')) {
+            state.autoSend = e.target.closest('#meshAutoSendSwitch').checked;
+            try { localStorage.setItem(AUTO_SEND_KEY, state.autoSend ? '1' : '0'); } catch (err) { /* private window */ }
+            if (state.autoSend) autoRound();
+            return;
+        }
         if (e.target.closest('#meshConnectBtn')) { connect(); return; }
         if (e.target.closest('#meshDisconnectBtn')) { disconnect(); return; }
         const bind = e.target.closest('.mesh-bind');
@@ -558,7 +664,8 @@
         }
     }
 
-    const api = {init, open, connect, disconnect, state, SeenSet, SendQueue, ageText, signalText, packetFrame};
+    const api = {init, open, connect, disconnect, state, SeenSet, SendQueue, ageText, signalText, packetFrame,
+        AutoSendLog, autoItems, downlinkBytes, autoRound};
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     root.MeshGateway = api;
 })(typeof window !== 'undefined' ? window : globalThis);

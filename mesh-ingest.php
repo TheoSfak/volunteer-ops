@@ -18,6 +18,8 @@
  *   sector_ack      node + sector_id: their sector "Ελήφθη" arrived by radio, not the app
  *   pending_dispatches node: that person's own team's unreceived dispatch points
  *   dispatch_ack       node + dispatch_id: their dispatch "Ελήφθη" arrived by radio, not the app
+ *   auto_pending       for every bound person whose phone is offline, what was made for them
+ *                      since it last polled - the gateway's automatic sends (v3.516.0)
  */
 
 require_once __DIR__ . '/bootstrap.php';
@@ -201,6 +203,13 @@ if ($action === 'dispatch_ack') {
     $ownerName = (string) (dbFetchValue("SELECT name FROM users WHERE id = ?", [$owner]) ?? '');
     $error = receiveMissionDispatch($mission, $dispatchId, $owner, $ownerName, MESH_ACK_VIA);
     echo json_encode($error === null ? ['ok' => true] : ['ok' => false, 'error' => $error], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// v3.516.0: what the gateway sends by itself to people whose phones are
+// offline (meshAutoPending()). Read-only; the gateway does the sending.
+if ($action === 'auto_pending') {
+    echo json_encode(['ok' => true, 'people' => meshAutoPending($missionId)], JSON_UNESCAPED_UNICODE);
     exit;
 }
 

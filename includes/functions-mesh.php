@@ -291,6 +291,66 @@ function meshNodeUserPairs(int $missionId): array {
     return array_map(fn($r) => ['node' => (int) $r['node_num'], 'user_id' => (int) $r['user_id']], $rows);
 }
 
+/**
+ * v3.516.0: automatic downlink. A phone counts as offline once its Action Room
+ * page has not polled (mission_presence, every 15-30 s) for this long - the
+ * same ~75 s after which the phone itself switches to its LoRa node
+ * (mesh-ble.js FallbackState), so the radio starts talking when the phone
+ * starts listening.
+ */
+const MESH_AUTO_OFFLINE_SECONDS = 75;
+/** At most this many of each kind per person per round: LoRa airtime is shared. */
+const MESH_AUTO_MAX_PER_KIND = 3;
+
+/**
+ * What the gateway should send by itself: for every node bound to a
+ * participant whose phone is offline, that person's orders / sectors /
+ * dispatch points that were made AFTER their phone last reached the server -
+ * exactly what it could not have seen. Anything older was already delivered by
+ * the poll, so sending it again would only spend airtime. A minute of margin
+ * before the last poll covers an item saved while that poll was in flight; a
+ * person never seen at all gets the last half hour; nothing older than two
+ * hours is ever sent. Only people with something to send are listed.
+ *
+ * @return list<array{node:int,user_id:int,offline_s:?int,orders:array,sectors:array,dispatches:array}>
+ */
+function meshAutoPending(int $missionId): array {
+    $participants = actionRoomParticipantIds($missionId);
+    if (!$participants) {
+        return [];
+    }
+    $marks = implode(',', array_fill(0, count($participants), '?'));
+    $rows = dbFetchAll(
+        "SELECT n.node_num, n.user_id,
+                TIMESTAMPDIFF(SECOND, pr.last_seen_at, NOW()) AS offline_s,
+                GREATEST(COALESCE(DATE_SUB(pr.last_seen_at, INTERVAL 60 SECOND), DATE_SUB(NOW(), INTERVAL 30 MINUTE)),
+                         DATE_SUB(NOW(), INTERVAL 2 HOUR)) AS since
+           FROM mesh_nodes n
+      LEFT JOIN mission_presence pr ON pr.mission_id = ? AND pr.user_id = n.user_id
+          WHERE n.user_id IN ({$marks})
+            AND (pr.last_seen_at IS NULL OR pr.last_seen_at < DATE_SUB(NOW(), INTERVAL " . MESH_AUTO_OFFLINE_SECONDS . " SECOND))
+          ORDER BY n.node_num",
+        array_merge([$missionId], $participants)
+    );
+    $out = [];
+    foreach ($rows as $r) {
+        $userId = (int) $r['user_id'];
+        $since = (string) $r['since'];
+        $item = [
+            'node'       => (int) $r['node_num'],
+            'user_id'    => $userId,
+            'offline_s'  => $r['offline_s'] === null ? null : (int) $r['offline_s'],
+            'orders'     => meshPendingOrders($missionId, $userId, $since, MESH_AUTO_MAX_PER_KIND),
+            'sectors'    => meshPendingSectors($missionId, $userId, $since, MESH_AUTO_MAX_PER_KIND),
+            'dispatches' => meshPendingDispatches($missionId, $userId, $since, MESH_AUTO_MAX_PER_KIND),
+        ];
+        if ($item['orders'] || $item['sectors'] || $item['dispatches']) {
+            $out[] = $item;
+        }
+    }
+    return $out;
+}
+
 /** Nodes heard lately that nobody carries yet - the choices for "this is X's node". */
 function meshHeardUnbound(): array {
     $rows = dbFetchAll(
@@ -333,7 +393,7 @@ function meshOrderLabel(string $orderType, ?string $taskText): string {
  * phone knowing immediately while still offline is where to start walking,
  * never the rest of the stops or their instructions.
  */
-function meshPendingOrders(int $missionId, int $userId): array {
+function meshPendingOrders(int $missionId, int $userId, ?string $since = null, int $limit = 20): array {
     $rows = dbFetchAll(
         "SELECT o.id, o.order_type, o.task_text, w.lat AS dest_lat, w.lng AS dest_lng
            FROM mission_order_recipients r
@@ -341,10 +401,11 @@ function meshPendingOrders(int $missionId, int $userId): array {
       LEFT JOIN mission_routes mr ON mr.order_id = o.id
       LEFT JOIN mission_route_waypoints w ON w.route_id = mr.id
             AND w.seq = (SELECT MIN(seq) FROM mission_route_waypoints WHERE route_id = mr.id)
-          WHERE o.mission_id = ? AND r.user_id = ? AND r.acknowledged_at IS NULL
+          WHERE o.mission_id = ? AND r.user_id = ? AND r.acknowledged_at IS NULL"
+          . ($since !== null ? " AND o.created_at >= ?" : "") . "
           ORDER BY o.created_at DESC
-          LIMIT 20",
-        [$missionId, $userId]
+          LIMIT " . max(1, min(20, $limit)),
+        $since !== null ? [$missionId, $userId, $since] : [$missionId, $userId]
     );
     return array_map(fn($r) => [
         'id' => (int) $r['id'],
@@ -354,17 +415,20 @@ function meshPendingOrders(int $missionId, int $userId): array {
 }
 
 /** This person's own team's sector assignments not yet acknowledged - the sector-assign counterpart of meshPendingOrders(). */
-function meshPendingSectors(int $missionId, int $userId): array {
+function meshPendingSectors(int $missionId, int $userId, ?string $since = null, int $limit = 20): array {
     $teamId = getUserTeamIdForMission($missionId, $userId);
     if ($teamId === null) {
         return [];
     }
+    // $since: when the sector was given to the team - its status changing to
+    // 'assigned' (status_updated_at), or its creation if it never changed.
     $rows = dbFetchAll(
         "SELECT id, label FROM mission_search_sectors
-          WHERE mission_id = ? AND team_id = ? AND acknowledged_at IS NULL
+          WHERE mission_id = ? AND team_id = ? AND acknowledged_at IS NULL"
+          . ($since !== null ? " AND GREATEST(created_at, COALESCE(status_updated_at, created_at)) >= ?" : "") . "
           ORDER BY id DESC
-          LIMIT 20",
-        [$missionId, $teamId]
+          LIMIT " . max(1, min(20, $limit)),
+        $since !== null ? [$missionId, $teamId, $since] : [$missionId, $teamId]
     );
     return array_map(fn($r) => ['id' => (int) $r['id'], 'label' => (string) $r['label']], $rows);
 }
@@ -380,7 +444,7 @@ function meshPendingSectors(int $missionId, int $userId): array {
  * A dispatch *area* (polygon) has no single point to send this way; its dest
  * is null, same as an order with nowhere to point.
  */
-function meshPendingDispatches(int $missionId, int $userId): array {
+function meshPendingDispatches(int $missionId, int $userId, ?string $since = null, int $limit = 20): array {
     $teamId = getUserTeamIdForMission($missionId, $userId);
     if ($teamId === null) {
         return [];
@@ -388,10 +452,11 @@ function meshPendingDispatches(int $missionId, int $userId): array {
     $rows = dbFetchAll(
         "SELECT d.id, d.label, d.type, d.geo FROM mission_dispatch_points d
           WHERE d.mission_id = ? AND d.team_id = ?
-            AND NOT EXISTS (SELECT 1 FROM mission_dispatch_receipts r WHERE r.dispatch_id = d.id AND r.user_id = ?)
+            AND NOT EXISTS (SELECT 1 FROM mission_dispatch_receipts r WHERE r.dispatch_id = d.id AND r.user_id = ?)"
+          . ($since !== null ? " AND d.created_at >= ?" : "") . "
           ORDER BY d.id DESC
-          LIMIT 20",
-        [$missionId, $teamId, $userId]
+          LIMIT " . max(1, min(20, $limit)),
+        $since !== null ? [$missionId, $teamId, $userId, $since] : [$missionId, $teamId, $userId]
     );
     return array_map(function ($r) {
         $dest = null;

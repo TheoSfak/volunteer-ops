@@ -79,3 +79,45 @@ test('a downlink packet goes to the serial node inside a 0x94 0xC3 frame (the v3
     // ...and the bare, unframed bytes - what was written before - yield nothing at all.
     assert.equal(new MP.FrameReader().push(inner).length, 0);
 });
+
+test('the automatic downlink sends once, resends after the wait, and stops after the last try (v3.516.0)', () => {
+    const {AutoSendLog} = require('../../assets/js/mesh-gateway.js');
+    const log = new AutoSendLog(120000, 3);
+    assert.equal(log.due('1:order:5', 0), true, 'never sent');
+    log.mark('1:order:5', 0);
+    assert.equal(log.due('1:order:5', 60000), false, 'too soon');
+    assert.equal(log.due('1:order:5', 120000), true);
+    log.mark('1:order:5', 120000);
+    log.mark('1:order:5', 240000);
+    assert.equal(log.due('1:order:5', 999999), false, 'three tries is the limit');
+    // Acked (gone from the server's list): forgotten, so it is not held against anything later.
+    log.forget(['1:sector:9']);
+    assert.equal(log.map.size, 0);
+    assert.equal(log.due('1:order:5', 999999), true);
+});
+
+test('auto_pending flattens to one item per thing per node, dispatch points first', () => {
+    const {autoItems} = require('../../assets/js/mesh-gateway.js');
+    const items = autoItems([{node: 0x570dee8c, orders: [{id: 3, dest: null}], sectors: [{id: 4}], dispatches: [{id: 160, dest: {kind: 'point', lat: 35.1, lng: 24.9}}]}]);
+    assert.deepEqual(items.map(x => x.key), ['1460530828:dispatch:160', '1460530828:order:3', '1460530828:sector:4']);
+});
+
+test('what the automatic downlink writes is a framed broadcast naming its node', () => {
+    const MP = require('../../assets/js/mesh-protocol.js');
+    const {downlinkBytes} = require('../../assets/js/mesh-gateway.js');
+    const read = bytes => {
+        const [frame] = new MP.FrameReader().push(bytes);
+        const pkt = MP.decodeMeshPacket(frame.subarray(2));
+        return {to: pkt.to, msg: MP.decodeOrderMsg(pkt.payload)};
+    };
+    const d = read(downlinkBytes('dispatch', 0x570dee8c, {id: 160, dest: {kind: 'point', lat: 35.1, lng: 24.9}}));
+    assert.equal(d.to, 0xffffffff);
+    assert.equal(d.msg.type, MP.ORDER_MSG.DISPATCH_ASSIGN);
+    assert.equal(d.msg.target, 0x570dee8c);
+    assert.equal(d.msg.dest.kind, 'point');
+    const o = read(downlinkBytes('order', 0x570dee8c, {id: 3, dest: null}));
+    assert.equal(o.msg.type, MP.ORDER_MSG.NOTIFY);
+    assert.equal(o.msg.orderId, 3);
+    const s = read(downlinkBytes('sector', 0x570dee8c, {id: 4}));
+    assert.deepEqual(s.msg, {type: MP.ORDER_MSG.SECTOR_ASSIGN, orderId: 4, target: 0x570dee8c});
+});
