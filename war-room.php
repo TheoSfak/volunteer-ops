@@ -15807,6 +15807,7 @@ const OP_ORDER_LOOK = {
     live:           {cat: 'media', icon: 'bi-broadcast-pin'},
     speak:          {cat: 'info',  icon: 'bi-megaphone-fill'},
     message:        {cat: 'info',  icon: 'bi-chat-left-text-fill'},
+    mesh:           {cat: 'task',  icon: 'bi-broadcast'},
     charge_phone:   {cat: 'info',  icon: 'bi-battery-charging'},
     return_to_base: {cat: 'task',  icon: 'bi-house-door-fill'},
 };
@@ -15830,7 +15831,9 @@ function opModelFromOrder(task, outstanding) {
     // Same split as ackCompletes in the row: for these, «Ελήφθη» is the whole
     // order. A location request is one step too, but the step is sending it.
     let steps, step;
-    if (['speak', 'message', 'charge_phone', 'return_to_base'].includes(type)) {
+    // 'mesh' (v3.514.6): a stand-in for an order heard over LoRa while offline -
+    // one step, already taken by the radio's automatic «Ελήφθη».
+    if (['speak', 'message', 'charge_phone', 'return_to_base', 'mesh'].includes(type)) {
         steps = [t('popup.step.ack')];
         step = acked ? 1 : 0;
     } else if (type === 'location') {
@@ -15849,7 +15852,9 @@ function opModelFromOrder(task, outstanding) {
         stepTimes: acked && steps.length > 1 ? {0: task.acknowledged_at} : {},
         hint: ['photo', 'video', 'location', 'live'].includes(type) ? t('popup.hint.' + type) : '',
         speakText: type === 'speak' ? (typed || task.label) : '',
-        target: null,
+        target: task.mesh_dest
+            ? {kind: 'point', lat: task.mesh_dest.lat, lng: task.mesh_dest.lng, nav: task.mesh_dest}
+            : null,
         card: cardByType[type] || 'myTasksCard',
         // «Δεν μπορώ»: a personal order is this person's answer alone.
         canDecline: !!task.can_decline && !task.declined,
@@ -19133,10 +19138,31 @@ function meshDestToNav(dest) {
         // once the normal connection is back. M5: a destination opens the same
         // Πυξίδα compass a normal order card would, straight away, rather than
         // leaving someone offline to find a button for it.
+        // v3.514.6: like onDispatchAssigned - an order this page has never
+        // seen becomes a stand-in row in myTasks (order_type 'mesh': the radio
+        // carries no type and no text, so it says so rather than guess) and
+        // opens the same popup as an online order; one already known simply
+        // opens its own popup. The next poll replaces myTasks wholesale.
         onOrderNotify: (orderId, dest) => {
             opToast(t('mesh_ble.order_received', {id: orderId}), {ms: 10000});
             const nav = meshDestToNav(dest);
-            if (nav) arrowOpen({key: 'mesh-order-' + orderId, target: {kind: 'point', nav}});
+            const known = (myTasks || []).some(x => String(x.order_id) === String(orderId))
+                || (routes || []).some(r => String(r.order_id) === String(orderId));
+            if (!known) {
+                const now = new Date();
+                const hm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+                myTasks = [{
+                    order_id: Number(orderId), order_type: 'mesh',
+                    label: escapeHtml(t('mesh_ble.order_standin_label', {id: orderId})),
+                    task_text: '', sent_at: hm,
+                    // The radio already sent «Ελήφθη» back on its own (mesh-ble.js).
+                    acknowledged_at: hm, fulfilled_at: null,
+                    can_decline: false, declined: null, mesh_dest: nav, via_mesh: true,
+                }].concat(myTasks || []);
+                renderMyTasks(myTasks);
+            }
+            opRequest('order:' + orderId);
+            if (!opShowRequested() && nav) arrowOpen({key: 'mesh-order-' + orderId, target: {kind: 'point', nav}});
         },
         // A sector assignment is not an order (see mesh-ble.js's handleDecodedMessage) -
         // its own notification, acked through the sector's own acknowledged_at/by.

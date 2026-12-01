@@ -1446,6 +1446,7 @@ return [
         // Order popup (war-room.php, orderPopupSync) — what an order looks like
         // when it arrives, and the strip it shrinks to until it is done.
         'popup.type.task' => 'Νέα εργασία',
+        'popup.type.mesh' => 'Νέα εντολή (LoRa)',
         'popup.type.photo' => 'Ζητείται φωτογραφία',
         'popup.type.video' => 'Ζητείται βίντεο',
         'popup.type.location' => 'Ζητείται στίγμα',
@@ -3168,6 +3169,7 @@ return [
         'mesh_ble.disconnect' => 'Αποσύνδεση',
         'mesh_ble.send_position' => 'Στείλε δοκιμαστική θέση',
         'mesh_ble.order_received' => '📨 Νέα εντολή #{id} έφτασε μέσω LoRa. Θα τη δεις πλήρως όταν επανέλθει η σύνδεση.',
+        'mesh_ble.order_standin_label' => 'Εντολή #{id} μέσω LoRa — το περιεχόμενό της θα φανεί μόλις επανέλθει η σύνδεση.',
         'mesh_ble.sector_assigned' => '📍 Ανατέθηκες στον τομέα «{label}» μέσω LoRa.',
         'mesh_ble.dispatch_assigned' => '📍 Στείλαμε την ομάδα σου στο «{label}» μέσω LoRa.',
         'mesh_ble.remembered' => 'Υπάρχει αποθηκευμένος κόμβος· η αυτόματη εναλλαγή σε LoRa μπορεί να τον χρησιμοποιήσει.',
@@ -5404,6 +5406,7 @@ return [
         'mytasks.sector_label' => '🔲 Sector {label}',
         'mytasks.open_card_btn' => 'Open',
         'popup.type.task' => 'New task',
+        'popup.type.mesh' => 'New order (LoRa)',
         'popup.type.photo' => 'Photo requested',
         'popup.type.video' => 'Video requested',
         'popup.type.location' => 'Location requested',
@@ -7083,6 +7086,7 @@ return [
         'mesh_ble.disconnect' => 'Disconnect',
         'mesh_ble.send_position' => 'Send test position',
         'mesh_ble.order_received' => '📨 New order #{id} arrived over LoRa. You will see it in full once your connection is back.',
+        'mesh_ble.order_standin_label' => 'Order #{id} over LoRa — its details will show once your connection is back.',
         'mesh_ble.sector_assigned' => '📍 You were assigned sector "{label}" over LoRa.',
         'mesh_ble.dispatch_assigned' => '📍 Your team was sent to "{label}" over LoRa.',
         'mesh_ble.remembered' => 'A node is remembered - automatic LoRa fallback can use it.',
