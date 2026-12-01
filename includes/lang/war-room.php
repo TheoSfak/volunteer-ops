@@ -1348,6 +1348,7 @@ return [
         'map.accuracy_poor_hint' => '— χαμηλή ακρίβεια, πιθανόν χωρίς GPS',
         'map.tracked_by_browser' => 'Το στίγμα στάλθηκε από τη σελίδα (browser ή ανοιχτή οθόνη της εφαρμογής), όχι από την υπηρεσία GPS της εφαρμογής — σταματά αν κλειδώσει η οθόνη',
         'map.tracked_by_mesh' => 'Το στίγμα ήρθε με ραδιόφωνο LoRa από τον κόμβο του, όχι από το κινητό: το κινητό δεν στέλνει δεδομένα αυτή τη στιγμή',
+        'map.me_here_offline' => 'Εδώ είσαι (GPS κινητού, {time}) — χωρίς σύνδεση',
         // Fatigue / max-continuous-shift flag — shared by the map pin popup,
         // Nearby Teams, Team Distances (fatigue.pin_line) and the roster row
         // + live-poll patch (fatigue.badge_label), same "one key reused
@@ -5311,6 +5312,7 @@ return [
         'map.accuracy_poor_hint' => '— low accuracy, probably no GPS',
         'map.tracked_by_browser' => 'Position sent by the page (a browser tab or the open app screen), not by the app\'s GPS service — stops when the screen locks',
         'map.tracked_by_mesh' => 'Position came over the LoRa radio from the person\'s node, not from the phone: the phone is not sending data right now',
+        'map.me_here_offline' => 'You are here (phone GPS, {time}) — no connection',
         // Fatigue / max-continuous-shift flag — see the el block for the
         // sharing convention (fatigue.pin_line/fatigue.badge_label reused
         // across every render spot, same as map.pin_low_battery).

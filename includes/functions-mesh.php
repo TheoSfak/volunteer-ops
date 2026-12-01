@@ -267,6 +267,30 @@ function meshBoundNodes(int $missionId): array {
     ], $rows);
 }
 
+/**
+ * v3.515.0: node number -> person, for this mission's participants only - what
+ * a field phone keeps so that, once offline, the positions its own LoRa node
+ * hears can move the right people's pins on ITS map (war-room.php,
+ * meshHeardPosition). Nothing else: no signal figures, no labels. An empty
+ * list while the radio fallback is switched off, so the page carries nothing
+ * it will never use.
+ */
+function meshNodeUserPairs(int $missionId): array {
+    if (!meshFallbackEnabled()) {
+        return [];
+    }
+    $participants = actionRoomParticipantIds($missionId);
+    if (!$participants) {
+        return [];
+    }
+    $marks = implode(',', array_fill(0, count($participants), '?'));
+    $rows = dbFetchAll(
+        "SELECT node_num, user_id FROM mesh_nodes WHERE user_id IN ({$marks}) ORDER BY node_num",
+        $participants
+    );
+    return array_map(fn($r) => ['node' => (int) $r['node_num'], 'user_id' => (int) $r['user_id']], $rows);
+}
+
 /** Nodes heard lately that nobody carries yet - the choices for "this is X's node". */
 function meshHeardUnbound(): array {
     $rows = dbFetchAll(

@@ -1436,6 +1436,9 @@ if (get('ajax') === '1') {
 
     $payload = [
         'pins' => $pins,
+        // v3.515.0: kept fresh by every poll, so a node bound after this page
+        // loaded is known before the phone goes offline (meshHeardPosition).
+        'meshNodes' => meshNodeUserPairs($missionId),
         'banners' => $banners,
         'dispatches' => $dispatches,
         'media' => $photos,
@@ -7059,6 +7062,7 @@ const WR_BOOT = {
     jsLocale: <?= json_encode($__viewerLang === 'en' ? 'en-US' : 'el-GR') ?>,
     pollIdleMaxMs: <?= wrPollIdleMaxMs($canManageWarRoom) ?>,
     meshFallbackEnabled: <?= json_encode($meshBleAvailable && meshFallbackEnabled() && $iTakePartInActionRoom && !empty($myAssignments)) ?>,
+    meshNodes: <?= json_encode($meshBleAvailable ? meshNodeUserPairs($missionId) : []) ?>,
     canManage: <?= json_encode($canManageWarRoom) ?>,
     canField: <?= json_encode($isApprovedParticipant || $canManageWarRoom) ?>,
     mapPointLinkMax: <?= (int) MAP_POINT_LINK_MAX ?>,
@@ -19132,6 +19136,8 @@ function meshDestToNav(dest) {
             if (Date.now() - latestAutoPosition.timestamp > AUTO_PING_MAX_FIX_AGE_MS) return null;
             return {lat: latestAutoPosition.coords.latitude, lng: latestAutoPosition.coords.longitude, time: latestAutoPosition.timestamp};
         },
+        // v3.515.0: a teammate's position heard over LoRa moves their pin while offline.
+        onMeshPosition: h => meshHeardPosition(h),
         // M4: an order's own text never arrives this way (see mesh-protocol.js
         // ORDER_MSG) - just enough to tell the volunteer now, in case this device
         // is offline for a while yet, rather than leaving them to only find out
@@ -24845,6 +24851,7 @@ function holdBestAutoPosition(position) {
 function acceptAutoPosition(position) {
     holdBestAutoPosition(position);
     renderMyGpsQuality();
+    renderMyLocalFix();
     // The server clears the stored failure when the ping lands; this clears
     // the client's throttle so that if things go wrong AGAIN the next failure
     // is reported at once instead of waiting out a cadence window.
@@ -25853,6 +25860,70 @@ function pollIsOffline() {
     return !!(lastPollFailure && lastPollFailure.at > lastPollOkAt);
 }
 
+// ── v3.515.0: the phone's own map while it has no data ──────────────────────
+// Offline, the poll that redraws this map fails, so every pin froze where the
+// last successful poll left it - this person's own included, though the phone
+// kept knowing exactly where it was. Two things keep the map alive meanwhile:
+//
+// 1. Positions this phone's LoRa node hears (teammates' phones send one every
+//    30 s, mesh-ble.js) move those people's pins. meshNodes (node -> person,
+//    from the server while it was reachable) says whose; a node bound to
+//    nobody in this mission - the community mesh - is never drawn, and a
+//    person whose pin this page was not already showing is not added either,
+//    so nobody appears here who would not have appeared online.
+// 2. A "you are here" dot straight from this phone's own GPS fix.
+//
+// Both only while the poll is failing: online, the server's pins are the
+// truth, and the next successful poll replaces anything set here.
+let meshNodes = WR_BOOT.meshNodes || [];
+function meshFormatPinTime(ms) {
+    const d = new Date(ms), p = n => String(n).padStart(2, '0');
+    return p(d.getHours()) + ':' + p(d.getMinutes()) + ' ' + p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear();
+}
+function meshHeardPosition(h) {
+    if (!pollIsOffline() || !h || h.lat === null || h.lat === undefined) return;
+    const pair = meshNodes.find(n => (Number(n.node) >>> 0) === (h.node >>> 0));
+    if (!pair || Number(pair.user_id) === WR_MY_USER_ID) return;
+    const idx = (pins || []).findIndex(p => Number(p.user_id) === Number(pair.user_id));
+    if (idx < 0) return;
+    // The node's own GPS clock says how old the fix is; one missing, in the
+    // future or over two hours old is not trusted (same rule as the gateway's
+    // positionRecord()) and counts as just heard.
+    const nowMs = Date.now();
+    const fixMs = (h.time && h.time > 1.6e9 && h.time * 1000 <= nowMs + 60000 && nowMs - h.time * 1000 <= 7200000) ? h.time * 1000 : nowMs;
+    const old = pins[idx];
+    if (old._meshFixMs && old._meshFixMs >= fixMs) return; // a repeat, or older than what is shown
+    pins = pins.slice();
+    pins[idx] = Object.assign({}, old, {
+        lat: h.lat, lng: h.lng, time: meshFormatPinTime(fixMs), via: 'mesh',
+        is_stale: false, accuracy_m: null, _meshFixMs: fixMs,
+    });
+    renderPins(pins);
+}
+
+let myLocalFixLayer = null;
+const MY_LOCAL_FIX_MAX_AGE_MS = 10 * 60000;
+function renderMyLocalFix() {
+    if (!map) return;
+    const fix = latestAutoPosition;
+    const show = pollIsOffline() && fix && fix.coords && (Date.now() - fix.timestamp) <= MY_LOCAL_FIX_MAX_AGE_MS;
+    if (!show) {
+        if (myLocalFixLayer) { map.removeLayer(myLocalFixLayer); myLocalFixLayer = null; }
+        return;
+    }
+    if (!myLocalFixLayer) myLocalFixLayer = L.layerGroup().addTo(map);
+    myLocalFixLayer.clearLayers();
+    const ll = [fix.coords.latitude, fix.coords.longitude];
+    const acc = fix.coords.accuracy;
+    if (typeof acc === 'number' && acc > 20) {
+        L.circle(ll, {radius: acc, color: '#2563eb', weight: 1, opacity: 0.5, fillColor: '#2563eb', fillOpacity: 0.1, interactive: false}).addTo(myLocalFixLayer);
+    }
+    const time = new Date(fix.timestamp).toLocaleTimeString(jsLocale, {hour: '2-digit', minute: '2-digit'});
+    L.circleMarker(ll, {radius: 9, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1})
+        .bindTooltip(escapeHtml(t('map.me_here_offline', {time})), {direction: 'top', offset: [0, -8]})
+        .addTo(myLocalFixLayer);
+}
+
 // M3: NORMAL/MESH hysteresis (assets/js/mesh-ble.js's FallbackState - the rule
 // itself, with its own tests, lives there). Armed only when Settings > Action
 // Room has turned the automatic fallback on for THIS participant
@@ -25888,6 +25959,7 @@ let pollStaleBuilt = false;
 let pollStaleCollapsed = false;
 function renderPollStaleness() {
     meshFallbackTick();
+    renderMyLocalFix();
     const el = document.getElementById('pollStaleBanner');
     if (!el) return;
     const ageMs = Date.now() - lastPollOkAt;
@@ -28337,6 +28409,7 @@ function pollWarRoomData() {
         // page was built (command staff only: the key is null otherwise).
         else if (data.rosterSig && ROSTER_SIG && data.rosterSig !== ROSTER_SIG) reloadForGpsChange(false, 'roster');
         renderPins(pins = data.pins || []);
+        if (data.meshNodes) meshNodes = data.meshNodes;
         if (data.dispatches) renderDispatches(dispatches = data.dispatches);
         if (data.annotations) renderAnnotations(annotations = data.annotations);
         // Keeps the route composer's reference layers live while it's

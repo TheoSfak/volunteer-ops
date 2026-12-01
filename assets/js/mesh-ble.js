@@ -245,6 +245,18 @@
         // within seconds of connecting. Binding the right node to this volunteer
         // needs this id kept somewhere that does not scroll away.
         if (msg.type === 'myInfo') { state.myNum = msg.nodeNum; return; }
+        // v3.515.0: a position heard over the air (a teammate's phone sending
+        // through its own node every 30 s) goes to the page, which moves that
+        // person's pin while its own data connection is down. Which node is
+        // whose is the page's business (WR_BOOT.meshNodes); our own is skipped.
+        if (msg.type === 'packet' && msg.packet && msg.packet.portnum === MP.PORT.POSITION) {
+            const p = msg.packet, pos = p.position;
+            if (pos && pos.lat !== null && p.from !== null && (state.myNum === null || (p.from >>> 0) !== (state.myNum >>> 0))
+                && host && typeof host.onMeshPosition === 'function') {
+                host.onMeshPosition({node: p.from >>> 0, lat: pos.lat, lng: pos.lng, time: pos.time, precisionBits: pos.precisionBits});
+            }
+            return;
+        }
         if (msg.type !== 'packet' || !msg.packet || msg.packet.portnum !== MP.PORT.PRIVATE) return;
         const order = MP.decodeOrderMsg(msg.packet.payload);
         if (!order) return;

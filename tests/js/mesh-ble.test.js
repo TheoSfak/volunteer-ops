@@ -146,3 +146,24 @@ test('a radio dispatch acts only on the phone whose node it names (v3.514.4 broa
     assert.equal(calls[0].id, 160);
     assert.equal(calls[0].dest.kind, 'point');
 });
+
+test('a heard position goes to the page, never this phone\'s own (v3.515.0 offline map)', () => {
+    globalThis.document = globalThis.document || {getElementById: () => null};
+    const BLE = require('../../assets/js/mesh-ble.js');
+    const heard = [];
+    BLE.init({onMeshPosition: h => heard.push(h), t: k => k, esc: s => s});
+    BLE.state.myNum = 0x11112222;
+    const posPkt = (from, lat, lng) => MP.decodeFromRadio(MP.encodeFromRadioPacket({
+        from, id: 5, portnum: MP.PORT.POSITION,
+        payload: MP.encodePosition({lat, lng, time: 1764500000, precisionBits: 32}),
+    }));
+    BLE.handleDecodedMessage(posPkt(0x11112222, 35.1, 24.9));
+    assert.equal(heard.length, 0, 'our own node echoing our own position');
+    BLE.handleDecodedMessage(posPkt(0x33334444, 35.14, 24.9));
+    assert.equal(heard.length, 1);
+    assert.equal(heard[0].node, 0x33334444);
+    assert.ok(Math.abs(heard[0].lat - 35.14) < 1e-6);
+    assert.equal(heard[0].time, 1764500000);
+    BLE.handleDecodedMessage(posPkt(0x33334444, 0, 0));
+    assert.equal(heard.length, 1, 'a node without a fix sends 0,0: not a place');
+});
