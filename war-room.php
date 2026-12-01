@@ -19152,11 +19152,40 @@ function meshDestToNav(dest) {
         // point dispatch is very often brand new) over the cached `dispatches`
         // array, falling back to that cache (dispatchNavPoint(), also covers an
         // area dispatch, which carries no dest of its own) when dest is absent.
+        // v3.514.5: it used to stop at a toast and the compass - a dispatch
+        // created after this phone lost its data (the usual case) was in no
+        // local list, so there was no pin on the map and no order popup, unlike
+        // the same order arriving online. Now the radio's coordinates become a
+        // stand-in dispatch in this page's own list, drawn and popped up by the
+        // very same code as a polled one; the next poll that gets through
+        // replaces the whole list with the server's real record.
         onDispatchAssigned: (dispatchId, dest) => {
-            const d = dispatches.find(x => String(x.id) === String(dispatchId));
-            opToast(t('mesh_ble.dispatch_assigned', {label: d && d.label ? d.label : ('#' + dispatchId)}), {ms: 10000});
+            let d = dispatches.find(x => String(x.id) === String(dispatchId));
             const nav = meshDestToNav(dest) || (d ? dispatchNavPoint(d) : null);
-            if (nav) arrowOpen({key: 'mesh-dispatch-' + dispatchId, target: {kind: 'point', nav}});
+            if (!d && nav) {
+                const team = (teams || []).find(x => opMyTeamId !== null && Number(x.id) === opMyTeamId);
+                const now = new Date();
+                d = {
+                    id: Number(dispatchId), type: 'point', geo: {lat: nav.lat, lng: nav.lng},
+                    label: '', team_id: team ? team.id : null, team_label: team ? team.label : '',
+                    acks: [], progress: [], declines: [], incident: null, eta: null,
+                    // The radio already sent «Ελήφθη» back on its own (mesh-ble.js).
+                    my_receipt: String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0'),
+                    can_receive: false, can_depart: true, can_ack: false, can_complete: false,
+                    can_decline: false, can_delete: false, via_mesh: true,
+                };
+                dispatches = [d].concat(dispatches);
+                renderDispatches(dispatches);
+            }
+            opToast(t('mesh_ble.dispatch_assigned', {label: d && d.label ? d.label : ('#' + dispatchId)}), {ms: 10000});
+            if (d) {
+                // The same popup a push notification's tap opens (opRequest/opShowRequested).
+                opRequest('dispatch:' + d.id);
+                if (!opShowRequested() && nav) arrowOpen({key: 'mesh-dispatch-' + dispatchId, target: {kind: 'point', nav}});
+                if (typeof map !== 'undefined' && map && nav) map.setView([nav.lat, nav.lng], Math.max(map.getZoom(), 15));
+            } else if (nav) {
+                arrowOpen({key: 'mesh-dispatch-' + dispatchId, target: {kind: 'point', nav}});
+            }
         },
     });
 })();

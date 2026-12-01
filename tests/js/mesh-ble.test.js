@@ -126,3 +126,23 @@ test('a failure that clears before the entry delay resets the offline clock too'
     assert.equal(f.tick(true, restart + 74999), null);
     assert.equal(f.tick(true, restart + 75000), 'entered');
 });
+
+test('a radio dispatch acts only on the phone whose node it names (v3.514.4 broadcast downlink)', () => {
+    // No page here: init()/log() look for the modal and find none, which is fine.
+    globalThis.document = globalThis.document || {getElementById: () => null};
+    const BLE = require('../../assets/js/mesh-ble.js');
+    const calls = [];
+    BLE.init({onDispatchAssigned: (id, dest) => calls.push({id, dest}), t: k => k, esc: s => s});
+    const pkt = target => ({type: 'packet', packet: {from: 0x570dee8c, portnum: MP.PORT.PRIVATE,
+        payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.DISPATCH_ASSIGN, orderId: 160, dest: {kind: 'point', lat: 35.14, lng: 24.9}, target})}});
+    BLE.state.myNum = null;
+    BLE.handleDecodedMessage(pkt(0x11112222));
+    assert.equal(calls.length, 0, 'without its own node number the phone cannot tell, so it waits');
+    BLE.state.myNum = 0x11112222;
+    BLE.handleDecodedMessage(pkt(0x33334444));
+    assert.equal(calls.length, 0, 'another team\'s node');
+    BLE.handleDecodedMessage(pkt(0x11112222));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].id, 160);
+    assert.equal(calls[0].dest.kind, 'point');
+});

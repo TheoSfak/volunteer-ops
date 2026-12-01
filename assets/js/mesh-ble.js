@@ -636,6 +636,8 @@
 
     const api = {
         init, open, connect, disconnect, sendTestPosition, autoConnect, state, FallbackState,
+        // For tests and a no-radio browser check: feed one decoded FromRadio message as if the node sent it.
+        handleDecodedMessage,
         savedDeviceId, forgetDevice, logLineFor, pushLog, hexToBytes, bytesToHex, dataViewToBytes,
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
