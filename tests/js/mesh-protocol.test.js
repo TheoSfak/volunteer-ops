@@ -397,3 +397,35 @@ test('a dispatch step pressed offline is a plain 5-byte message (v3.517.0)', () 
     }
     assert.deepEqual([M.ORDER_MSG.DISPATCH_DEPART, M.ORDER_MSG.DISPATCH_ARRIVE, M.ORDER_MSG.DISPATCH_COMPLETE], [7, 8, 9]);
 });
+
+test('v3.518.0: SECTOR_ASSIGN carries the outline and name, to ~1 m, under the 233-byte payload', () => {
+    const geo = [[35.24225, 25.17425], [35.24225, 25.1825], [35.2495, 25.1825], [35.2495, 25.17425]];
+    const bytes = M.encodeOrderMsg({type: M.ORDER_MSG.SECTOR_ASSIGN, orderId: 424, shape: {geo, label: 'Τομέας Β'}, target: 0x570dee8c});
+    const back = M.decodeOrderMsg(bytes);
+    assert.equal(back.type, M.ORDER_MSG.SECTOR_ASSIGN);
+    assert.equal(back.orderId, 424);
+    assert.equal(back.target, 0x570dee8c);
+    assert.equal(back.shape.label, 'Τομέας Β');
+    assert.equal(back.shape.geo.length, 4);
+    back.shape.geo.forEach((p, i) => {
+        assert.ok(Math.abs(p[0] - geo[i][0]) < 1e-5);
+        assert.ok(Math.abs(p[1] - geo[i][1]) < 1e-5);
+    });
+});
+
+test('v3.518.0: a big outline is thinned to 40 points and a long name cut on a character boundary', () => {
+    const geo = Array.from({length: 120}, (_, i) => [35 + 0.01 * Math.cos(i / 19), 25 + 0.01 * Math.sin(i / 19)]);
+    const bytes = M.encodeOrderMsg({type: M.ORDER_MSG.SECTOR_ASSIGN, orderId: 1, shape: {geo, label: 'Πολύ μεγάλο όνομα τομέα αναζήτησης'}, target: 1});
+    assert.ok(bytes.length <= 233);
+    const back = M.decodeOrderMsg(bytes);
+    assert.equal(back.shape.geo.length, 40);
+    assert.ok(new TextEncoder().encode(back.shape.label).length <= 24);
+    assert.ok('Πολύ μεγάλο όνομα τομέα αναζήτησης'.startsWith(back.shape.label));
+});
+
+test('v3.518.0: an outline too wide for the deltas, or with under 3 points, falls back to the bare id', () => {
+    const wide = M.encodeOrderMsg({type: M.ORDER_MSG.SECTOR_ASSIGN, orderId: 9, shape: {geo: [[35, 25], [36, 25], [36, 26]], label: 'x'}});
+    assert.deepEqual(M.decodeOrderMsg(wide), {type: M.ORDER_MSG.SECTOR_ASSIGN, orderId: 9});
+    const few = M.encodeOrderMsg({type: M.ORDER_MSG.SECTOR_ASSIGN, orderId: 9, shape: {geo: [[35, 25], [35.1, 25]], label: 'x'}});
+    assert.deepEqual(M.decodeOrderMsg(few), {type: M.ORDER_MSG.SECTOR_ASSIGN, orderId: 9});
+});

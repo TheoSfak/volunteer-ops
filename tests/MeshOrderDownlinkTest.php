@@ -258,6 +258,9 @@ final class MeshOrderDownlinkTest extends TestCase
         $this->assertCount(1, $sectors);
         $this->assertSame($mine, $sectors[0]['id']);
         $this->assertSame('Τομέας Α', $sectors[0]['label']);
+        // v3.518.0: the outline rides along for the radio.
+        $this->assertIsArray($sectors[0]['geo']);
+        $this->assertGreaterThanOrEqual(3, count($sectors[0]['geo']));
     }
 
     public function testPendingSectorsIsEmptyForSomebodyOnNoTeamAtAll(): void

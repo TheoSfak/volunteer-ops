@@ -389,8 +389,81 @@
     // Layout: 0x80, target node uint32 BE, then the plain message as before.
     const TARGETED = 0x80;
 
-    /** {type, orderId, dest?, target?} -> bytes, to go as the Data.payload of a PORT.PRIVATE packet.
+    // v3.518.0: a SECTOR_ASSIGN may carry the sector's own outline and name, so
+    // a phone that lost its data before the sector was drawn can still put it
+    // on the map and open its popup. Layout after the 5-byte head:
+    //   0x03, vertex count n, anchor lat int32, anchor lng int32 (1e-7 deg),
+    //   n x (dlat int16, dlng int16) from the anchor in 1e-5 deg (~1 m),
+    //   label length byte, label UTF-8 (at most SHAPE_LABEL_BYTES).
+    // At most SHAPE_MAX_VERTICES (an evenly spaced subset beyond that) keeps the
+    // whole packet under Meshtastic's 233-byte payload: 5+5+10+160+1+24 = 205.
+    const SHAPE_TAG = 3;
+    const SHAPE_MAX_VERTICES = 40;
+    const SHAPE_LABEL_BYTES = 24;
+
+    function utf8Bytes(text, max) {
+        const out = [];
+        for (const ch of String(text || '')) {
+            const b = Array.from(new TextEncoder().encode(ch));
+            if (out.length + b.length > max) break;
+            out.push(...b);
+        }
+        return Uint8Array.from(out);
+    }
+
+    /** {geo: [[lat, lng], ...], label} -> the tail bytes, or null when it cannot be sent (too few points, too wide). */
+    function encodeShape(shape) {
+        let pts = (shape && Array.isArray(shape.geo) ? shape.geo : [])
+            .map(p => [Number(p[0]), Number(p[1])]).filter(p => isFinite(p[0]) && isFinite(p[1]));
+        if (pts.length < 3) return null;
+        if (pts.length > SHAPE_MAX_VERTICES) {
+            const step = pts.length / SHAPE_MAX_VERTICES;
+            pts = Array.from({length: SHAPE_MAX_VERTICES}, (_, i) => pts[Math.floor(i * step)]);
+        }
+        const aLat = Math.round(pts[0][0] * 1e7), aLng = Math.round(pts[0][1] * 1e7);
+        const deltas = [];
+        for (const p of pts) {
+            const dLat = Math.round((Math.round(p[0] * 1e7) - aLat) / 100);
+            const dLng = Math.round((Math.round(p[1] * 1e7) - aLng) / 100);
+            if (Math.abs(dLat) > 32767 || Math.abs(dLng) > 32767) return null;
+            deltas.push(dLat, dLng);
+        }
+        const label = utf8Bytes(shape.label, SHAPE_LABEL_BYTES);
+        const out = new Uint8Array(2 + 8 + deltas.length * 2 + 1 + label.length);
+        const dv = new DataView(out.buffer);
+        out[0] = SHAPE_TAG;
+        out[1] = pts.length;
+        dv.setInt32(2, aLat, false);
+        dv.setInt32(6, aLng, false);
+        deltas.forEach((d, i) => dv.setInt16(10 + i * 2, d, false));
+        const at = 10 + deltas.length * 2;
+        out[at] = label.length;
+        out.set(label, at + 1);
+        return out;
+    }
+
+    /** The reverse of encodeShape(); null for anything malformed. */
+    function decodeShape(bytes) {
+        if (!bytes || bytes.length < 11 || bytes[0] !== SHAPE_TAG) return null;
+        const n = bytes[1];
+        const at = 10 + n * 4;
+        if (n < 3 || bytes.length < at + 1) return null;
+        const labelLen = bytes[at];
+        if (bytes.length !== at + 1 + labelLen) return null;
+        const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+        const aLat = dv.getInt32(2, false), aLng = dv.getInt32(6, false);
+        const geo = [];
+        for (let i = 0; i < n; i++) {
+            geo.push([(aLat + dv.getInt16(10 + i * 4, false) * 100) / 1e7, (aLng + dv.getInt16(12 + i * 4, false) * 100) / 1e7]);
+        }
+        let label = '';
+        try { label = new TextDecoder().decode(bytes.subarray(at + 1, at + 1 + labelLen)); } catch (e) { label = ''; }
+        return {geo, label};
+    }
+
+    /** {type, orderId, dest?, shape?, target?} -> bytes, to go as the Data.payload of a PORT.PRIVATE packet.
      * dest (NOTIFY/DISPATCH_ASSIGN only): null/omitted, {kind:'sector', sectorId}, or {kind:'point', lat, lng}.
+     * shape (SECTOR_ASSIGN only): null/omitted, or {geo: [[lat, lng], ...], label}.
      * target: the node number this is meant for (only that phone acts on it); null/omitted = no prefix. */
     function encodeOrderMsg(m) {
         if (m.target != null) {
@@ -402,6 +475,10 @@
         const head = new Uint8Array(5);
         head[0] = m.type & 0xff;
         new DataView(head.buffer).setUint32(1, m.orderId >>> 0, false);
+        if (m.type === ORDER_MSG.SECTOR_ASSIGN && m.shape) {
+            const tail = encodeShape(m.shape);
+            return tail ? concat([head, tail]) : head;
+        }
         if (!HAS_DEST.has(m.type)) return head;
 
         const dest = m.dest;
@@ -442,6 +519,10 @@
         const type = bytes[0];
         if (!Object.values(ORDER_MSG).includes(type)) return null;
         const orderId = new DataView(bytes.buffer, bytes.byteOffset, 5).getUint32(1, false);
+        if (type === ORDER_MSG.SECTOR_ASSIGN && bytes.length > 5) {
+            const shape = decodeShape(bytes.subarray(5));
+            return shape ? {type, orderId, shape} : null;
+        }
         if (!HAS_DEST.has(type)) {
             return bytes.length === 5 ? {type, orderId} : null;
         }

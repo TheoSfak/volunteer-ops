@@ -275,8 +275,8 @@
         // cannot share ORDER_MSG.NOTIFY/ACK without conflating two different
         // ack targets under one id.
         if (order.type === MP.ORDER_MSG.SECTOR_ASSIGN) {
-            log('sector assigned: #' + order.orderId);
-            if (host && typeof host.onSectorAssigned === 'function') host.onSectorAssigned(order.orderId);
+            log('sector assigned: #' + order.orderId + (order.shape ? ' (' + order.shape.geo.length + ' points)' : ''));
+            if (host && typeof host.onSectorAssigned === 'function') host.onSectorAssigned(order.orderId, order.shape || null);
             sendSectorAck(order.orderId);
             return;
         }

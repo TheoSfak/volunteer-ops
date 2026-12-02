@@ -390,13 +390,11 @@
         });
     }
 
-    /** M5: SECTOR_ASSIGN carries only the sector id - its geometry/label are already on the volunteer's own phone, or not worth sending if not. */
+    /** M5: SECTOR_ASSIGN. v3.518.0: with the sector's outline and name (meshPendingSectors()'s geo/label), since the phone very often lost its data before the sector was drawn. */
     function sendSectorOverMesh(node, sectorId) {
-        write(packetFrame({
-            portnum: MP.PORT.PRIVATE,
-            payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.SECTOR_ASSIGN, orderId: sectorId, target: node}),
-            id: (Math.random() * 0xffffffff) >>> 0 || 1,
-        })).then(() => message(t('mesh.toast_sector_sent', {id: sectorId}), 'text-success'))
+        const s = (state.sectorPicker.sectors || []).find(x => x.id === sectorId);
+        write(downlinkBytes('sector', node, s || {id: sectorId}))
+            .then(() => message(t('mesh.toast_sector_sent', {id: sectorId}), 'text-success'))
             .catch(e => message((e && e.message) || t('common.failed'), 'text-danger'));
     }
 
@@ -429,6 +427,7 @@
         const type = kind === 'order' ? MP.ORDER_MSG.NOTIFY : (kind === 'sector' ? MP.ORDER_MSG.SECTOR_ASSIGN : MP.ORDER_MSG.DISPATCH_ASSIGN);
         const msg = {type, orderId: item.id, target: node};
         if (kind !== 'sector') msg.dest = item.dest || null;
+        else msg.shape = item.geo ? {geo: item.geo, label: item.label || ''} : null;
         return packetFrame({portnum: MP.PORT.PRIVATE, payload: MP.encodeOrderMsg(msg), id: (Math.random() * 0xffffffff) >>> 0 || 1});
     }
 

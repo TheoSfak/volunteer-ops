@@ -19220,11 +19220,53 @@ function meshDestToNav(dest) {
         },
         // A sector assignment is not an order (see mesh-ble.js's handleDecodedMessage) -
         // its own notification, acked through the sector's own acknowledged_at/by.
-        onSectorAssigned: sectorId => {
-            const sec = sectors.find(s => String(s.id) === String(sectorId));
+        // v3.518.0: it used to stop at a toast (and the compass, only for a
+        // sector this page already had) - a sector drawn or handed to this team
+        // after the phone lost its data had no outline on the map and no popup.
+        // The radio now carries the outline and name (mesh-protocol.js
+        // encodeShape()), which become a stand-in sector of this team in the
+        // page's own list, drawn and popped up by the same code as a polled
+        // one; the next poll that gets through replaces the whole list.
+        onSectorAssigned: (sectorId, shape) => {
+            const now = new Date();
+            const hm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+            let sec = sectors.find(s => String(s.id) === String(sectorId));
+            const geo = shape && shape.geo && shape.geo.length >= 3 ? shape.geo : (sec ? sec.geo : null);
+            if (geo && (!sec || !sec.is_my_team)) {
+                const team = (teams || []).find(x => opMyTeamId !== null && Number(x.id) === opMyTeamId);
+                sec = Object.assign({}, sec || {}, {
+                    id: Number(sectorId), area_id: sec ? sec.area_id : null,
+                    label: (shape && shape.label) || (sec ? sec.label : '#' + sectorId), geo,
+                    status: 'assigned', status_label: t('sector.status.assigned'), status_color: 'info',
+                    status_updated_at: hm, completed_ts: null, status_updated_by_name: '',
+                    team_id: team ? team.id : null, team_label: team ? team.label : '',
+                    is_my_team: true, can_manage: false, can_self_report: false, next_status: null,
+                    can_decline: false, declined: null, buildings: [], all_buildings_complete: false,
+                    status_log: [], via_mesh: true,
+                });
+                sectors = [sec].concat(sectors.filter(s => String(s.id) !== String(sectorId)));
+            }
+            if (sec && sec.is_my_team && !sec.acknowledged_at) {
+                // The radio already sent «Ελήφθη» back on its own (mesh-ble.js).
+                sec.acknowledged_at = hm;
+                sec.can_acknowledge = false;
+            }
+            if (sec) {
+                renderMySectors(sectors);
+                renderSectorLayer(sectors); renderSectorsList(sectors);
+            }
             opToast(t('mesh_ble.sector_assigned', {label: sec ? sec.label : ('#' + sectorId)}), {ms: 10000});
             const nav = sec ? polygonNavTarget(sec.geo) : null;
-            if (nav) arrowOpen({key: 'mesh-sector-' + sectorId, target: {kind: 'point', nav}});
+            if (sec && sec.is_my_team) {
+                // The same popup a push notification's tap opens (opRequest/opShowRequested).
+                opRequest('sector:' + sec.id);
+                if (!opShowRequested() && nav) arrowOpen({key: 'mesh-sector-' + sectorId, target: {kind: 'point', nav}});
+                if (typeof map !== 'undefined' && map && geo) {
+                    try { map.fitBounds(L.latLngBounds(geo), {maxZoom: 16, padding: [30, 30]}); } catch (e) {}
+                }
+            } else if (nav) {
+                arrowOpen({key: 'mesh-sector-' + sectorId, target: {kind: 'point', nav}});
+            }
         },
         // M6: a dispatch point ("Στείλε ομάδα εδώ") is a third kind again, not
         // an order or a sector - its own acknowledgement (mission_dispatch_receipts).

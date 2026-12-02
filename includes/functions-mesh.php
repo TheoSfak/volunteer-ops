@@ -423,14 +423,18 @@ function meshPendingSectors(int $missionId, int $userId, ?string $since = null, 
     // $since: when the sector was given to the team - its status changing to
     // 'assigned' (status_updated_at), or its creation if it never changed.
     $rows = dbFetchAll(
-        "SELECT id, label FROM mission_search_sectors
+        "SELECT id, label, geo FROM mission_search_sectors
           WHERE mission_id = ? AND team_id = ? AND acknowledged_at IS NULL"
           . ($since !== null ? " AND GREATEST(created_at, COALESCE(status_updated_at, created_at)) >= ?" : "") . "
           ORDER BY id DESC
           LIMIT " . max(1, min(20, $limit)),
         $since !== null ? [$missionId, $teamId, $since] : [$missionId, $teamId]
     );
-    return array_map(fn($r) => ['id' => (int) $r['id'], 'label' => (string) $r['label']], $rows);
+    // v3.518.0: the outline goes over the radio too (mesh-protocol.js encodeShape()).
+    return array_map(function ($r) {
+        $geo = json_decode((string) $r['geo'], true);
+        return ['id' => (int) $r['id'], 'label' => (string) $r['label'], 'geo' => is_array($geo) ? $geo : null];
+    }, $rows);
 }
 
 /**

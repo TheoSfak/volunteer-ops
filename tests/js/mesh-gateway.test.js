@@ -120,4 +120,8 @@ test('what the automatic downlink writes is a framed broadcast naming its node',
     assert.equal(o.msg.orderId, 3);
     const s = read(downlinkBytes('sector', 0x570dee8c, {id: 4}));
     assert.deepEqual(s.msg, {type: MP.ORDER_MSG.SECTOR_ASSIGN, orderId: 4, target: 0x570dee8c});
+    // v3.518.0: with its outline when the server sent one.
+    const sg = read(downlinkBytes('sector', 0x570dee8c, {id: 5, label: 'Β', geo: [[35.1, 24.9], [35.1, 24.91], [35.11, 24.91]]}));
+    assert.equal(sg.msg.shape.label, 'Β');
+    assert.equal(sg.msg.shape.geo.length, 3);
 });
