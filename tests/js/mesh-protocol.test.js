@@ -429,3 +429,12 @@ test('v3.518.0: an outline too wide for the deltas, or with under 3 points, fall
     const few = M.encodeOrderMsg({type: M.ORDER_MSG.SECTOR_ASSIGN, orderId: 9, shape: {geo: [[35, 25], [35.1, 25]], label: 'x'}});
     assert.deepEqual(M.decodeOrderMsg(few), {type: M.ORDER_MSG.SECTOR_ASSIGN, orderId: 9});
 });
+
+test('v3.519.0: SECTOR_STEP carries the status it moves to and the one it was pressed from, 7 bytes', () => {
+    const bytes = M.encodeOrderMsg({type: M.ORDER_MSG.SECTOR_STEP, orderId: 424, status: 'in_progress', from: 'en_route'});
+    assert.equal(bytes.length, 7);
+    assert.deepEqual(M.decodeOrderMsg(bytes), {type: M.ORDER_MSG.SECTOR_STEP, orderId: 424, status: 'in_progress', from: 'en_route'});
+    const targeted = M.decodeOrderMsg(M.encodeOrderMsg({type: M.ORDER_MSG.SECTOR_STEP, orderId: 1, status: 'completed', from: 'in_progress', target: 5}));
+    assert.equal(targeted.target, 5);
+    assert.equal(M.decodeOrderMsg(Uint8Array.of(10, 0, 0, 0, 1, 9, 2)), null);
+});

@@ -14027,7 +14027,44 @@ function sectorAcknowledge(id, btnEl) {
     fetch('mission-sector.php', {method:'POST', body:data}).then(r => r.json()).then(result => {
         if (result.ok) { if (map) map.closePopup(); sectorRefreshAfter(result.sectors, result.areas); }
         else { alert(result.error || t('common.send_failed')); if (btnEl) btnEl.disabled = false; }
-    }).catch(e => actionRequestFailed(btnEl, e));
+    }).catch(e => (e && e.wrConnection && sectorStepOffline(id, 'acknowledge', null, '')) || actionRequestFailed(btnEl, e));
+}
+// v3.519.0: a team's own sector step («Ελήφθη», Μετάβαση, Έρευνα,
+// Ολοκληρώθηκε) pressed with no connection - the counterpart of
+// dispatchStepOffline(). The sector moves on here at once, the press waits in
+// the offline queue, and if this phone holds a LoRa node it also goes up the
+// radio now (SECTOR_STEP / SECTOR_ACK). The status it was pressed FROM rides
+// along so the queue's later replay of a step the radio already delivered is
+// a no-op (selfAdvanceMissionSector()). Returns false for a sector this page
+// does not have, so the caller shows the usual connection message instead.
+const SECTOR_NEXT_STATUS = {assigned: 'en_route', en_route: 'in_progress', in_progress: 'completed', completed: 'needs_recheck', needs_recheck: 'in_progress'};
+const SECTOR_STATUS_BS = {assigned: 'info', en_route: 'primary', in_progress: 'warning', completed: 'success', needs_recheck: 'danger'};
+function sectorStepOffline(id, action, status, note) {
+    const sec = (sectors || []).find(s => String(s.id) === String(id));
+    if (!sec || !sec.is_my_team) return false;
+    const from = sec.status;
+    const now = new Date();
+    const hm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    const c = Object.assign({}, sec, {offline_pending: true, can_acknowledge: false, acknowledged_at: sec.acknowledged_at || hm});
+    if (action === 'status') {
+        Object.assign(c, {
+            status, status_label: t('sector.status.' + status), status_color: SECTOR_STATUS_BS[status] || 'secondary',
+            status_updated_at: hm, completed_ts: status === 'completed' ? Math.floor(now.getTime() / 1000) : null,
+        });
+    }
+    c.next_status = SECTOR_NEXT_STATUS[c.status] || null;
+    c.can_self_report = !!c.next_status;
+    sectors = sectors.map(s => String(s.id) === String(id) ? c : s);
+    if (map) map.closePopup();
+    renderMySectors(sectors);
+    renderSectorLayer(sectors); renderSectorsList(sectors);
+    enqueueAction({kind: 'sector', action, id: Number(id), status: status || '', from, note: note || ''});
+    const mb = window.MeshBle;
+    const viaRadio = !mb ? Promise.resolve(false)
+        : action === 'status' ? (typeof mb.sendSectorStep === 'function' ? mb.sendSectorStep(Number(id), status, from) : Promise.resolve(false))
+        : (typeof mb.sectorReceived === 'function' ? mb.sectorReceived(Number(id)) : Promise.resolve(false));
+    viaRadio.then(sent => opToast(t(sent ? 'dispatch.offline_step_radio' : 'dispatch.offline_step_queued'), {ms: 8000}));
+    return true;
 }
 function sectorSelfAdvance(id, status, btnEl) {
     if (btnEl) btnEl.disabled = true;
@@ -14041,7 +14078,7 @@ function sectorSelfAdvance(id, status, btnEl) {
     fetch('mission-sector.php', {method:'POST', body:data}).then(r => r.json()).then(result => {
         if (result.ok) { if (map) map.closePopup(); sectorRefreshAfter(result.sectors, result.areas); }
         else { alert(result.error || t('common.send_failed')); if (btnEl) btnEl.disabled = false; }
-    }).catch(e => actionRequestFailed(btnEl, e));
+    }).catch(e => (e && e.wrConnection && sectorStepOffline(id, 'status', status, note)) || actionRequestFailed(btnEl, e));
 }
 function sectorFloorToggle(floorId, action, btnEl) {
     if (btnEl) btnEl.disabled = true;
@@ -18104,6 +18141,17 @@ function sendQueuedItem(item) {
             return result;
         });
     }
+    // v3.519.0: the same for a sector (sectorStepOffline). 'from' makes the
+    // replay of a step the radio already delivered a quiet success.
+    if (item.kind === 'sector') {
+        const params = {mission_id: String(WR_MISSION_ID), action: item.action, id: String(item.id)};
+        if (item.action === 'status') { params.status = item.status; params.from = item.from; }
+        if (item.note) params.note = item.note;
+        return postQueuedForm('mission-sector.php', params).then(result => {
+            if (result && result.ok && result.sectors) sectorRefreshAfter(result.sectors, result.areas);
+            return result;
+        });
+    }
     if (item.kind === 'decline') {
         return postQueuedForm('mission-decline.php', {
             mission_id: String(WR_MISSION_ID), action: 'decline', kind: item.target, id: String(item.id),
@@ -19240,7 +19288,7 @@ function meshDestToNav(dest) {
                     status: 'assigned', status_label: t('sector.status.assigned'), status_color: 'info',
                     status_updated_at: hm, completed_ts: null, status_updated_by_name: '',
                     team_id: team ? team.id : null, team_label: team ? team.label : '',
-                    is_my_team: true, can_manage: false, can_self_report: false, next_status: null,
+                    is_my_team: true, can_manage: false, can_self_report: true, next_status: 'en_route',
                     can_decline: false, declined: null, buildings: [], all_buildings_complete: false,
                     status_log: [], via_mesh: true,
                 });
@@ -19250,6 +19298,8 @@ function meshDestToNav(dest) {
                 // The radio already sent «Ελήφθη» back on its own (mesh-ble.js).
                 sec.acknowledged_at = hm;
                 sec.can_acknowledge = false;
+                // Its steps work offline too since v3.519.0 (sectorStepOffline()).
+                if (sec.status === 'assigned') { sec.next_status = 'en_route'; sec.can_self_report = true; }
             }
             if (sec) {
                 renderMySectors(sectors);

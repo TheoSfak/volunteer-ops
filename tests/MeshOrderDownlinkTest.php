@@ -393,4 +393,47 @@ final class MeshOrderDownlinkTest extends TestCase
         $this->assertNotNull(advanceMissionDispatch($mission, $dispatchId, $this->alice, 'Alice A.', 'depart', MESH_ACK_VIA));
         $this->assertSame(0, (int) dbFetchValue("SELECT COUNT(*) FROM mission_dispatch_progress WHERE dispatch_id = ?", [$dispatchId]));
     }
+
+    // v3.519.0: a sector step pressed offline (radio, then the phone's queue).
+    public function testASectorStepByRadioReceivesMovesOnAndAQueueReplayIsANoOp(): void
+    {
+        $myTeam = $this->makeTeam('Alpha');
+        dbInsert("INSERT INTO mission_team_members (team_id, mission_id, user_id) VALUES (?, ?, ?)", [$myTeam, $this->missionId, $this->alice]);
+        $sectorId = $this->sectorFor($myTeam);
+        $mission = dbFetchOne("SELECT id, title, responsible_user_id FROM missions WHERE id = ?", [$this->missionId]);
+
+        // Not yet received: an offline step (from set) counts as receiving it.
+        $this->assertNull(selfAdvanceMissionSector($mission, $sectorId, $this->alice, 'Alice A.', 'en_route', null, 'assigned', MESH_ACK_VIA));
+        $this->assertNull(selfAdvanceMissionSector($mission, $sectorId, $this->alice, 'Alice A.', 'in_progress', null, 'en_route', MESH_ACK_VIA));
+        // The queue replays both after the radio delivered them.
+        $this->assertNull(selfAdvanceMissionSector($mission, $sectorId, $this->alice, 'Alice A.', 'en_route', null, 'assigned'));
+        $this->assertNull(selfAdvanceMissionSector($mission, $sectorId, $this->alice, 'Alice A.', 'in_progress', null, 'en_route'));
+
+        $row = dbFetchOne("SELECT status, acknowledged_at FROM mission_search_sectors WHERE id = ?", [$sectorId]);
+        $this->assertSame('in_progress', $row['status']);
+        $this->assertNotNull($row['acknowledged_at']);
+        $this->assertSame(2, (int) dbFetchValue("SELECT COUNT(*) FROM mission_sector_status_log WHERE sector_id = ?", [$sectorId]));
+    }
+
+    public function testAnOnlineSectorStepStillNeedsReceivingFirstAndAStaleOneIsRefused(): void
+    {
+        $myTeam = $this->makeTeam('Alpha');
+        dbInsert("INSERT INTO mission_team_members (team_id, mission_id, user_id) VALUES (?, ?, ?)", [$myTeam, $this->missionId, $this->alice]);
+        $sectorId = $this->sectorFor($myTeam);
+        $mission = dbFetchOne("SELECT id, title, responsible_user_id FROM missions WHERE id = ?", [$this->missionId]);
+
+        $this->assertNotNull(selfAdvanceMissionSector($mission, $sectorId, $this->alice, 'Alice A.', 'en_route'));
+        dbExecute("UPDATE mission_search_sectors SET status = 'completed', acknowledged_at = NOW() WHERE id = ?", [$sectorId]);
+        // Pressed offline from 'en_route', but command has since closed it: a real conflict.
+        $this->assertNotNull(selfAdvanceMissionSector($mission, $sectorId, $this->alice, 'Alice A.', 'in_progress', null, 'en_route'));
+        $this->assertSame('completed', dbFetchValue("SELECT status FROM mission_search_sectors WHERE id = ?", [$sectorId]));
+    }
+
+    public function testASectorStepByRadioForAnotherTeamsSectorIsRefused(): void
+    {
+        $sectorId = $this->sectorFor($this->makeTeam('Bravo'));
+        $mission = dbFetchOne("SELECT id, title, responsible_user_id FROM missions WHERE id = ?", [$this->missionId]);
+        $this->assertNotNull(selfAdvanceMissionSector($mission, $sectorId, $this->alice, 'Alice A.', 'en_route', null, 'assigned', MESH_ACK_VIA));
+        $this->assertSame('assigned', dbFetchValue("SELECT status FROM mission_search_sectors WHERE id = ?", [$sectorId]));
+    }
 }

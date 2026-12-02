@@ -173,4 +173,6 @@ test('a dispatch step is not written without a connected node (the page then rel
     const BLE = require('../../assets/js/mesh-ble.js');
     assert.equal(await BLE.sendDispatchStep(160, 'depart'), false);
     assert.equal(await BLE.sendDispatchStep(160, 'nonsense'), false);
+    assert.equal(await BLE.sendSectorStep(424, 'en_route', 'assigned'), false);
+    assert.equal(await BLE.sectorReceived(424), false);
 });

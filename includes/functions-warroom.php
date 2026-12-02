@@ -6521,6 +6521,92 @@ function receiveMissionSector(array $mission, int $sectorId, int $userId, string
     return null;
 }
 
+/**
+ * A team's own next step on its sector (Μετάβαση / Έρευνα / Ολοκληρώθηκε),
+ * shared by mission-sector.php's 'status' action for a non-manager and, since
+ * v3.519.0, mesh-ingest.php's 'sector_step' (the same press heard by radio from
+ * a phone with no data). Returns null on success, else the error to show.
+ *
+ * $from: the status the phone believed the sector was in when the step was
+ * pressed; only sent by a press made offline (the phone's own queue, or the
+ * radio). Such a press can arrive twice - by radio first and then again from
+ * the queue once the data is back - so with $from set:
+ *   - a fresh assignment not yet received counts as received by the press;
+ *   - the same step already recorded for this team (a log row $from -> $target)
+ *     is a quiet success, not «already changed».
+ */
+function selfAdvanceMissionSector(array $mission, int $sectorId, int $userId, string $userName, string $targetStatus, ?string $note = null, ?string $from = null, ?string $via = null): ?string {
+    $missionId = (int) $mission['id'];
+    $sector = dbFetchOne("SELECT id, team_id, status, acknowledged_at, label FROM mission_search_sectors WHERE id = ? AND mission_id = ?", [$sectorId, $missionId]);
+    if (!$sector) {
+        return t('common.not_found');
+    }
+    // Opposite polarity from mission-dispatch.php's self-report guard —
+    // there, team_id NULL means "everyone eligible" (all-teams broadcast);
+    // here NULL means "nobody's assigned yet," so it must be REJECTED.
+    $myTeamId = getUserTeamIdForMission($missionId, $userId);
+    if (!$sector['team_id'] || (int) $sector['team_id'] !== $myTeamId) {
+        return t('sector.not_your_team');
+    }
+
+    if ($from !== null && $sector['status'] !== $from) {
+        $done = (bool) dbFetchValue(
+            "SELECT COUNT(*) FROM mission_sector_status_log
+              WHERE sector_id = ? AND team_id = ? AND from_status = ? AND to_status = ? AND created_at >= NOW() - INTERVAL 12 HOUR",
+            [$sectorId, (int) $sector['team_id'], $from, $targetStatus]
+        );
+        return $done ? null : t('sector.already_changed');
+    }
+
+    if ($sector['status'] === 'assigned' && !$sector['acknowledged_at']) {
+        if ($from === null) {
+            // Must explicitly acknowledge a fresh assignment first — mirrors
+            // can_acknowledge/can_self_report's own gating in
+            // loadMissionSectorsForUser(); the UI hiding the button is not a guarantee.
+            return t('sector.must_acknowledge_first');
+        }
+        $error = receiveMissionSector($mission, $sectorId, $userId, $userName, false, true, $via);
+        if ($error !== null) {
+            return $error;
+        }
+    }
+    if ($targetStatus !== sectorSelfReportNextStatus($sector['status'])) {
+        return t('sector.invalid_transition');
+    }
+
+    // Optimistic concurrency: the WHERE also pins the status being changed
+    // FROM, so two people advancing the same sector at once can't both succeed.
+    $updated = dbExecute(
+        "UPDATE mission_search_sectors SET status = ?, status_updated_at = NOW(), status_updated_by = ? WHERE id = ? AND status = ?",
+        [$targetStatus, $userId, $sectorId, $sector['status']]
+    );
+    if ($updated === 0) {
+        return t('sector.already_changed');
+    }
+
+    dbInsert(
+        "INSERT INTO mission_sector_status_log (sector_id, from_status, to_status, team_id, user_id, note, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())",
+        [$sectorId, $sector['status'], $targetStatus, $sector['team_id'], $userId, $note]
+    );
+    logAudit('update_mission_sector_status', 'mission_search_sectors', $sectorId, null, [
+        'mission_id' => $missionId, 'from' => $sector['status'], 'to' => $targetStatus,
+    ] + ($via !== null ? receiptAuditExtra($userId, $via) : []));
+
+    // «Δεν μπορώ» on this sector: the team moving it on itself means they could after all.
+    resolveOrderDeclineOnProgress('sector', $sectorId, 't' . (int) $sector['team_id'], $userId);
+
+    notifySectorStatusChanged(
+        $missionId, $mission['title'], $mission['responsible_user_id'] ? (int) $mission['responsible_user_id'] : null,
+        $sector, $targetStatus, $userId, false, $userName, $via
+    );
+
+    // A team that has finished its sector may be the one a waiting phase of the scenario was waiting for (v3.461.0).
+    if ($targetStatus === 'completed' && function_exists('scenarioAfterOrderFinished')) {
+        scenarioAfterOrderFinished($missionId);
+    }
+    return null;
+}
+
 // ── «Δεν μπορώ» — an order handed back to command (v3.334.0) ─────────────────
 // Until this, an order's steps only went forward. A volunteer facing a flooded
 // road, a locked building or a teammate who cannot walk any more had no way to

@@ -370,8 +370,13 @@
     // v3.517.0: a team's next step on a dispatch point - «Ξεκινάω», «Έφτασα»,
     // «Ολοκληρώθηκε» - pressed on a phone with no data, sent up the radio to
     // the command post (field -> gateway, plain 5 bytes like the acks).
+    // v3.519.0: SECTOR_STEP - the same for a sector: 5-byte head, then the
+    // status it moves TO and the status it was pressed FROM (SECTOR_STATUS
+    // codes), one byte each - 7 bytes. FROM lets the server tell a repeat of
+    // the same press (radio, then the phone's queue) from a real conflict.
     const ORDER_MSG = {NOTIFY: 1, ACK: 2, SECTOR_ASSIGN: 3, SECTOR_ACK: 4, DISPATCH_ASSIGN: 5, DISPATCH_ACK: 6,
-        DISPATCH_DEPART: 7, DISPATCH_ARRIVE: 8, DISPATCH_COMPLETE: 9};
+        DISPATCH_DEPART: 7, DISPATCH_ARRIVE: 8, DISPATCH_COMPLETE: 9, SECTOR_STEP: 10};
+    const SECTOR_STATUS = ['', 'assigned', 'en_route', 'in_progress', 'completed', 'needs_recheck'];
     // The set that may carry an optional destination tail; everything else is
     // always the bare 5-byte head - SECTOR_ASSIGN/SECTOR_ACK need none of
     // their own (the id IS the sector, there is nowhere else it could point),
@@ -475,6 +480,9 @@
         const head = new Uint8Array(5);
         head[0] = m.type & 0xff;
         new DataView(head.buffer).setUint32(1, m.orderId >>> 0, false);
+        if (m.type === ORDER_MSG.SECTOR_STEP) {
+            return concat([head, Uint8Array.of(Math.max(0, SECTOR_STATUS.indexOf(m.status)), Math.max(0, SECTOR_STATUS.indexOf(m.from)))]);
+        }
         if (m.type === ORDER_MSG.SECTOR_ASSIGN && m.shape) {
             const tail = encodeShape(m.shape);
             return tail ? concat([head, tail]) : head;
@@ -519,6 +527,10 @@
         const type = bytes[0];
         if (!Object.values(ORDER_MSG).includes(type)) return null;
         const orderId = new DataView(bytes.buffer, bytes.byteOffset, 5).getUint32(1, false);
+        if (type === ORDER_MSG.SECTOR_STEP) {
+            const status = SECTOR_STATUS[bytes[5]], from = SECTOR_STATUS[bytes[6]];
+            return bytes.length === 7 && status && from ? {type, orderId, status, from} : null;
+        }
         if (type === ORDER_MSG.SECTOR_ASSIGN && bytes.length > 5) {
             const shape = decodeShape(bytes.subarray(5));
             return shape ? {type, orderId, shape} : null;

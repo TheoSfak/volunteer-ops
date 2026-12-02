@@ -19,6 +19,7 @@
  *   pending_dispatches node: that person's own team's unreceived dispatch points
  *   dispatch_ack       node + dispatch_id: their dispatch "Ελήφθη" arrived by radio, not the app
  *   dispatch_step      node + dispatch_id + step (depart|arrive|complete): the team's next step, by radio
+ *   sector_step        node + sector_id + status + from: the team's next sector step, by radio
  *   auto_pending       for every bound person whose phone is offline, what was made for them
  *                      since it last polled - the gateway's automatic sends (v3.516.0)
  */
@@ -221,6 +222,25 @@ if ($action === 'dispatch_step') {
     }
     $ownerName = (string) (dbFetchValue("SELECT name FROM users WHERE id = ?", [$owner]) ?? '');
     $error = advanceMissionDispatch($mission, (int) post('dispatch_id'), $owner, $ownerName, $step, MESH_ACK_VIA);
+    echo json_encode($error === null ? ['ok' => true] : ['ok' => false, 'error' => $error], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// v3.519.0: a team's next step on its sector (Μετάβαση / Έρευνα / Ολοκληρώθηκε)
+// pressed on a phone with no data, heard by radio. selfAdvanceMissionSector()
+// is what the button itself calls (mission-sector.php); with 'from' set, the
+// later replay of the same press from the phone's own queue is a no-op.
+if ($action === 'sector_step') {
+    $owner = $meshOwnerOf((int) post('node'));
+    $statuses = ['assigned', 'en_route', 'in_progress', 'completed', 'needs_recheck'];
+    $status = (string) post('status');
+    $from = (string) post('from');
+    if ($owner === null || !in_array($status, $statuses, true) || !in_array($from, $statuses, true)) {
+        echo json_encode(['ok' => false, 'error' => t('mesh.err_person')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $ownerName = (string) (dbFetchValue("SELECT name FROM users WHERE id = ?", [$owner]) ?? '');
+    $error = selfAdvanceMissionSector($mission, (int) post('sector_id'), $owner, $ownerName, $status, null, $from, MESH_ACK_VIA);
     echo json_encode($error === null ? ['ok' => true] : ['ok' => false, 'error' => $error], JSON_UNESCAPED_UNICODE);
     exit;
 }

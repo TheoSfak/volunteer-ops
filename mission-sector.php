@@ -131,28 +131,16 @@ if ($action === 'status') {
             echo json_encode(['ok' => false, 'error' => t('sector.no_manage_permission')]);
             exit;
         }
-        // Opposite polarity from mission-dispatch.php's self-report guard —
-        // there, team_id NULL means "everyone eligible" (all-teams
-        // broadcast); here NULL means "nobody's assigned yet," so it must
-        // be REJECTED for self-report, not let through.
-        $myTeamId = getUserTeamIdForMission($missionId, $userId);
-        if (!$sector['team_id'] || (int) $sector['team_id'] !== $myTeamId) {
-            echo json_encode(['ok' => false, 'error' => t('sector.not_your_team')]);
-            exit;
-        }
-        // Must explicitly acknowledge a fresh assignment (the `acknowledge`
-        // action below) before advancing it any further — mirrors
-        // can_acknowledge/can_self_report's own gating in
-        // loadMissionSectorsForUser(); enforced here too since the UI
-        // hiding the advance button is not itself a real guarantee.
-        if ($sector['status'] === 'assigned' && !$sector['acknowledged_at']) {
-            echo json_encode(['ok' => false, 'error' => t('sector.must_acknowledge_first')]);
-            exit;
-        }
-        if ($targetStatus !== sectorSelfReportNextStatus($sector['status'])) {
-            echo json_encode(['ok' => false, 'error' => t('sector.invalid_transition')]);
-            exit;
-        }
+        // The team's own step: selfAdvanceMissionSector() (v3.519.0), shared
+        // with the same press heard by radio (mesh-ingest.php sector_step).
+        // 'from' only comes with a press made offline (the phone's queue).
+        $from = post('from');
+        $error = selfAdvanceMissionSector($mission, $sectorId, (int) $userId, $user['name'] ?? '', $targetStatus, $note,
+            in_array($from, ['assigned', 'en_route', 'in_progress', 'completed', 'needs_recheck'], true) ? $from : null);
+        echo json_encode($error === null
+            ? ['ok' => true] + loadSectorPollPayload($missionId, $userId, $canManageWarRoom, $isApprovedParticipant)
+            : ['ok' => false, 'error' => $error]);
+        exit;
     } else {
         // Admin: any status except 'assigned' (that value only ever results
         // from the `assign` action attaching a team to a not_started

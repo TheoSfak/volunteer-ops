@@ -352,6 +352,32 @@
         }
     }
 
+    /**
+     * v3.519.0: a team's next step on its sector, up the radio (SECTOR_STEP):
+     * status it moves to, status it was pressed from. Same contract as
+     * sendDispatchStep(). sectorReceived(): «Ελήφθη» pressed offline on a
+     * sector, by radio - the existing SECTOR_ACK.
+     */
+    async function sendSectorStep(sectorId, status, from) {
+        if (!device || (state.phase !== 'reading' && state.phase !== 'done')) return false;
+        try {
+            const payload = MP.encodeOrderMsg({type: MP.ORDER_MSG.SECTOR_STEP, orderId: sectorId, status, from});
+            const id = (Math.random() * 0xffffffff) >>> 0 || 1;
+            await writeToRadio(MP.encodeToRadioPacket({portnum: MP.PORT.PRIVATE, payload, id}));
+            log('sector ' + from + ' -> ' + status + ' sent: #' + sectorId);
+            return true;
+        } catch (e) {
+            log('sector step failed: ' + (e && e.message ? e.message : e));
+            return false;
+        }
+    }
+
+    async function sectorReceived(sectorId) {
+        if (!device || (state.phase !== 'reading' && state.phase !== 'done')) return false;
+        await sendSectorAck(sectorId);
+        return true;
+    }
+
     function onLost() {
         stopAutoSending();
         device = null;
@@ -670,7 +696,7 @@
     const api = {
         init, open, connect, disconnect, sendTestPosition, autoConnect, state, FallbackState,
         // For tests and a no-radio browser check: feed one decoded FromRadio message as if the node sent it.
-        handleDecodedMessage, sendDispatchStep,
+        handleDecodedMessage, sendDispatchStep, sendSectorStep, sectorReceived,
         savedDeviceId, forgetDevice, logLineFor, pushLog, hexToBytes, bytesToHex, dataViewToBytes,
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

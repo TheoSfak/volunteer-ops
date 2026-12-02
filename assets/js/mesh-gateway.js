@@ -278,6 +278,12 @@
                         message(res && res.ok ? t('mesh.toast_dispatch_step', {id: order.orderId, step: t(step === 'depart' ? 'popup.step.depart' : (step === 'arrive' ? 'popup.step.arrive' : 'popup.step.finish'))}) : (res && res.error) || t('common.failed'),
                             res && res.ok ? 'text-success' : 'text-danger');
                     });
+                } else if (order.type === MP.ORDER_MSG.SECTOR_STEP) {
+                    // v3.519.0: the same for a sector.
+                    if (host) host.post({action: 'sector_step', node, sector_id: order.orderId, status: order.status, from: order.from}).then(res => {
+                        message(res && res.ok ? t('mesh.toast_sector_step', {id: order.orderId, status: t('sector.status.' + order.status)}) : (res && res.error) || t('common.failed'),
+                            res && res.ok ? 'text-success' : 'text-danger');
+                    });
                 } else if (order.type === MP.ORDER_MSG.DISPATCH_ACK) {
                     if (host) host.post({action: 'dispatch_ack', node, dispatch_id: order.orderId}).then(res => {
                         message(res && res.ok ? t('mesh.toast_dispatch_acked', {id: order.orderId}) : (res && res.error) || t('common.failed'),
