@@ -20,6 +20,7 @@
  *   dispatch_ack       node + dispatch_id: their dispatch "Ελήφθη" arrived by radio, not the app
  *   dispatch_step      node + dispatch_id + step (depart|arrive|complete): the team's next step, by radio
  *   sector_step        node + sector_id + status + from: the team's next sector step, by radio
+ *   field_status       node + pr_id + status (on_way|on_site|needs_help) + tapped_at [+ lat, lng, accuracy]: SOS etc. by radio
  *   auto_pending       for every bound person whose phone is offline, what was made for them
  *                      since it last polled - the gateway's automatic sends (v3.516.0)
  */
@@ -242,6 +243,46 @@ if ($action === 'sector_step') {
     $ownerName = (string) (dbFetchValue("SELECT name FROM users WHERE id = ?", [$owner]) ?? '');
     $error = selfAdvanceMissionSector($mission, (int) post('sector_id'), $owner, $ownerName, $status, null, $from, MESH_ACK_VIA);
     echo json_encode($error === null ? ['ok' => true] : ['ok' => false, 'error' => $error], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// v3.522.0: «Σε κίνηση» / «Επί τόπου» / SOS pressed on a phone with no data,
+// heard by radio. recordFieldStatus() is what volunteer-status.php itself
+// calls, so an SOS opens the same ticket, siren and push as online. pr_id must
+// be the node owner's own approved participation in THIS mission. The tap
+// time rides along: the radio resends until the gateway answers, and the
+// phone's queue replays the same tap later - both are no-ops.
+if ($action === 'field_status') {
+    $owner = $meshOwnerOf((int) post('node'));
+    $status = (string) post('status');
+    if ($owner === null || !in_array($status, ['on_way', 'on_site', 'needs_help'], true)) {
+        echo json_encode(['ok' => false, 'error' => t('mesh.err_person')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $pr = dbFetchOne(
+        "SELECT pr.id, pr.shift_id, m.title as mission_title, m.id as mission_id, m.responsible_user_id
+           FROM participation_requests pr
+           JOIN shifts s ON pr.shift_id = s.id
+           JOIN missions m ON s.mission_id = m.id
+          WHERE pr.id = ? AND pr.volunteer_id = ? AND pr.status = ? AND m.id = ?",
+        [(int) post('pr_id'), $owner, PARTICIPATION_APPROVED, $missionId]
+    );
+    if (!$pr) {
+        echo json_encode(['ok' => false, 'error' => t('status.request_not_found')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $lat = is_numeric(post('lat')) ? (float) post('lat') : null;
+    $lng = is_numeric(post('lng')) ? (float) post('lng') : null;
+    if ($lat === null || $lng === null || $lat < -90 || $lat > 90 || $lng < -180 || $lng > 180 || ($lat == 0 && $lng == 0)) {
+        $lat = null;
+        $lng = null;
+    }
+    $accuracy = $lat !== null && is_numeric(post('accuracy')) ? (float) post('accuracy') : null;
+    $tapped = (int) post('tapped_at');
+    [$eventTs, $reportedAtTs] = resolveEventTimestampFrom($tapped > 0 ? date('c', $tapped) : null);
+    $ownerName = (string) (dbFetchValue("SELECT name FROM users WHERE id = ?", [$owner]) ?? '');
+    $result = recordFieldStatus($pr, $owner, $ownerName, $status, $lat, $lng, $accuracy, $eventTs, $reportedAtTs, MESH_ACK_VIA);
+    echo json_encode($result + ['name' => $ownerName], JSON_UNESCAPED_UNICODE);
     exit;
 }
 

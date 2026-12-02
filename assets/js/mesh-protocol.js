@@ -374,9 +374,18 @@
     // status it moves TO and the status it was pressed FROM (SECTOR_STATUS
     // codes), one byte each - 7 bytes. FROM lets the server tell a repeat of
     // the same press (radio, then the phone's queue) from a real conflict.
+    // v3.522.0: FIELD_STATUS - «Σε κίνηση» / «Επί τόπου» / SOS from a phone
+    // with no data (field -> gateway). The id is the participation request;
+    // then the status (FIELD_STATUS_CODES), the tap time (uint32 unix s), and,
+    // when the phone had a fix, lat/lng int32 (1e-7 deg) + accuracy uint16 m
+    // (0xffff = unknown): 10 or 20 bytes. FIELD_STATUS_ACK (gateway -> field,
+    // targeted): the command post recorded it - id + status, 6 bytes - so the
+    // phone stops resending and can say «έφτασε».
     const ORDER_MSG = {NOTIFY: 1, ACK: 2, SECTOR_ASSIGN: 3, SECTOR_ACK: 4, DISPATCH_ASSIGN: 5, DISPATCH_ACK: 6,
-        DISPATCH_DEPART: 7, DISPATCH_ARRIVE: 8, DISPATCH_COMPLETE: 9, SECTOR_STEP: 10};
+        DISPATCH_DEPART: 7, DISPATCH_ARRIVE: 8, DISPATCH_COMPLETE: 9, SECTOR_STEP: 10,
+        FIELD_STATUS: 11, FIELD_STATUS_ACK: 12};
     const SECTOR_STATUS = ['', 'assigned', 'en_route', 'in_progress', 'completed', 'needs_recheck'];
+    const FIELD_STATUS_CODES = ['', 'on_way', 'on_site', 'needs_help'];
     // The set that may carry an optional destination tail; everything else is
     // always the bare 5-byte head - SECTOR_ASSIGN/SECTOR_ACK need none of
     // their own (the id IS the sector, there is nowhere else it could point),
@@ -483,6 +492,23 @@
         if (m.type === ORDER_MSG.SECTOR_STEP) {
             return concat([head, Uint8Array.of(Math.max(0, SECTOR_STATUS.indexOf(m.status)), Math.max(0, SECTOR_STATUS.indexOf(m.from)))]);
         }
+        if (m.type === ORDER_MSG.FIELD_STATUS_ACK) {
+            return concat([head, Uint8Array.of(Math.max(0, FIELD_STATUS_CODES.indexOf(m.status)))]);
+        }
+        if (m.type === ORDER_MSG.FIELD_STATUS) {
+            const fix = m.fix && isFinite(m.fix.lat) && isFinite(m.fix.lng) ? m.fix : null;
+            const out = new Uint8Array(fix ? 15 : 5);
+            const dv = new DataView(out.buffer);
+            out[0] = Math.max(0, FIELD_STATUS_CODES.indexOf(m.status));
+            dv.setUint32(1, (m.tappedAt >>> 0), false);
+            if (fix) {
+                dv.setInt32(5, Math.round(fix.lat * 1e7), false);
+                dv.setInt32(9, Math.round(fix.lng * 1e7), false);
+                const acc = fix.acc === null || fix.acc === undefined || !isFinite(fix.acc) ? 0xffff : Math.min(0xfffe, Math.max(0, Math.round(fix.acc)));
+                dv.setUint16(13, acc, false);
+            }
+            return concat([head, out]);
+        }
         if (m.type === ORDER_MSG.SECTOR_ASSIGN && m.shape) {
             const tail = encodeShape(m.shape);
             return tail ? concat([head, tail]) : head;
@@ -530,6 +556,22 @@
         if (type === ORDER_MSG.SECTOR_STEP) {
             const status = SECTOR_STATUS[bytes[5]], from = SECTOR_STATUS[bytes[6]];
             return bytes.length === 7 && status && from ? {type, orderId, status, from} : null;
+        }
+        if (type === ORDER_MSG.FIELD_STATUS_ACK) {
+            const status = FIELD_STATUS_CODES[bytes[5]];
+            return bytes.length === 6 && status ? {type, orderId, status} : null;
+        }
+        if (type === ORDER_MSG.FIELD_STATUS) {
+            if (bytes.length !== 10 && bytes.length !== 20) return null;
+            const status = FIELD_STATUS_CODES[bytes[5]];
+            if (!status) return null;
+            const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+            const out = {type, orderId, status, tappedAt: dv.getUint32(6, false), fix: null};
+            if (bytes.length === 20) {
+                const acc = dv.getUint16(18, false);
+                out.fix = {lat: dv.getInt32(10, false) / 1e7, lng: dv.getInt32(14, false) / 1e7, acc: acc === 0xffff ? null : acc};
+            }
+            return out;
         }
         if (type === ORDER_MSG.SECTOR_ASSIGN && bytes.length > 5) {
             const shape = decodeShape(bytes.subarray(5));

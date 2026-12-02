@@ -175,4 +175,5 @@ test('a dispatch step is not written without a connected node (the page then rel
     assert.equal(await BLE.sendDispatchStep(160, 'nonsense'), false);
     assert.equal(await BLE.sendSectorStep(424, 'en_route', 'assigned'), false);
     assert.equal(await BLE.sectorReceived(424), false);
+    assert.equal(await BLE.sendFieldStatus(77, 'needs_help', 1796200000, null), false);
 });

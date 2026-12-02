@@ -17803,8 +17803,14 @@ function renderQueueStatus() {
     if (mediaCount) lines.push(`<i class="bi bi-camera-fill me-1"></i>${t('queue.media_pending', {count: mediaCount})}`);
     if (pingCount) lines.push(`<i class="bi bi-geo-alt-fill me-1"></i>${t('queue.ping_pending', {count: pingCount})}`);
     el.innerHTML = lines.map((line, i) => i ? `<div class="mt-1">${line}</div>` : line).join('') +
-        (sosPending ? `<div class="fw-bold mt-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>${t('queue.sos_pending')}</div>` : '');
+        (sosPending ? (meshSosConfirmed
+            // v3.522.0: the command post's receipt came back over LoRa - it is
+            // no longer true that help was not called.
+            ? `<div class="fw-bold mt-1 text-success"><i class="bi bi-broadcast me-1"></i>${t('queue.sos_radio_confirmed')}</div>`
+            : `<div class="fw-bold mt-1"><i class="bi bi-exclamation-triangle-fill me-1"></i>${t('queue.sos_pending')}</div>`) : '');
 }
+// Set when the command post's receipt for an SOS comes back by radio (meshFieldStatusAck()).
+let meshSosConfirmed = false;
 
 // In-memory only (not localStorage) — a permanent failure should be seen and
 // dismissed in the session it happened, not resurface as a stale warning
@@ -19239,6 +19245,8 @@ function meshDestToNav(dest) {
         },
         // v3.515.0: a teammate's position heard over LoRa moves their pin while offline.
         onMeshPosition: h => meshHeardPosition(h),
+        // v3.522.0: the command post's receipt for an SOS / status sent by radio.
+        onFieldStatusAck: (prId, status) => meshFieldStatusAck(prId, status),
         // M4: an order's own text never arrives this way (see mesh-protocol.js
         // ORDER_MSG) - just enough to tell the volunteer now, in case this device
         // is offline for a while yet, rather than leaving them to only find out
@@ -25941,9 +25949,31 @@ function markFieldStatusQueued(prId, status) {
     badge.innerHTML = `<span class="text-danger fw-semibold"><i class="bi bi-clock-history me-1"></i>${escapeHtml(t('status.queued_pending', {status: label}))}</span>`;
 }
 
+// v3.522.0: the same badge while the tap is on its way over LoRa, and once
+// the command post's receipt has come back by radio.
+function markFieldStatusRadio(prId, status) {
+    const badge = document.getElementById('statusBadge-' + prId);
+    if (!badge) return;
+    const label = t(FIELD_STATUS_LABEL_KEYS[status] || 'status.badge_none');
+    badge.innerHTML = `<span class="text-danger fw-semibold"><i class="bi bi-broadcast me-1"></i>${escapeHtml(t('status.radio_pending', {status: label}))}</span>`;
+}
+function meshFieldStatusAck(prId, status) {
+    const badge = document.getElementById('statusBadge-' + prId);
+    const label = t(FIELD_STATUS_LABEL_KEYS[status] || 'status.badge_none');
+    if (badge) badge.innerHTML = `<span class="text-success fw-semibold"><i class="bi bi-check2-circle me-1"></i>${escapeHtml(t('status.radio_confirmed', {status: label}))}</span>`;
+    opToast(t(status === 'needs_help' ? 'status.sos_radio_confirmed' : 'status.radio_confirmed', {status: label}), {ms: 15000});
+    if (status === 'needs_help') {
+        meshSosConfirmed = true;
+        renderQueueStatus();
+        if (navigator.vibrate) { try { navigator.vibrate([200, 100, 200]); } catch (e) {} }
+    }
+}
+
 function setFieldStatus(btn, prId, status) {
     const group = document.getElementById('statusBtns-' + prId);
     if (group) group.querySelectorAll('button').forEach(b => b.disabled = true);
+    // A new SOS is not confirmed by an older one's radio receipt.
+    if (status === 'needs_help') meshSosConfirmed = false;
 
     // The moment of the TAP, not of sending: an SOS may now wait a few seconds
     // for a usable fix, and the command post must see when help was called.
@@ -25968,7 +25998,23 @@ function setFieldStatus(btn, prId, status) {
                 enqueueAction({kind: 'status', prId: String(prId), status: status, extra: extra});
                 markFieldStatusQueued(prId, status);
                 if (group) group.querySelectorAll('button').forEach(b => b.disabled = false);
-                if (status === 'needs_help') alert(t('status.sos_queued_alert'));
+                // v3.522.0: with a LoRa node on this phone, the same tap also
+                // goes up the radio now (resent until command's receipt comes
+                // back - meshFieldStatusAck() below), instead of only waiting
+                // for the data to return.
+                const mb = window.MeshBle;
+                const viaRadio = !result || !mb || typeof mb.sendFieldStatus !== 'function' ? Promise.resolve(false)
+                    : mb.sendFieldStatus(Number(prId), status, Math.floor(Date.parse(tappedAt) / 1000),
+                        fix ? {lat: fix.lat, lng: fix.lng, acc: fix.acc} : null);
+                viaRadio.then(sent => {
+                    if (sent) {
+                        markFieldStatusRadio(prId, status);
+                        if (status === 'needs_help') alert(t('status.sos_radio_alert'));
+                        else opToast(t('dispatch.offline_step_radio'), {ms: 8000});
+                    } else if (status === 'needs_help') {
+                        alert(t('status.sos_queued_alert'));
+                    }
+                });
                 return;
             }
             if (result.ok) {

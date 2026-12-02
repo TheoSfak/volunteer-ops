@@ -14612,8 +14612,173 @@ function loadMissionActivityEventsForReport(int $missionId, bool $includeStaffOn
  * the same client-side queue, so they must agree on these rules exactly.
  */
 function resolveEventTimestamp(): array {
+    return resolveEventTimestampFrom(post('reported_at'));
+}
+
+/**
+ * A volunteer's own field status - «Σε κίνηση», «Επί τόπου», or SOS
+ * (needs_help) - for a participation request already checked to be theirs,
+ * approved, on an open Action Room mission ($pr: id, mission_id,
+ * mission_title, responsible_user_id). Moved out of volunteer-status.php in
+ * v3.522.0 so the same press heard by radio (mesh-ingest.php field_status)
+ * takes exactly the same path: the SOS ticket, the siren and push to command,
+ * the banners and the audit row. Returns ['ok' => true, 'label', 'status'] or
+ * ['ok' => false, 'error'].
+ *
+ * Idempotent for a repeat of the same tap (same status, same tap time): the
+ * radio resends until command answers, and the phone's offline queue replays
+ * the same tap again once the data is back.
+ */
+function recordFieldStatus(array $pr, int $userId, string $userName, string $status, ?float $lat, ?float $lng, ?float $accuracy,
+                           string $eventTs, string $reportedAtTs, ?string $via = null): array {
+    $prId = (int) $pr['id'];
+    $labels = [
+        'on_way'      => t('status.self_on_way'),
+        'on_site'     => t('status.self_on_site'),
+        'needs_help'  => t('status.label_needs_help'),
+    ];
+    if (!isset($labels[$status])) {
+        return ['ok' => false, 'error' => t('status.invalid_status')];
+    }
+
+    $current = dbFetchOne("SELECT field_status, field_status_updated_at FROM participation_requests WHERE id = ?", [$prId]);
+    $isRepeat = $current && $current['field_status'] === $status
+        && $current['field_status_updated_at'] !== null && strtotime($current['field_status_updated_at']) === strtotime($eventTs);
+
+    try {
+        dbExecute(
+            "UPDATE participation_requests SET field_status = ?, field_status_updated_at = ? WHERE id = ?",
+            [$status, $eventTs, $prId]
+        );
+    } catch (Exception $e) {
+        return ['ok' => false, 'error' => t('status.feature_unavailable_migration')];
+    }
+
+    if (!$isRepeat) {
+        // Audit trail for every field-status change (War Room Activity feed source).
+        $auditActionByStatus = [
+            'on_way' => 'field_status_on_way', 'on_site' => 'field_status_on_site', 'needs_help' => 'needs_help',
+        ];
+        // A delayed offline replay is recorded at its true field time above,
+        // which would otherwise make it indistinguishable from a normal live tap -
+        // the raw client claim and the actual arrival time go in the audit notes.
+        // 5 seconds, not a minute: confirmed live with an SOS that sat in the
+        // queue for 54s and logged as if it had been a normal tap.
+        $auditNotes = ($reportedAtTs !== $eventTs || strtotime($eventTs) < time() - 5)
+            ? ['reported_at' => $reportedAtTs, 'received_at' => date('Y-m-d H:i:s'), 'offline_replay' => true]
+            : null;
+        if ($via !== null) {
+            $auditNotes = ($auditNotes ?? []) + ['via' => $via];
+        }
+        logAudit($auditActionByStatus[$status], 'participation_requests', $prId, $auditNotes);
+
+        // "Σε Κίνηση" / "Στο σημείο": the same loud scrolling banner + alert
+        // sound every other field report fires. needs_help is deliberately NOT
+        // routed through here: it has its own full-screen siren overlay below.
+        if ($status === 'on_way' || $status === 'on_site') {
+            $statusMissionId = (int) $pr['mission_id'];
+            $statusTeamId = getUserTeamIdForMission($statusMissionId, $userId);
+            $statusTeamRow = $statusTeamId ? dbFetchOne("SELECT codename, team_number FROM mission_teams WHERE id = ?", [$statusTeamId]) : null;
+            $statusTeamLabel = $statusTeamRow
+                ? teamLabel($statusTeamRow['codename'], $statusTeamRow['team_number'])
+                : t('status.no_team_label');
+            notifyCommandStaffBanner(
+                $statusMissionId,
+                $pr['mission_title'],
+                $pr['responsible_user_id'] ? (int) $pr['responsible_user_id'] : null,
+                $userId,
+                $status === 'on_way' ? 'mission_field_status_on_way' : 'mission_field_status_on_site',
+                $status === 'on_way' ? 'status.notify_on_way_title' : 'status.notify_on_site_title', [],
+                $status === 'on_way' ? 'status.notify_on_way_message' : 'status.notify_on_site_message',
+                ['name' => $userName, 'team' => $statusTeamLabel, 'mission' => $pr['mission_title']]
+            );
+        }
+    }
+
+    // needs_help -> this IS the SOS button: open (or refresh) a War Room SOS
+    // alert ticket and alert command staff. A duplicate-open-alert guard stops
+    // repeated taps (and the radio's resends) from spamming a fresh row +
+    // notification every time; if one is already open we just refresh its
+    // coordinates (the volunteer may be moving).
+    if ($status === 'needs_help') {
+        $missionId = (int) $pr['mission_id'];
+
+        // Locking the participation_requests row (which always exists) rather
+        // than the mission_sos_alerts row is the point: two SOS taps for the
+        // same pr_id arriving within the same instant (double-tap, a live tap
+        // racing the offline queue's replay, or the radio's copy racing the
+        // queue's) would otherwise both see "no open alert" and both insert.
+        $startedHere = !db()->inTransaction();
+        if ($startedHere) {
+            db()->beginTransaction();
+        }
+        try {
+            dbFetchOne("SELECT id FROM participation_requests WHERE id = ? FOR UPDATE", [$prId]);
+
+            $existingAlertId = dbFetchValue(
+                "SELECT id FROM mission_sos_alerts WHERE pr_id = ? AND resolved_at IS NULL",
+                [$prId]
+            );
+
+            if ($existingAlertId) {
+                // A repeat refreshes the position only when it HAS one.
+                if ($lat !== null && $lng !== null) {
+                    dbExecute(
+                        "UPDATE mission_sos_alerts SET lat = ?, lng = ?, accuracy_m = ? WHERE id = ?",
+                        [$lat, $lng, $accuracy, (int) $existingAlertId]
+                    );
+                }
+            } else {
+                // created_at is the resolved field time, not NOW(): an SOS that
+                // arrives late must show command staff when help was called.
+                dbInsert(
+                    "INSERT INTO mission_sos_alerts (mission_id, user_id, pr_id, team_id, lat, lng, accuracy_m, created_at)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    [$missionId, $userId, $prId, getUserTeamIdForMission($missionId, $userId), $lat, $lng, $accuracy, $eventTs]
+                );
+            }
+            if ($startedHere) {
+                db()->commit();
+            }
+        } catch (Exception $e) {
+            if ($startedHere) {
+                db()->rollBack();
+            }
+            return ['ok' => false, 'error' => t('common.failed')];
+        }
+
+        if (!$existingAlertId) {
+            $teamId = getUserTeamIdForMission($missionId, $userId);
+            $myTeam = $teamId ? dbFetchOne("SELECT codename, team_number FROM mission_teams WHERE id = ?", [$teamId]) : null;
+            $teamLabel = $myTeam ? teamLabel($myTeam['codename'], $myTeam['team_number']) : t('status.no_team_label');
+
+            $recipientIds = getMissionCommandStaffIds(
+                $missionId,
+                $pr['responsible_user_id'] ? (int) $pr['responsible_user_id'] : null,
+                $userId
+            );
+            $warRoomUrl = rtrim(BASE_URL, '/') . '/war-room.php?id=' . $missionId;
+            $langByUserId = getUserLanguages($recipientIds);
+            foreach ($recipientIds as $recipientId) {
+                $lang = $langByUserId[$recipientId] ?? DEFAULT_LANGUAGE;
+                $notifyTitle = t('sos.notify_title', ['team' => mb_strtoupper($teamLabel, 'UTF-8')], $lang);
+                $notifyMessage = t('sos.notify_message', ['name' => h($userName), 'team' => h($teamLabel), 'mission' => $pr['mission_title']], $lang);
+                // Mandatory (empty code), so an SOS can never be silently muted.
+                sendNotification($recipientId, $notifyTitle, $notifyMessage, 'danger', '', [
+                    'url'     => $warRoomUrl,
+                    'tag'     => 'sos-alert-mission-' . $missionId,
+                    'vibrate' => [300, 100, 300, 100, 500, 100, 500],
+                ]);
+            }
+        }
+    }
+
+    return ['ok' => true, 'label' => $labels[$status], 'status' => $status];
+}
+
+/** resolveEventTimestamp() for a claim that did not come in as POST reported_at (v3.522.0: the radio's own tap time). */
+function resolveEventTimestampFrom($reportedAtRaw): array {
     $now = date('Y-m-d H:i:s');
-    $reportedAtRaw = post('reported_at');
     if ($reportedAtRaw === '' || $reportedAtRaw === null) {
         return [$now, $now];
     }

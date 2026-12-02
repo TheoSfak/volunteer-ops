@@ -436,4 +436,33 @@ final class MeshOrderDownlinkTest extends TestCase
         $this->assertNotNull(selfAdvanceMissionSector($mission, $sectorId, $this->alice, 'Alice A.', 'en_route', null, 'assigned', MESH_ACK_VIA));
         $this->assertSame('assigned', dbFetchValue("SELECT status FROM mission_search_sectors WHERE id = ?", [$sectorId]));
     }
+
+    // v3.522.0: an SOS heard by radio opens the same ticket as online, and the
+    // radio's resends plus the phone's queue replay of the same tap add nothing.
+    public function testAnSosByRadioOpensOneAlertAndItsRepeatsAreNoOps(): void
+    {
+        $pr = dbFetchOne(
+            "SELECT pr.id, pr.shift_id, m.title AS mission_title, m.id AS mission_id, m.responsible_user_id
+               FROM participation_requests pr JOIN shifts s ON s.id = pr.shift_id JOIN missions m ON m.id = s.mission_id
+              WHERE pr.volunteer_id = ? AND m.id = ?",
+            [$this->alice, $this->missionId]
+        );
+        [$eventTs, $reportedAtTs] = resolveEventTimestampFrom(date('c', time() - 30));
+
+        $first = recordFieldStatus($pr, $this->alice, 'Alice A.', 'needs_help', 35.16, 24.94, 8.0, $eventTs, $reportedAtTs, MESH_ACK_VIA);
+        $resend = recordFieldStatus($pr, $this->alice, 'Alice A.', 'needs_help', 35.16, 24.94, 8.0, $eventTs, $reportedAtTs, MESH_ACK_VIA);
+        $replay = recordFieldStatus($pr, $this->alice, 'Alice A.', 'needs_help', 35.16, 24.94, 8.0, $eventTs, $reportedAtTs);
+
+        $this->assertTrue($first['ok']);
+        $this->assertTrue($resend['ok']);
+        $this->assertTrue($replay['ok']);
+        $alerts = dbFetchAll("SELECT lat, created_at FROM mission_sos_alerts WHERE pr_id = ? AND resolved_at IS NULL", [(int) $pr['id']]);
+        $this->assertCount(1, $alerts);
+        $this->assertEqualsWithDelta(35.16, (float) $alerts[0]['lat'], 1e-6);
+        $this->assertSame(strtotime($eventTs), strtotime($alerts[0]['created_at']));
+        $this->assertSame('needs_help', dbFetchValue("SELECT field_status FROM participation_requests WHERE id = ?", [(int) $pr['id']]));
+        $this->assertSame(1, (int) dbFetchValue(
+            "SELECT COUNT(*) FROM audit_logs WHERE action = 'needs_help' AND table_name = 'participation_requests' AND record_id = ?", [(int) $pr['id']]
+        ));
+    }
 }

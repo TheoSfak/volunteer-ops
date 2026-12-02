@@ -1034,6 +1034,10 @@ return [
         'status.self_none' => '— Χωρίς κατάσταση',
         'status.queued_pending' => '{status} — σε αναμονή αποστολής (εκτός σύνδεσης)',
         'status.sos_queued_alert' => '⚠️ ΠΡΟΣΟΧΗ: Δεν υπάρχει σύνδεση. Το SOS αποθηκεύτηκε και θα σταλεί αυτόματα μόλις επανέλθει το δίκτυο, με την πραγματική ώρα που το πατήσατε. ΔΕΝ έχει ειδοποιηθεί ακόμα το κέντρο επιχειρήσεων — αν μπορείτε, καλέστε τηλεφωνικά.',
+        'status.sos_radio_alert' => '📡 Δεν υπάρχει σύνδεση δεδομένων — το SOS στάλθηκε μέσω LoRa στο συντονιστικό και ξαναστέλνεται μόνο του μέχρι να επιβεβαιωθεί. Θα δείτε «✓ Ελήφθη από το συντονιστικό» μόλις φτάσει. Μέχρι τότε, αν μπορείτε, καλέστε και τηλεφωνικά.',
+        'status.sos_radio_confirmed' => '🆘 ✓ Το SOS ελήφθη από το συντονιστικό μέσω LoRa — η βοήθεια ειδοποιήθηκε.',
+        'status.radio_pending' => '{status} — στάλθηκε μέσω LoRa, αναμονή επιβεβαίωσης',
+        'status.radio_confirmed' => '{status} — ✓ ελήφθη από το συντονιστικό (LoRa)',
 
         // My tasks
         'mytasks.panel_title' => 'Οι Εντολές μου',
@@ -1782,6 +1786,7 @@ return [
         'queue.pending' => 'Εκκρεμούν {count} ενέργειες πεδίου — θα σταλούν αυτόματα μόλις επανέλθει το δίκτυο.',
         'queue.failed' => 'Μια ενέργεια πεδίου απέτυχε οριστικά: {error}',
         'queue.sos_pending' => 'Το SOS σας ΔΕΝ έχει φτάσει ακόμα στο κέντρο επιχειρήσεων. Αν μπορείτε, ειδοποιήστε και τηλεφωνικά.',
+        'queue.sos_radio_confirmed' => 'Το SOS ελήφθη από το κέντρο επιχειρήσεων μέσω LoRa. Θα σταλεί ξανά και μέσω δικτύου μόλις επανέλθει.',
         // Photos/videos kept on the phone while there is no signal (assets/js/media-queue.js)
         'queue.media_pending' => 'Φωτογραφίες/βίντεο που περιμένουν σήμα: {count}. Είναι αποθηκευμένα στο κινητό και θα σταλούν αυτόματα.',
         'queue.media_failed' => 'Η φωτογραφία ή το βίντεο δεν στάλθηκε: {error}',
@@ -3151,6 +3156,8 @@ return [
         'mesh.toast_dispatch_sent' => 'Η αποστολή στο σημείο #{id} στάλθηκε μέσω LoRa.',
         'mesh.toast_dispatch_step' => 'Σημείο #{id}: «{step}» ήρθε μέσω LoRa και καταγράφηκε.',
         'mesh.toast_sector_step' => 'Τομέας #{id}: «{status}» ήρθε μέσω LoRa και καταγράφηκε.',
+        'mesh.toast_sos' => '🆘 SOS από {name} ήρθε μέσω LoRa και καταγράφηκε — η επιβεβαίωση στάλθηκε πίσω στο κινητό.',
+        'mesh.toast_field_status' => '{name}: «{status}» ήρθε μέσω LoRa και καταγράφηκε.',
         'dispatch.offline_step_radio' => '📡 Καταγράφηκε και στάλθηκε μέσω LoRa στο συντονιστικό. Θα επιβεβαιωθεί και με τη σύνδεση μόλις επανέλθει.',
         'dispatch.offline_step_queued' => 'Καταγράφηκε στο κινητό — θα σταλεί αυτόματα μόλις επανέλθει η σύνδεση.',
         'mesh.auto_send_label' => 'Αυτόματη αποστολή μέσω LoRa σε όσους είναι εκτός σύνδεσης',
@@ -5024,6 +5031,10 @@ return [
         'status.self_none' => '— No status',
         'status.queued_pending' => '{status} — waiting to be sent (offline)',
         'status.sos_queued_alert' => '⚠️ WARNING: No connection. Your SOS has been saved and will be sent automatically once the network returns, stamped with the time you actually pressed it. The operations centre has NOT been alerted yet — if you can, call them.',
+        'status.sos_radio_alert' => '📡 No data connection — your SOS was sent over LoRa to the command post and is resent automatically until confirmed. You will see «✓ Received by command» once it arrives. Until then, if you can, also call.',
+        'status.sos_radio_confirmed' => '🆘 ✓ Your SOS was received by the command post over LoRa — help has been alerted.',
+        'status.radio_pending' => '{status} — sent over LoRa, waiting for confirmation',
+        'status.radio_confirmed' => '{status} — ✓ received by command (LoRa)',
 
         'mytasks.panel_title' => 'My Tasks',
 
@@ -5750,6 +5761,7 @@ return [
         'queue.pending' => '{count} field actions pending — will send automatically once the connection returns.',
         'queue.failed' => 'A field action permanently failed: {error}',
         'queue.sos_pending' => 'Your SOS has NOT reached the operations centre yet. If you can, call them as well.',
+        'queue.sos_radio_confirmed' => 'Your SOS was received by the operations centre over LoRa. It will also be sent over the network once it is back.',
         // Photos/videos kept on the phone while there is no signal (assets/js/media-queue.js)
         'queue.media_pending' => 'Photos/videos waiting for a signal: {count}. They are saved on this phone and will be sent automatically.',
         'queue.media_failed' => 'A photo or video was not sent: {error}',
@@ -7078,6 +7090,8 @@ return [
         'mesh.toast_dispatch_sent' => 'Dispatch to point #{id} was sent over LoRa.',
         'mesh.toast_dispatch_step' => 'Point #{id}: «{step}» arrived over LoRa and was recorded.',
         'mesh.toast_sector_step' => 'Sector #{id}: «{status}» arrived over LoRa and was recorded.',
+        'mesh.toast_sos' => '🆘 SOS from {name} arrived over LoRa and was recorded — confirmation sent back to the phone.',
+        'mesh.toast_field_status' => '{name}: «{status}» arrived over LoRa and was recorded.',
         'dispatch.offline_step_radio' => '📡 Recorded and sent over LoRa to the command post. It will also be confirmed over the connection once it is back.',
         'dispatch.offline_step_queued' => 'Recorded on the phone — it will be sent automatically once the connection is back.',
         'mesh.auto_send_label' => 'Send automatically over LoRa to people who are offline',

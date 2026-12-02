@@ -438,3 +438,21 @@ test('v3.519.0: SECTOR_STEP carries the status it moves to and the one it was pr
     assert.equal(targeted.target, 5);
     assert.equal(M.decodeOrderMsg(Uint8Array.of(10, 0, 0, 0, 1, 9, 2)), null);
 });
+
+test('v3.522.0: FIELD_STATUS (SOS) round-trips with and without a fix; its receipt is 6 bytes', () => {
+    const withFix = M.encodeOrderMsg({type: M.ORDER_MSG.FIELD_STATUS, orderId: 77, status: 'needs_help', tappedAt: 1796200000, fix: {lat: 35.1612345, lng: 24.9433, acc: 8}});
+    assert.equal(withFix.length, 20);
+    const a = M.decodeOrderMsg(withFix);
+    assert.equal(a.status, 'needs_help');
+    assert.equal(a.orderId, 77);
+    assert.equal(a.tappedAt, 1796200000);
+    assert.ok(Math.abs(a.fix.lat - 35.1612345) < 1e-7);
+    assert.equal(a.fix.acc, 8);
+    const noFix = M.decodeOrderMsg(M.encodeOrderMsg({type: M.ORDER_MSG.FIELD_STATUS, orderId: 77, status: 'on_way', tappedAt: 5, fix: null}));
+    assert.deepEqual(noFix, {type: M.ORDER_MSG.FIELD_STATUS, orderId: 77, status: 'on_way', tappedAt: 5, fix: null});
+    const unknownAcc = M.decodeOrderMsg(M.encodeOrderMsg({type: M.ORDER_MSG.FIELD_STATUS, orderId: 1, status: 'on_site', tappedAt: 5, fix: {lat: 1, lng: 2, acc: null}}));
+    assert.equal(unknownAcc.fix.acc, null);
+    const ack = M.encodeOrderMsg({type: M.ORDER_MSG.FIELD_STATUS_ACK, orderId: 77, status: 'needs_help', target: 9});
+    assert.equal(ack.length, 11);
+    assert.deepEqual(M.decodeOrderMsg(ack), {type: M.ORDER_MSG.FIELD_STATUS_ACK, orderId: 77, status: 'needs_help', target: 9});
+});

@@ -292,6 +292,27 @@
                         report(res && res.ok ? host.t('mesh.toast_sector_step', {id: order.orderId, status: host.t('sector.status.' + order.status)}) : (res && res.error) || host.t('common.failed'),
                             !!(res && res.ok));
                     });
+                } else if (order.type === MP.ORDER_MSG.FIELD_STATUS) {
+                    // v3.522.0: «Σε κίνηση» / «Επί τόπου» / SOS by radio. Once the
+                    // server has it, a receipt goes back to that phone alone, so
+                    // it stops resending and tells its holder help was called.
+                    const fix = order.fix;
+                    if (host) host.post({
+                        action: 'field_status', node, pr_id: order.orderId, status: order.status, tapped_at: order.tappedAt,
+                        lat: fix ? fix.lat : '', lng: fix ? fix.lng : '', accuracy: fix && fix.acc !== null ? fix.acc : '',
+                    }).then(res => {
+                        const ok = !!(res && res.ok);
+                        report(ok
+                            ? host.t(order.status === 'needs_help' ? 'mesh.toast_sos' : 'mesh.toast_field_status', {name: res.name || MP.nodeHex(node), status: res.label || order.status})
+                            : (res && res.error) || host.t('common.failed'), ok);
+                        if (ok) {
+                            write(packetFrame({
+                                portnum: MP.PORT.PRIVATE,
+                                payload: MP.encodeOrderMsg({type: MP.ORDER_MSG.FIELD_STATUS_ACK, orderId: order.orderId, status: order.status, target: node}),
+                                id: (Math.random() * 0xffffffff) >>> 0 || 1,
+                            })).catch(() => {});
+                        }
+                    });
                 } else if (order.type === MP.ORDER_MSG.DISPATCH_ACK) {
                     if (host) host.post({action: 'dispatch_ack', node, dispatch_id: order.orderId}).then(res => {
                         report(res && res.ok ? host.t('mesh.toast_dispatch_acked', {id: order.orderId}) : (res && res.error) || host.t('common.failed'),

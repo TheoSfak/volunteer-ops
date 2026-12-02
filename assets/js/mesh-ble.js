@@ -274,6 +274,17 @@
         // already how an in-app sector ack works), never mission_orders, so it
         // cannot share ORDER_MSG.NOTIFY/ACK without conflating two different
         // ack targets under one id.
+        // v3.522.0: the command post recorded this phone's status / SOS.
+        if (order.type === MP.ORDER_MSG.FIELD_STATUS_ACK) {
+            const p = fieldPending.get(order.orderId);
+            if (p && p.status === order.status) {
+                clearTimeout(p.timer);
+                fieldPending.delete(order.orderId);
+            }
+            log('field status ' + order.status + ' confirmed: pr #' + order.orderId);
+            if (host && typeof host.onFieldStatusAck === 'function') host.onFieldStatusAck(order.orderId, order.status);
+            return;
+        }
         if (order.type === MP.ORDER_MSG.SECTOR_ASSIGN) {
             log('sector assigned: #' + order.orderId + (order.shape ? ' (' + order.shape.geo.length + ' points)' : ''));
             if (host && typeof host.onSectorAssigned === 'function') host.onSectorAssigned(order.orderId, order.shape || null);
@@ -370,6 +381,56 @@
             log('sector step failed: ' + (e && e.message ? e.message : e));
             return false;
         }
+    }
+
+    /**
+     * v3.522.0: «Σε κίνηση» / «Επί τόπου» / SOS up the radio (FIELD_STATUS).
+     * LoRa drops packets, and an SOS must not be one of them: it is resent
+     * (30 s, 1, 2, 4 min later) until the command post's receipt
+     * (FIELD_STATUS_ACK) comes back, then host.onFieldStatusAck(prId, status).
+     * Resolves true once the first copy is written to the node, false when
+     * there is no node (the caller then relies on the offline queue alone).
+     * A newer tap for the same participation replaces an older one still
+     * waiting, so a resend never brings back a status already changed.
+     */
+    const FIELD_RESEND_MS = [30000, 60000, 120000, 240000];
+    const fieldPending = new Map(); // prId -> {status, timer}
+    async function writeFieldStatus(prId, status, tappedAt, fix) {
+        const payload = MP.encodeOrderMsg({type: MP.ORDER_MSG.FIELD_STATUS, orderId: prId, status, tappedAt, fix});
+        const id = (Math.random() * 0xffffffff) >>> 0 || 1;
+        await writeToRadio(MP.encodeToRadioPacket({portnum: MP.PORT.PRIVATE, payload, id}));
+    }
+    async function sendFieldStatus(prId, status, tappedAt, fix) {
+        if (!device || (state.phase !== 'reading' && state.phase !== 'done')) return false;
+        const old = fieldPending.get(prId);
+        if (old) clearTimeout(old.timer);
+        try {
+            await writeFieldStatus(prId, status, tappedAt, fix);
+            log('field status ' + status + ' sent: pr #' + prId);
+        } catch (e) {
+            log('field status failed: ' + (e && e.message ? e.message : e));
+            fieldPending.delete(prId);
+            return false;
+        }
+        const entry = {status, timer: null};
+        fieldPending.set(prId, entry);
+        let attempt = 0;
+        const again = () => {
+            if (fieldPending.get(prId) !== entry || attempt >= FIELD_RESEND_MS.length) {
+                if (fieldPending.get(prId) === entry) fieldPending.delete(prId);
+                return;
+            }
+            entry.timer = setTimeout(() => {
+                if (fieldPending.get(prId) !== entry) return;
+                attempt++;
+                writeFieldStatus(prId, status, tappedAt, fix)
+                    .then(() => log('field status ' + status + ' resent (' + attempt + '): pr #' + prId))
+                    .catch(() => {})
+                    .then(again);
+            }, FIELD_RESEND_MS[attempt]);
+        };
+        again();
+        return true;
     }
 
     async function sectorReceived(sectorId) {
@@ -696,7 +757,7 @@
     const api = {
         init, open, connect, disconnect, sendTestPosition, autoConnect, state, FallbackState,
         // For tests and a no-radio browser check: feed one decoded FromRadio message as if the node sent it.
-        handleDecodedMessage, sendDispatchStep, sendSectorStep, sectorReceived,
+        handleDecodedMessage, sendDispatchStep, sendSectorStep, sectorReceived, sendFieldStatus,
         savedDeviceId, forgetDevice, logLineFor, pushLog, hexToBytes, bytesToHex, dataViewToBytes,
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
