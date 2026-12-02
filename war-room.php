@@ -26074,10 +26074,27 @@ function renderMyLocalFix() {
         if (myLocalFixLayer) { map.removeLayer(myLocalFixLayer); myLocalFixLayer = null; }
         return;
     }
-    if (!myLocalFixLayer) myLocalFixLayer = L.layerGroup().addTo(map);
-    myLocalFixLayer.clearLayers();
     const ll = [fix.coords.latitude, fix.coords.longitude];
     const acc = fix.coords.accuracy;
+    // v3.521.0: this person's own pin moves, the same icon as online, instead
+    // of a second blue dot beside it - the old pin, frozen where the last
+    // successful poll left it, stayed on the map and the two read as two
+    // people. The blue dot is left only for someone with no pin of their own.
+    const myIdx = (pins || []).findIndex(p => Number(p.user_id) === WR_MY_USER_ID);
+    if (myIdx >= 0) {
+        if (myLocalFixLayer) { map.removeLayer(myLocalFixLayer); myLocalFixLayer = null; }
+        const old = pins[myIdx];
+        if (old._localFixMs === fix.timestamp) return;
+        pins = pins.slice();
+        pins[myIdx] = Object.assign({}, old, {
+            lat: ll[0], lng: ll[1], time: meshFormatPinTime(fix.timestamp),
+            is_stale: false, accuracy_m: typeof acc === 'number' ? Math.round(acc) : null, _localFixMs: fix.timestamp,
+        });
+        renderPins(pins);
+        return;
+    }
+    if (!myLocalFixLayer) myLocalFixLayer = L.layerGroup().addTo(map);
+    myLocalFixLayer.clearLayers();
     if (typeof acc === 'number' && acc > 20) {
         L.circle(ll, {radius: acc, color: '#2563eb', weight: 1, opacity: 0.5, fillColor: '#2563eb', fillOpacity: 0.1, interactive: false}).addTo(myLocalFixLayer);
     }
