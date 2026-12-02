@@ -260,34 +260,42 @@
                 // spam the request).
                 const order = MP.decodeOrderMsg(msg.packet.payload);
                 const node = msg.packet.from;
-                if (!order || node === myNum || !seen.add(node, msg.packet.id)) return;
+                if (node === myNum || !seen.add(node, msg.packet.id)) return;
+                // v3.520.0: ours, but not a message this code knows - in the
+                // field that meant a phone on a newer release than this page,
+                // and it used to vanish without a trace.
+                if (!order) {
+                    const p = msg.packet.payload;
+                    if (p && p.length >= 5 && p.length <= 233) report(host.t('mesh.toast_unknown_message'), false);
+                    return;
+                }
                 if (order.type === MP.ORDER_MSG.ACK) {
                     if (host) host.post({action: 'order_ack', node, order_id: order.orderId}).then(res => {
-                        message(res && res.ok ? t('mesh.toast_order_acked', {id: order.orderId}) : (res && res.error) || t('common.failed'),
-                            res && res.ok ? 'text-success' : 'text-danger');
+                        report(res && res.ok ? host.t('mesh.toast_order_acked', {id: order.orderId}) : (res && res.error) || host.t('common.failed'),
+                            !!(res && res.ok));
                     });
                 } else if (order.type === MP.ORDER_MSG.SECTOR_ACK) {
                     if (host) host.post({action: 'sector_ack', node, sector_id: order.orderId}).then(res => {
-                        message(res && res.ok ? t('mesh.toast_sector_acked', {id: order.orderId}) : (res && res.error) || t('common.failed'),
-                            res && res.ok ? 'text-success' : 'text-danger');
+                        report(res && res.ok ? host.t('mesh.toast_sector_acked', {id: order.orderId}) : (res && res.error) || host.t('common.failed'),
+                            !!(res && res.ok));
                     });
                 } else if (order.type === MP.ORDER_MSG.DISPATCH_DEPART || order.type === MP.ORDER_MSG.DISPATCH_ARRIVE || order.type === MP.ORDER_MSG.DISPATCH_COMPLETE) {
                     // v3.517.0: the team's next step, pressed with no data.
                     const step = order.type === MP.ORDER_MSG.DISPATCH_DEPART ? 'depart' : (order.type === MP.ORDER_MSG.DISPATCH_ARRIVE ? 'arrive' : 'complete');
                     if (host) host.post({action: 'dispatch_step', node, dispatch_id: order.orderId, step}).then(res => {
-                        message(res && res.ok ? t('mesh.toast_dispatch_step', {id: order.orderId, step: t(step === 'depart' ? 'popup.step.depart' : (step === 'arrive' ? 'popup.step.arrive' : 'popup.step.finish'))}) : (res && res.error) || t('common.failed'),
-                            res && res.ok ? 'text-success' : 'text-danger');
+                        report(res && res.ok ? host.t('mesh.toast_dispatch_step', {id: order.orderId, step: host.t(step === 'depart' ? 'popup.step.depart' : (step === 'arrive' ? 'popup.step.arrive' : 'popup.step.finish'))}) : (res && res.error) || host.t('common.failed'),
+                            !!(res && res.ok));
                     });
                 } else if (order.type === MP.ORDER_MSG.SECTOR_STEP) {
                     // v3.519.0: the same for a sector.
                     if (host) host.post({action: 'sector_step', node, sector_id: order.orderId, status: order.status, from: order.from}).then(res => {
-                        message(res && res.ok ? t('mesh.toast_sector_step', {id: order.orderId, status: t('sector.status.' + order.status)}) : (res && res.error) || t('common.failed'),
-                            res && res.ok ? 'text-success' : 'text-danger');
+                        report(res && res.ok ? host.t('mesh.toast_sector_step', {id: order.orderId, status: host.t('sector.status.' + order.status)}) : (res && res.error) || host.t('common.failed'),
+                            !!(res && res.ok));
                     });
                 } else if (order.type === MP.ORDER_MSG.DISPATCH_ACK) {
                     if (host) host.post({action: 'dispatch_ack', node, dispatch_id: order.orderId}).then(res => {
-                        message(res && res.ok ? t('mesh.toast_dispatch_acked', {id: order.orderId}) : (res && res.error) || t('common.failed'),
-                            res && res.ok ? 'text-success' : 'text-danger');
+                        report(res && res.ok ? host.t('mesh.toast_dispatch_acked', {id: order.orderId}) : (res && res.error) || host.t('common.failed'),
+                            !!(res && res.ok));
                     });
                 }
             } else if (msg.type === 'packet') {
@@ -596,6 +604,13 @@
             const v = picks[s.closest('[data-node]').dataset.node];
             if (v) s.value = v;
         });
+    }
+
+    // v3.520.0: what the radio brought in, also on the command post's own
+    // screen (host.toast) - in the gateway window alone it went unseen.
+    function report(text, ok) {
+        message(text, ok ? 'text-success' : 'text-danger');
+        if (host && typeof host.toast === 'function') host.toast(text, ok);
     }
 
     function message(text, cls) {

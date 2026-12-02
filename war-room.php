@@ -1439,6 +1439,9 @@ if (get('ajax') === '1') {
         // v3.515.0: kept fresh by every poll, so a node bound after this page
         // loaded is known before the phone goes offline (meshHeardPosition).
         'meshNodes' => meshNodeUserPairs($missionId),
+        // v3.520.0: a page left open across a release keeps running the old
+        // code (showVersionNotice()).
+        'appVersion' => APP_VERSION,
         'banners' => $banners,
         'dispatches' => $dispatches,
         'media' => $photos,
@@ -7063,6 +7066,7 @@ const WR_BOOT = {
     pollIdleMaxMs: <?= wrPollIdleMaxMs($canManageWarRoom) ?>,
     meshFallbackEnabled: <?= json_encode($meshBleAvailable && meshFallbackEnabled() && $iTakePartInActionRoom && !empty($myAssignments)) ?>,
     meshNodes: <?= json_encode($meshBleAvailable ? meshNodeUserPairs($missionId) : []) ?>,
+    appVersion: <?= json_encode(APP_VERSION) ?>,
     canManage: <?= json_encode($canManageWarRoom) ?>,
     canField: <?= json_encode($isApprovedParticipant || $canManageWarRoom) ?>,
     mapPointLinkMax: <?= (int) MAP_POINT_LINK_MAX ?>,
@@ -19193,7 +19197,8 @@ function meshGatewayOpen() {
 
 (function meshGatewayWire() {
     if (!window.MeshGateway || !document.getElementById('meshGatewayModal')) return;
-    window.MeshGateway.init({post: meshPost, t, esc: escapeHtml});
+    // toast: v3.520.0 - what the radio brought in, on the page itself, not only in the gateway window.
+    window.MeshGateway.init({post: meshPost, t, esc: escapeHtml, toast: (text, ok) => opToast((ok ? '📡 ' : '⚠️ ') + text, {ms: ok ? 8000 : 15000, warn: !ok})});
 })();
 
 // ── BLE node pairing/test (M1-M3): command staff's manual test tool, and (once
@@ -24447,6 +24452,24 @@ function gpsReloadBlocked() {
     return [...document.querySelectorAll('textarea')].some(el => el.offsetParent !== null && el.value.trim() !== el.defaultValue.trim());
 }
 
+// v3.520.0: a newer version is live than the one this page runs. Seen live: a
+// command-post laptop left open across a release kept the old LoRa gateway
+// code, which silently ignored a radio message type the phones had just
+// started sending. Only a notice with a button - never an automatic reload,
+// which would drop a LoRa node connected over USB or Bluetooth mid-operation.
+function showVersionNotice(version) {
+    if (document.getElementById('wrVersionNotice')) return;
+    const box = document.createElement('div');
+    box.id = 'wrVersionNotice';
+    box.className = 'alert alert-warning shadow d-flex align-items-center gap-2 mb-0 py-2';
+    box.setAttribute('role', 'status');
+    box.style.cssText = 'position:fixed;right:16px;bottom:220px;z-index:2000;max-width:min(460px, calc(100vw - 32px));';
+    box.innerHTML = '<i class="bi bi-cloud-arrow-down"></i><span class="small">' + escapeHtml(t('version_reload.notice', {version})) + '</span>'
+        + '<button type="button" class="btn btn-sm btn-primary ms-auto text-nowrap">' + escapeHtml(t('gps_reload.now')) + '</button>';
+    box.querySelector('button').addEventListener('click', saveViewAndReload);
+    document.body.appendChild(box);
+}
+
 // extend: a switch flipped here restarts the grace period, so the next one
 // can follow; the poll only starts it, or a busy poll would postpone forever.
 // reason: 'roster' when the people on the mission changed rather than who has
@@ -28550,6 +28573,7 @@ function pollWarRoomData() {
         else if (data.rosterSig && ROSTER_SIG && data.rosterSig !== ROSTER_SIG) reloadForGpsChange(false, 'roster');
         renderPins(pins = data.pins || []);
         if (data.meshNodes) meshNodes = data.meshNodes;
+        if (data.appVersion && data.appVersion !== WR_BOOT.appVersion) showVersionNotice(data.appVersion);
         if (data.dispatches) renderDispatches(dispatches = data.dispatches);
         if (data.annotations) renderAnnotations(annotations = data.annotations);
         // Keeps the route composer's reference layers live while it's
