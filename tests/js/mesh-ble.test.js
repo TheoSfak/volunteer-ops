@@ -167,3 +167,10 @@ test('a heard position goes to the page, never this phone\'s own (v3.515.0 offli
     BLE.handleDecodedMessage(posPkt(0x33334444, 0, 0));
     assert.equal(heard.length, 1, 'a node without a fix sends 0,0: not a place');
 });
+
+test('a dispatch step is not written without a connected node (the page then relies on its offline queue)', async () => {
+    globalThis.document = globalThis.document || {getElementById: () => null};
+    const BLE = require('../../assets/js/mesh-ble.js');
+    assert.equal(await BLE.sendDispatchStep(160, 'depart'), false);
+    assert.equal(await BLE.sendDispatchStep(160, 'nonsense'), false);
+});

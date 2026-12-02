@@ -361,4 +361,33 @@ final class MeshOrderDownlinkTest extends TestCase
         $row = dbFetchOne("SELECT user_id FROM mission_dispatch_receipts WHERE dispatch_id = ? AND user_id = ?", [$dispatchId, $this->alice]);
         $this->assertNull($row);
     }
+
+    // v3.517.0: «Ξεκινάω» by radio (mesh-ingest.php dispatch_step) records the
+    // step, and the phone's own offline queue replaying the same press later
+    // is harmless.
+    public function testADispatchStepByRadioRecordsItAndAQueueReplayIsANoOp(): void
+    {
+        $myTeam = $this->makeTeam('Alpha');
+        dbInsert("INSERT INTO mission_team_members (team_id, mission_id, user_id) VALUES (?, ?, ?)", [$myTeam, $this->missionId, $this->alice]);
+        $dispatchId = $this->dispatchPointFor($myTeam);
+        $mission = dbFetchOne("SELECT id, title, responsible_user_id FROM missions WHERE id = ?", [$this->missionId]);
+
+        $this->assertNull(advanceMissionDispatch($mission, $dispatchId, $this->alice, 'Alice A.', 'depart', MESH_ACK_VIA));
+        $this->assertNull(advanceMissionDispatch($mission, $dispatchId, $this->alice, 'Alice A.', 'depart'));
+
+        $rows = dbFetchAll("SELECT departed_at, arrived_at FROM mission_dispatch_progress WHERE dispatch_id = ?", [$dispatchId]);
+        $this->assertCount(1, $rows);
+        $this->assertNotNull($rows[0]['departed_at']);
+        $this->assertNull($rows[0]['arrived_at']);
+    }
+
+    public function testADispatchStepByRadioForAnotherTeamsPointIsRefused(): void
+    {
+        $otherTeam = $this->makeTeam('Bravo');
+        $dispatchId = $this->dispatchPointFor($otherTeam);
+        $mission = dbFetchOne("SELECT id, title, responsible_user_id FROM missions WHERE id = ?", [$this->missionId]);
+
+        $this->assertNotNull(advanceMissionDispatch($mission, $dispatchId, $this->alice, 'Alice A.', 'depart', MESH_ACK_VIA));
+        $this->assertSame(0, (int) dbFetchValue("SELECT COUNT(*) FROM mission_dispatch_progress WHERE dispatch_id = ?", [$dispatchId]));
+    }
 }

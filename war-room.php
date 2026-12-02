@@ -9895,7 +9895,45 @@ function sendDispatchAction(action, id, btnEl, note, extra) {
             if (btnEl) btnEl.disabled = false;
         }
         return result;
-    }).catch(e => actionRequestFailed(btnEl, e));
+    }).catch(e => {
+        if (e && e.wrConnection && DISPATCH_STEP_OF[action]) return dispatchStepOffline(action, id, note, btnEl);
+        return actionRequestFailed(btnEl, e);
+    });
+}
+
+// v3.517.0: «Ξεκινάω» / «Έφτασα» / «Ολοκληρώθηκε» with no connection. Until
+// now the press was simply lost ("η ενέργεια δεν επιβεβαιώθηκε") - exactly
+// when a team on LoRa needs it most. Now the press:
+//  1. moves this phone's own copy of the order on at once, so the popup
+//     offers the next step instead of the same button again;
+//  2. goes into the offline queue (kind 'dispatch'), sent when signal returns;
+//  3. goes up the radio too when this phone's LoRa node is connected
+//     (MeshBle.sendDispatchStep), so the command post sees it now.
+// The server records a step only once (advanceMissionDispatch), so the radio
+// copy and the queued copy landing both is harmless.
+const DISPATCH_STEP_OF = {depart: 'depart', ack: 'arrive', complete: 'complete'};
+function dispatchStepOffline(action, id, note, btnEl) {
+    const step = DISPATCH_STEP_OF[action];
+    const now = new Date();
+    const hm = String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0');
+    dispatches = (dispatches || []).map(d => {
+        if (String(d.id) !== String(id)) return d;
+        const c = Object.assign({}, d, {offline_pending: true, can_receive: false});
+        if (!c.my_receipt) c.my_receipt = hm;
+        if (step === 'depart') Object.assign(c, {my_departed: hm, can_depart: false, can_ack: true});
+        if (step === 'arrive') Object.assign(c, {my_ack: hm, can_depart: false, can_ack: false, can_complete: true});
+        if (step === 'complete') Object.assign(c, {my_completed: hm, can_depart: false, can_ack: false, can_complete: false});
+        return c;
+    });
+    renderDispatches(dispatches);
+    if (map) map.closePopup();
+    enqueueAction({kind: 'dispatch', action: action, id: Number(id), note: note || ''});
+    const viaRadio = window.MeshBle && typeof window.MeshBle.sendDispatchStep === 'function'
+        ? window.MeshBle.sendDispatchStep(Number(id), step) : Promise.resolve(false);
+    return viaRadio.then(sent => {
+        opToast(t(sent ? 'dispatch.offline_step_radio' : 'dispatch.offline_step_queued'), {ms: 8000});
+        return {ok: true, offline: true};
+    });
 }
 // Jump to the card that really drives a route or a sector. On the volunteer
 // tab layout every card these point at already sits on the same "Εγώ" pane,
@@ -18055,6 +18093,16 @@ function sendQueuedItem(item) {
     // and {kind:'decline', target:'order'|'route', id, reason, note}.
     if (item.kind === 'order') {
         return postQueuedForm('mission-order.php', {action: item.action, order_id: String(item.orderId)});
+    }
+    // v3.517.0: a dispatch step pressed with no connection (dispatchStepOffline).
+    // Replaying one the radio already delivered is a no-op server-side.
+    if (item.kind === 'dispatch') {
+        const params = {mission_id: String(WR_MISSION_ID), action: item.action, id: String(item.id)};
+        if (item.note) params.note = item.note;
+        return postQueuedForm('mission-dispatch.php', params).then(result => {
+            if (result && result.ok && result.dispatches) renderDispatches(dispatches = result.dispatches);
+            return result;
+        });
     }
     if (item.kind === 'decline') {
         return postQueuedForm('mission-decline.php', {

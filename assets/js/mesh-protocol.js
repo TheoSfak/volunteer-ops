@@ -367,7 +367,11 @@
     // stays a handful of numbers, never the order's own text, and a volunteer
     // whose node is offline still looks the rest up server-side once back
     // online, same as before.
-    const ORDER_MSG = {NOTIFY: 1, ACK: 2, SECTOR_ASSIGN: 3, SECTOR_ACK: 4, DISPATCH_ASSIGN: 5, DISPATCH_ACK: 6};
+    // v3.517.0: a team's next step on a dispatch point - «Ξεκινάω», «Έφτασα»,
+    // «Ολοκληρώθηκε» - pressed on a phone with no data, sent up the radio to
+    // the command post (field -> gateway, plain 5 bytes like the acks).
+    const ORDER_MSG = {NOTIFY: 1, ACK: 2, SECTOR_ASSIGN: 3, SECTOR_ACK: 4, DISPATCH_ASSIGN: 5, DISPATCH_ACK: 6,
+        DISPATCH_DEPART: 7, DISPATCH_ARRIVE: 8, DISPATCH_COMPLETE: 9};
     // The set that may carry an optional destination tail; everything else is
     // always the bare 5-byte head - SECTOR_ASSIGN/SECTOR_ACK need none of
     // their own (the id IS the sector, there is nowhere else it could point),

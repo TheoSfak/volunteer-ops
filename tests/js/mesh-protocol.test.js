@@ -388,3 +388,12 @@ test('the downlink ToRadio is a channel broadcast, so the channel key encrypts i
     assert.equal(pkt.to, 0xffffffff);
     assert.equal(M.decodeOrderMsg(pkt.payload).target, 0x570dee8c);
 });
+
+test('a dispatch step pressed offline is a plain 5-byte message (v3.517.0)', () => {
+    for (const type of [M.ORDER_MSG.DISPATCH_DEPART, M.ORDER_MSG.DISPATCH_ARRIVE, M.ORDER_MSG.DISPATCH_COMPLETE]) {
+        const bytes = M.encodeOrderMsg({type, orderId: 160});
+        assert.equal(bytes.length, 5);
+        assert.deepEqual(M.decodeOrderMsg(bytes), {type, orderId: 160});
+    }
+    assert.deepEqual([M.ORDER_MSG.DISPATCH_DEPART, M.ORDER_MSG.DISPATCH_ARRIVE, M.ORDER_MSG.DISPATCH_COMPLETE], [7, 8, 9]);
+});

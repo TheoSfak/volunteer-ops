@@ -331,6 +331,27 @@
         }
     }
 
+    /**
+     * v3.517.0: «Ξεκινάω» / «Έφτασα» / «Ολοκληρώθηκε» on a dispatch point,
+     * up the radio to the command post. step: 'depart' | 'arrive' | 'complete'.
+     * Resolves true once written to the node, false when there is no node to
+     * write to (the caller then relies on the offline queue alone).
+     */
+    async function sendDispatchStep(dispatchId, step) {
+        const type = {depart: MP.ORDER_MSG.DISPATCH_DEPART, arrive: MP.ORDER_MSG.DISPATCH_ARRIVE, complete: MP.ORDER_MSG.DISPATCH_COMPLETE}[step];
+        if (!type || !device || (state.phase !== 'reading' && state.phase !== 'done')) return false;
+        try {
+            const payload = MP.encodeOrderMsg({type, orderId: dispatchId});
+            const id = (Math.random() * 0xffffffff) >>> 0 || 1;
+            await writeToRadio(MP.encodeToRadioPacket({portnum: MP.PORT.PRIVATE, payload, id}));
+            log('dispatch ' + step + ' sent: #' + dispatchId);
+            return true;
+        } catch (e) {
+            log('dispatch ' + step + ' failed: ' + (e && e.message ? e.message : e));
+            return false;
+        }
+    }
+
     function onLost() {
         stopAutoSending();
         device = null;
@@ -649,7 +670,7 @@
     const api = {
         init, open, connect, disconnect, sendTestPosition, autoConnect, state, FallbackState,
         // For tests and a no-radio browser check: feed one decoded FromRadio message as if the node sent it.
-        handleDecodedMessage,
+        handleDecodedMessage, sendDispatchStep,
         savedDeviceId, forgetDevice, logLineFor, pushLog, hexToBytes, bytesToHex, dataViewToBytes,
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;

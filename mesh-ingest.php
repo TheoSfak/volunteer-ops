@@ -18,6 +18,7 @@
  *   sector_ack      node + sector_id: their sector "Ελήφθη" arrived by radio, not the app
  *   pending_dispatches node: that person's own team's unreceived dispatch points
  *   dispatch_ack       node + dispatch_id: their dispatch "Ελήφθη" arrived by radio, not the app
+ *   dispatch_step      node + dispatch_id + step (depart|arrive|complete): the team's next step, by radio
  *   auto_pending       for every bound person whose phone is offline, what was made for them
  *                      since it last polled - the gateway's automatic sends (v3.516.0)
  */
@@ -202,6 +203,24 @@ if ($action === 'dispatch_ack') {
     $dispatchId = (int) post('dispatch_id');
     $ownerName = (string) (dbFetchValue("SELECT name FROM users WHERE id = ?", [$owner]) ?? '');
     $error = receiveMissionDispatch($mission, $dispatchId, $owner, $ownerName, MESH_ACK_VIA);
+    echo json_encode($error === null ? ['ok' => true] : ['ok' => false, 'error' => $error], JSON_UNESCAPED_UNICODE);
+    exit;
+}
+
+// v3.517.0: «Ξεκινάω» / «Έφτασα» / «Ολοκληρώθηκε» pressed on a phone with no
+// data, heard by radio. advanceMissionDispatch() is what the button itself
+// calls (mission-dispatch.php), so the team, the notifications to command and
+// the audit row are exactly as if it had been pressed online - and a later
+// replay of the same press from the phone's own offline queue is a no-op.
+if ($action === 'dispatch_step') {
+    $owner = $meshOwnerOf((int) post('node'));
+    $step = (string) post('step');
+    if ($owner === null || !in_array($step, ['depart', 'arrive', 'complete'], true)) {
+        echo json_encode(['ok' => false, 'error' => t('mesh.err_person')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $ownerName = (string) (dbFetchValue("SELECT name FROM users WHERE id = ?", [$owner]) ?? '');
+    $error = advanceMissionDispatch($mission, (int) post('dispatch_id'), $owner, $ownerName, $step, MESH_ACK_VIA);
     echo json_encode($error === null ? ['ok' => true] : ['ok' => false, 'error' => $error], JSON_UNESCAPED_UNICODE);
     exit;
 }

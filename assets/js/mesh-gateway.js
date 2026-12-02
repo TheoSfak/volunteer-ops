@@ -271,6 +271,13 @@
                         message(res && res.ok ? t('mesh.toast_sector_acked', {id: order.orderId}) : (res && res.error) || t('common.failed'),
                             res && res.ok ? 'text-success' : 'text-danger');
                     });
+                } else if (order.type === MP.ORDER_MSG.DISPATCH_DEPART || order.type === MP.ORDER_MSG.DISPATCH_ARRIVE || order.type === MP.ORDER_MSG.DISPATCH_COMPLETE) {
+                    // v3.517.0: the team's next step, pressed with no data.
+                    const step = order.type === MP.ORDER_MSG.DISPATCH_DEPART ? 'depart' : (order.type === MP.ORDER_MSG.DISPATCH_ARRIVE ? 'arrive' : 'complete');
+                    if (host) host.post({action: 'dispatch_step', node, dispatch_id: order.orderId, step}).then(res => {
+                        message(res && res.ok ? t('mesh.toast_dispatch_step', {id: order.orderId, step: t(step === 'depart' ? 'popup.step.depart' : (step === 'arrive' ? 'popup.step.arrive' : 'popup.step.finish'))}) : (res && res.error) || t('common.failed'),
+                            res && res.ok ? 'text-success' : 'text-danger');
+                    });
                 } else if (order.type === MP.ORDER_MSG.DISPATCH_ACK) {
                     if (host) host.post({action: 'dispatch_ack', node, dispatch_id: order.orderId}).then(res => {
                         message(res && res.ok ? t('mesh.toast_dispatch_acked', {id: order.orderId}) : (res && res.error) || t('common.failed'),
