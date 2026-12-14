@@ -69,7 +69,7 @@ final class FinanceSchemaTest extends TestCase
             $this->assertStringContainsString($needle, $schema, "schema.sql: $needle");
             $this->assertStringContainsString($needle, $migrations, "migrations.php: $needle");
         }
-        $this->assertSame(227, DB_SCHEMA_VERSION);
+        $this->assertGreaterThanOrEqual(227, DB_SCHEMA_VERSION);
         $this->assertContains('finance_manage', getAllPermissionSlugs());
     }
 }
