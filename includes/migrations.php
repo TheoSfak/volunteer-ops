@@ -8781,6 +8781,22 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
             },
         ],
 
+        [
+            'version'     => 228,
+            'description' => 'Missions: add qr_token, a lazily-generated secret for a single mission-level QR Check-in (mission-view.php) — one code for the whole ' .
+                'mission instead of one per shift; checkin.php auto-matches the scanning volunteer to whichever shift of that mission they are approved on ' .
+                '(pickMissionShiftForCheckin in functions-warroom.php). Same idiom as shifts.qr_token / missions.visitor_join_token.',
+            'up' => function () {
+                $col = dbFetchOne(
+                    "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'missions' AND COLUMN_NAME = 'qr_token'"
+                );
+                if (!$col) {
+                    dbExecute("ALTER TABLE missions ADD COLUMN qr_token VARCHAR(64) NULL, ADD UNIQUE KEY uq_missions_qr_token (qr_token)");
+                }
+            },
+        ],
+
     ];
     // ────────────────────────────────────────────────────────────────────────
 

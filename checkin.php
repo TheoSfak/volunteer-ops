@@ -32,15 +32,40 @@ if (getSetting('qr_checkin_enabled', '0') !== '1') {
 } else {
     $token = trim(get('token', ''));
 
-    // Find the shift by token
-    $shift = $token === '' ? null : dbFetchOne(
-        "SELECT s.*, m.title AS mission_title, m.status AS mission_status, m.show_in_ops,
-                m.location, m.start_datetime AS mission_start, m.end_datetime AS mission_end
-         FROM shifts s
-         JOIN missions m ON s.mission_id = m.id AND m.deleted_at IS NULL
-         WHERE s.qr_token = ?",
+    // A mission-level token (one QR for every shift of the mission): find
+    // which of its shifts this volunteer is approved on and auto-match to
+    // that one, so they can scan the same code regardless of which shift
+    // they signed up for.
+    $mission = $token === '' ? null : dbFetchOne(
+        "SELECT id, title, status, show_in_ops, location, start_datetime, end_datetime
+         FROM missions WHERE qr_token = ? AND deleted_at IS NULL",
         [$token]
     );
+
+    if ($mission) {
+        $matched = pickMissionShiftForCheckin((int) $mission['id'], $userId);
+        $shift = [
+            'id'             => $matched['id'] ?? 0,
+            'mission_id'     => $mission['id'],
+            'mission_title'  => $mission['title'],
+            'mission_status' => $mission['status'],
+            'show_in_ops'    => $mission['show_in_ops'],
+            'location'       => $mission['location'],
+            'start_time'     => $matched['start_time'] ?? $mission['start_datetime'],
+            'end_time'       => $matched['end_time'] ?? $mission['end_datetime'],
+        ];
+    } else {
+        // Fall back to a shift-level token (the per-shift QR shift-view.php
+        // has shown since before mission-level QR existed).
+        $shift = $token === '' ? null : dbFetchOne(
+            "SELECT s.*, m.title AS mission_title, m.status AS mission_status, m.show_in_ops,
+                    m.location, m.start_datetime AS mission_start, m.end_datetime AS mission_end
+             FROM shifts s
+             JOIN missions m ON s.mission_id = m.id AND m.deleted_at IS NULL
+             WHERE s.qr_token = ?",
+            [$token]
+        );
+    }
 
     if (!$shift) {
         $notice = ['icon' => 'bi-exclamation-triangle', 'tone' => 'danger', 'title' => t('checkin.invalid_title'), 'text' => t('checkin.invalid_text')];

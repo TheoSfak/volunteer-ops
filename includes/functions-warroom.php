@@ -1006,6 +1006,40 @@ function recordQrCheckin(int $participationId, int $userId): bool {
 }
 
 /**
+ * For a mission-level QR scan (one code for every shift of the mission,
+ * checkin.php): which of the mission's shifts the scanning volunteer should
+ * be checked into, among the ones they are APPROVED on. Prefers a shift
+ * currently in progress; failing that, among shifts not yet confirmed, the
+ * one closest in time to now; if every shift is already confirmed, the
+ * overall closest. Null when the volunteer is approved on none of them.
+ */
+function pickMissionShiftForCheckin(int $missionId, int $userId): ?array {
+    $candidates = dbFetchAll(
+        "SELECT s.id, s.start_time, s.end_time, pr.attendance_confirmed_at
+         FROM participation_requests pr
+         JOIN shifts s ON s.id = pr.shift_id
+         WHERE s.mission_id = ? AND pr.volunteer_id = ? AND pr.status = ?
+         ORDER BY s.start_time ASC",
+        [$missionId, $userId, PARTICIPATION_APPROVED]
+    );
+    if (!$candidates) {
+        return null;
+    }
+
+    $now = time();
+    $pending = array_values(array_filter($candidates, fn($c) => empty($c['attendance_confirmed_at'])));
+    $pool = $pending ?: $candidates;
+
+    foreach ($pool as $c) {
+        if (strtotime($c['start_time']) <= $now && $now <= strtotime($c['end_time'])) {
+            return $c;
+        }
+    }
+    usort($pool, fn($a, $b) => abs(strtotime($a['start_time']) - $now) <=> abs(strtotime($b['start_time']) - $now));
+    return $pool[0];
+}
+
+/**
  * Records an attendance an administrator marks by hand ("Παρουσία" on the shift
  * page, the operations dashboard's quick mark): present, the hours given or else
  * the shift's own, confirmed now by the administrator. It stamps the confirmation

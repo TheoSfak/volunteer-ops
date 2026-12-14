@@ -62,6 +62,12 @@ $canViewAllMissions = hasPagePermission('missions_view');   // see draft/closed/
 $canManageMissions  = hasPagePermission('missions_manage'); // edit/status/delete
 $canManageShifts    = hasPagePermission('shifts_manage');   // approve/reject participants
 
+// QR check-in feature flag: one mission-level QR, auto-matched on scan to
+// whichever of the mission's shifts the volunteer is approved on
+// (pickMissionShiftForCheckin, used by checkin.php).
+$qrEnabled = getSetting('qr_checkin_enabled', '0') === '1';
+$canShowQr = $qrEnabled && $canManageMissions && $mission['status'] !== STATUS_COMPLETED;
+
 // Check if user has approved participation (for chat access, and for a
 // completed mission below)
 $isApprovedParticipant = false;
@@ -575,8 +581,15 @@ if (isPost()) {
 }
 
 // Detect overdue mission (past end date but not closed/completed/canceled)
-$isOverdue = in_array($mission['status'], [STATUS_OPEN, STATUS_CLOSED]) 
+$isOverdue = in_array($mission['status'], [STATUS_OPEN, STATUS_CLOSED])
     && strtotime($mission['end_datetime']) < time();
+
+// Lazy-generate the mission-level QR token (admin/manager only)
+if ($canShowQr && empty($mission['qr_token'])) {
+    $token = bin2hex(random_bytes(32));
+    dbExecute("UPDATE missions SET qr_token = ? WHERE id = ?", [$token, $id]);
+    $mission['qr_token'] = $token;
+}
 
 $clockMission = $mission; // the clock strip names its prefecture (includes/clock-place.php)
 include __DIR__ . '/includes/header.php';
@@ -665,6 +678,11 @@ include __DIR__ . '/includes/header.php';
                     <button type="button" class="btn btn-outline-success" disabled><i class="bi bi-patch-check me-1"></i>Βεβαιώσεις</button>
                 </span>
             <?php endif; ?>
+        <?php endif; ?>
+        <?php if ($canShowQr && !empty($mission['qr_token'])): ?>
+            <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#qrModal">
+                <i class="bi bi-qr-code me-1"></i>QR Check-in
+            </button>
         <?php endif; ?>
         <?php if ($canManageMissions): ?>
             <a href="mission-form.php?id=<?= $mission['id'] ?>" class="btn btn-outline-primary">
@@ -1719,4 +1737,56 @@ document.addEventListener('DOMContentLoaded', function() {
 })();
 </script>
 <?php endif; ?>
+
+<?php if ($canShowQr && !empty($mission['qr_token'])): ?>
+<!-- QR Check-in Modal: one code for the whole mission, auto-matched per shift on scan -->
+<div class="modal fade" id="qrModal" tabindex="-1" aria-labelledby="qrModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title" id="qrModalLabel"><i class="bi bi-qr-code me-2"></i>QR Check-in Αποστολής</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body text-center py-4">
+                <?php
+                $checkinUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http')
+                    . '://' . $_SERVER['HTTP_HOST']
+                    . rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\') . '/checkin.php?token='
+                    . urlencode($mission['qr_token']);
+                ?>
+                <p class="text-muted small mb-3">
+                    <strong><?= h($mission['title']) ?></strong><br>
+                    <?= formatDateTime($mission['start_datetime']) ?> – <?= date('H:i', strtotime($mission['end_datetime'])) ?>
+                </p>
+                <div class="d-inline-block p-2 border rounded-3 bg-white shadow-sm mb-3">
+                    <img src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&ecc=M&data=<?= urlencode($checkinUrl) ?>"
+                         width="220" height="220" alt="QR Check-in"
+                         class="d-block mx-auto">
+                </div>
+                <p class="text-muted" style="font-size:.8rem; word-break:break-all;">
+                    <i class="bi bi-link-45deg me-1"></i><?= h($checkinUrl) ?>
+                </p>
+                <p class="text-muted small mb-0">
+                    <i class="bi bi-info-circle me-1"></i>Ίδιο QR για όλες τις βάρδιες — κάθε εθελοντής αντιστοιχίζεται αυτόματα στη δική του.
+                </p>
+            </div>
+            <div class="modal-footer justify-content-between">
+                <button type="button" class="btn btn-outline-secondary" onclick="window.print()">
+                    <i class="bi bi-printer me-1"></i>Εκτύπωση
+                </button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Κλείσιμο</button>
+            </div>
+        </div>
+    </div>
+</div>
+<style>
+@media print {
+    body > *:not(.modal) { display: none !important; }
+    .modal { display: block !important; position: static !important; }
+    .modal-dialog { box-shadow: none; }
+    .modal-footer, .modal-header .btn-close { display: none !important; }
+}
+</style>
+<?php endif; ?>
+
 <?php include __DIR__ . '/includes/footer.php'; ?>

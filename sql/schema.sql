@@ -277,6 +277,7 @@ CREATE TABLE IF NOT EXISTS `missions` (
     `recurrence_id` INT UNSIGNED NULL,
     `recurrence_instance_date` DATE NULL,
     `visitor_join_token` VARCHAR(64) NULL COMMENT 'Lazily-generated QR/link secret for self-serve Mission Visitor registration — NULL means visitor registration is off for this mission',
+    `qr_token` VARCHAR(64) NULL COMMENT 'Lazily-generated secret for the mission-level QR Check-in (one code for every shift; checkin.php auto-matches the scanning volunteer to their shift)',
     FOREIGN KEY (`department_id`) REFERENCES `departments`(`id`) ON DELETE SET NULL,
     FOREIGN KEY (`branch_id`) REFERENCES `departments`(`id`) ON DELETE SET NULL,
     FOREIGN KEY (`mission_type_id`) REFERENCES `mission_types`(`id`) ON DELETE SET NULL,
@@ -287,7 +288,8 @@ CREATE TABLE IF NOT EXISTS `missions` (
     INDEX `idx_missions_start` (`start_datetime`),
     INDEX `idx_missions_recurrence` (`recurrence_id`),
     INDEX `idx_branch` (`branch_id`),
-    UNIQUE KEY `uq_missions_visitor_join_token` (`visitor_join_token`)
+    UNIQUE KEY `uq_missions_visitor_join_token` (`visitor_join_token`),
+    UNIQUE KEY `uq_missions_qr_token` (`qr_token`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- =============================================
