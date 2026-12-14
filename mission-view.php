@@ -62,11 +62,15 @@ $canViewAllMissions = hasPagePermission('missions_view');   // see draft/closed/
 $canManageMissions  = hasPagePermission('missions_manage'); // edit/status/delete
 $canManageShifts    = hasPagePermission('shifts_manage');   // approve/reject participants
 
-// QR check-in feature flag: one mission-level QR, auto-matched on scan to
-// whichever of the mission's shifts the volunteer is approved on
-// (pickMissionShiftForCheckin, used by checkin.php).
-$qrEnabled = getSetting('qr_checkin_enabled', '0') === '1';
-$canShowQr = $qrEnabled && $canManageMissions && $mission['status'] !== STATUS_COMPLETED;
+// QR feature flags: two independent mission-level QR codes.
+// «QR Παρουσίας» auto-matches the scan to whichever shift the volunteer is
+// already approved on (pickMissionShiftForCheckin, used by checkin.php).
+// «QR Συμμετοχής» signs the scanning volunteer up for a shift they are not
+// on yet (pickMissionShiftForJoin, used by mission-join.php).
+$qrEnabled     = getSetting('qr_checkin_enabled', '0') === '1';
+$joinQrEnabled = getSetting('qr_join_enabled', '0') === '1';
+$canShowQr     = $qrEnabled && $canManageMissions && $mission['status'] !== STATUS_COMPLETED;
+$canShowJoinQr = $joinQrEnabled && $canManageMissions && $mission['status'] !== STATUS_COMPLETED;
 
 // Check if user has approved participation (for chat access, and for a
 // completed mission below)
@@ -584,11 +588,16 @@ if (isPost()) {
 $isOverdue = in_array($mission['status'], [STATUS_OPEN, STATUS_CLOSED])
     && strtotime($mission['end_datetime']) < time();
 
-// Lazy-generate the mission-level QR token (admin/manager only)
+// Lazy-generate the mission-level QR tokens (admin/manager only)
 if ($canShowQr && empty($mission['qr_token'])) {
     $token = bin2hex(random_bytes(32));
     dbExecute("UPDATE missions SET qr_token = ? WHERE id = ?", [$token, $id]);
     $mission['qr_token'] = $token;
+}
+if ($canShowJoinQr && empty($mission['join_qr_token'])) {
+    $joinToken = bin2hex(random_bytes(32));
+    dbExecute("UPDATE missions SET join_qr_token = ? WHERE id = ?", [$joinToken, $id]);
+    $mission['join_qr_token'] = $joinToken;
 }
 
 $clockMission = $mission; // the clock strip names its prefecture (includes/clock-place.php)
@@ -679,9 +688,14 @@ include __DIR__ . '/includes/header.php';
                 </span>
             <?php endif; ?>
         <?php endif; ?>
-        <?php if ($canShowQr && !empty($mission['qr_token'])): ?>
-            <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#qrModal">
-                <i class="bi bi-qr-code me-1"></i>QR Check-in
+        <?php
+        $hasAttendanceQr = $canShowQr && !empty($mission['qr_token']);
+        $hasJoinQr       = $canShowJoinQr && !empty($mission['join_qr_token']);
+        $qrButtonTarget  = ($hasAttendanceQr && $hasJoinQr) ? '#qrChoiceModal' : ($hasJoinQr ? '#qrJoinModal' : '#qrModal');
+        ?>
+        <?php if ($hasAttendanceQr || $hasJoinQr): ?>
+            <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="<?= $qrButtonTarget ?>">
+                <i class="bi bi-qr-code me-1"></i>QR
             </button>
         <?php endif; ?>
         <?php if ($canManageMissions): ?>
@@ -1738,13 +1752,45 @@ document.addEventListener('DOMContentLoaded', function() {
 </script>
 <?php endif; ?>
 
-<?php if ($canShowQr && !empty($mission['qr_token'])): ?>
-<!-- QR Check-in Modal: one code for the whole mission, auto-matched per shift on scan -->
+<?php if ($hasAttendanceQr && $hasJoinQr): ?>
+<!-- QR Choice Modal: one "QR" button, pick which of the two to show -->
+<div class="modal fade" id="qrChoiceModal" tabindex="-1" aria-labelledby="qrChoiceModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="qrChoiceModalLabel">Επιλογή QR</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-6">
+                        <button type="button" class="btn btn-outline-primary w-100 h-100 py-4" data-bs-toggle="modal" data-bs-target="#qrJoinModal" data-bs-dismiss="modal">
+                            <i class="bi bi-person-plus fs-1 d-block mb-2"></i>
+                            <span class="fw-semibold d-block">QR συμμετοχής</span>
+                            <span class="small text-muted">Αυτόματη εγγραφή στην αποστολή</span>
+                        </button>
+                    </div>
+                    <div class="col-6">
+                        <button type="button" class="btn btn-outline-success w-100 h-100 py-4" data-bs-toggle="modal" data-bs-target="#qrModal" data-bs-dismiss="modal">
+                            <i class="bi bi-clipboard-check fs-1 d-block mb-2"></i>
+                            <span class="fw-semibold d-block">QR παρουσίας</span>
+                            <span class="small text-muted">Check-in παρουσίας στη βάρδια</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
+<?php if ($hasAttendanceQr): ?>
+<!-- QR Παρουσίας Modal: one code for the whole mission, auto-matched per shift on scan -->
 <div class="modal fade" id="qrModal" tabindex="-1" aria-labelledby="qrModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header bg-success text-white">
-                <h5 class="modal-title" id="qrModalLabel"><i class="bi bi-qr-code me-2"></i>QR Check-in Αποστολής</h5>
+                <h5 class="modal-title" id="qrModalLabel"><i class="bi bi-clipboard-check me-2"></i>QR Παρουσίας Αποστολής</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body text-center py-4">
@@ -1760,7 +1806,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 </p>
                 <div class="d-inline-block p-2 border rounded-3 bg-white shadow-sm mb-3">
                     <img src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&ecc=M&data=<?= urlencode($checkinUrl) ?>"
-                         width="220" height="220" alt="QR Check-in"
+                         width="220" height="220" alt="QR Παρουσίας"
                          class="d-block mx-auto">
                 </div>
                 <p class="text-muted" style="font-size:.8rem; word-break:break-all;">
@@ -1779,6 +1825,52 @@ document.addEventListener('DOMContentLoaded', function() {
         </div>
     </div>
 </div>
+<?php endif; ?>
+
+<?php if ($hasJoinQr): ?>
+<!-- QR Συμμετοχής Modal: scanning it signs the volunteer up on a shift automatically -->
+<div class="modal fade" id="qrJoinModal" tabindex="-1" aria-labelledby="qrJoinModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title" id="qrJoinModalLabel"><i class="bi bi-person-plus me-2"></i>QR Συμμετοχής Αποστολής</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body text-center py-4">
+                <?php
+                $joinUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on' ? 'https' : 'http')
+                    . '://' . $_SERVER['HTTP_HOST']
+                    . rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\') . '/mission-join.php?token='
+                    . urlencode($mission['join_qr_token']);
+                ?>
+                <p class="text-muted small mb-3">
+                    <strong><?= h($mission['title']) ?></strong><br>
+                    <?= formatDateTime($mission['start_datetime']) ?> – <?= date('H:i', strtotime($mission['end_datetime'])) ?>
+                </p>
+                <div class="d-inline-block p-2 border rounded-3 bg-white shadow-sm mb-3">
+                    <img src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&ecc=M&data=<?= urlencode($joinUrl) ?>"
+                         width="220" height="220" alt="QR Συμμετοχής"
+                         class="d-block mx-auto">
+                </div>
+                <p class="text-muted" style="font-size:.8rem; word-break:break-all;">
+                    <i class="bi bi-link-45deg me-1"></i><?= h($joinUrl) ?>
+                </p>
+                <p class="text-muted small mb-0">
+                    <i class="bi bi-info-circle me-1"></i>Όποιος το σκανάρει εγγράφεται αυτόματα στην αποστολή — εγκρίνεται αμέσως αν υπάρχει χώρος, αλλιώς μπαίνει σε αναμονή.
+                </p>
+            </div>
+            <div class="modal-footer justify-content-between">
+                <button type="button" class="btn btn-outline-secondary" onclick="window.print()">
+                    <i class="bi bi-printer me-1"></i>Εκτύπωση
+                </button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Κλείσιμο</button>
+            </div>
+        </div>
+    </div>
+</div>
+<?php endif; ?>
+
+<?php if ($hasAttendanceQr || $hasJoinQr): ?>
 <style>
 @media print {
     body > *:not(.modal) { display: none !important; }

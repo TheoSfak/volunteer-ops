@@ -1040,6 +1040,97 @@ function pickMissionShiftForCheckin(int $missionId, int $userId): ?array {
 }
 
 /**
+ * For a mission-level QR Συμμετοχής scan (mission-join.php): which shift of
+ * the mission to sign the scanning volunteer up for, among the ones they have
+ * no active (PENDING/APPROVED) participation on yet. Prefers a shift
+ * currently in progress with room left; failing that, among shifts with room,
+ * the one closest in time to now; if none has room, the overall closest (the
+ * join still happens — recordQrJoin leaves it PENDING instead of approving
+ * it). The returned row carries 'has_room'. Null when the volunteer already
+ * has an active participation on every shift of the mission, or it has none.
+ */
+function pickMissionShiftForJoin(int $missionId, int $userId): ?array {
+    $candidates = dbFetchAll(
+        "SELECT s.id, s.start_time, s.end_time, s.max_volunteers,
+                (SELECT COUNT(*) FROM participation_requests pr2
+                 WHERE pr2.shift_id = s.id AND pr2.status = ?) AS approved_count
+         FROM shifts s
+         WHERE s.mission_id = ?
+           AND NOT EXISTS (
+               SELECT 1 FROM participation_requests pr
+               WHERE pr.shift_id = s.id AND pr.volunteer_id = ? AND pr.status IN (?, ?)
+           )
+         ORDER BY s.start_time ASC",
+        [PARTICIPATION_APPROVED, $missionId, $userId, PARTICIPATION_PENDING, PARTICIPATION_APPROVED]
+    );
+    if (!$candidates) {
+        return null;
+    }
+
+    $now = time();
+    $withRoom = array_values(array_filter($candidates, fn($c) => (int) $c['approved_count'] < (int) $c['max_volunteers']));
+    $pool = $withRoom ?: $candidates;
+
+    $best = null;
+    foreach ($pool as $c) {
+        if (strtotime($c['start_time']) <= $now && $now <= strtotime($c['end_time'])) {
+            $best = $c;
+            break;
+        }
+    }
+    if (!$best) {
+        usort($pool, fn($a, $b) => abs(strtotime($a['start_time']) - $now) <=> abs(strtotime($b['start_time']) - $now));
+        $best = $pool[0];
+    }
+    $best['has_room'] = (int) $best['approved_count'] < (int) $best['max_volunteers'];
+    return $best;
+}
+
+/**
+ * Records a volunteer's self sign-up from the mission's QR Συμμετοχής
+ * (mission-join.php): a participation request on the given shift, approved
+ * on the spot (decided_by/decided_at set to the volunteer's own scan) when
+ * $hasRoom, left PENDING for an admin otherwise — same two states a manual
+ * apply + admin approval would reach, just in one step. A shift and
+ * volunteer have at most one row between them (unique_participation), so a
+ * REJECTED/CANCELED leftover from an earlier round is reactivated in place —
+ * same idiom mission-view.php's manual_add_volunteer uses — rather than
+ * inserted again. False only means the volunteer already had an active
+ * (PENDING/APPROVED) participation on this shift — a race with another
+ * tab/scan, or they joined some other way first.
+ */
+function recordQrJoin(int $shiftId, int $userId, bool $hasRoom): array {
+    $existing = dbFetchOne(
+        "SELECT id, status FROM participation_requests WHERE shift_id = ? AND volunteer_id = ?",
+        [$shiftId, $userId]
+    );
+    if ($existing && in_array($existing['status'], [PARTICIPATION_PENDING, PARTICIPATION_APPROVED], true)) {
+        return ['created' => false, 'status' => null, 'id' => null];
+    }
+
+    $status = $hasRoom ? PARTICIPATION_APPROVED : PARTICIPATION_PENDING;
+    $decidedBy = $status === PARTICIPATION_APPROVED ? $userId : null;
+    $decidedAt = $status === PARTICIPATION_APPROVED ? date('Y-m-d H:i:s') : null;
+
+    if ($existing) {
+        dbExecute(
+            "UPDATE participation_requests
+             SET status = ?, rejection_reason = NULL, decided_by = ?, decided_at = ?, updated_at = NOW()
+             WHERE id = ?",
+            [$status, $decidedBy, $decidedAt, $existing['id']]
+        );
+        $prId = (int) $existing['id'];
+    } else {
+        $prId = (int) dbInsert(
+            "INSERT INTO participation_requests (shift_id, volunteer_id, status, decided_by, decided_at, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, NOW(), NOW())",
+            [$shiftId, $userId, $status, $decidedBy, $decidedAt]
+        );
+    }
+    return ['created' => true, 'status' => $status, 'id' => $prId];
+}
+
+/**
  * Records an attendance an administrator marks by hand ("Παρουσία" on the shift
  * page, the operations dashboard's quick mark): present, the hours given or else
  * the shift's own, confirmed now by the administrator. It stamps the confirmation

@@ -565,7 +565,7 @@ if (isPost()) {
         foreach ($fieldsToUpdate as $field) {
                     $value = isset($_POST[$field]) ? $_POST[$field] : '';
 
-                    if (in_array($field, ['achievements_enabled', 'points_enabled', 'registration_enabled', 'show_register_button', 'require_approval', 'maintenance_mode', 'resend_mission_enabled', 'qr_checkin_enabled', 'weather_map_compass_enabled', 'exposure_urgency_enabled', 'search_rings_enabled', 'osm_layer_enabled', 'triage_expectant_enabled', 'triage_trts_suggestion_enabled', 'vitals_enabled', 'ai_enabled', 'war_room_auto_ping_high_accuracy', 'war_room_gps_smoothing', 'arrival_auto_enabled', 'war_room_native_sampling', 'war_room_native_full_tracking', 'war_room_light_script', 'war_room_poll_idle_staff', 'war_room_mesh_fallback_enabled'])) {
+                    if (in_array($field, ['achievements_enabled', 'points_enabled', 'registration_enabled', 'show_register_button', 'require_approval', 'maintenance_mode', 'resend_mission_enabled', 'qr_checkin_enabled', 'qr_join_enabled', 'weather_map_compass_enabled', 'exposure_urgency_enabled', 'search_rings_enabled', 'osm_layer_enabled', 'triage_expectant_enabled', 'triage_trts_suggestion_enabled', 'vitals_enabled', 'ai_enabled', 'war_room_auto_ping_high_accuracy', 'war_room_gps_smoothing', 'arrival_auto_enabled', 'war_room_native_sampling', 'war_room_native_full_tracking', 'war_room_light_script', 'war_room_poll_idle_staff', 'war_room_mesh_fallback_enabled'])) {
                         $value = isset($_POST[$field]) ? '1' : '0';
                     }
 
@@ -873,7 +873,7 @@ if (isPost()) {
             'registration_enabled', 'show_register_button', 'require_approval', 'maintenance_mode',
             'session_timeout_minutes', 'remember_me_days',
             'shift_reminder_hours', 'resend_mission_hours_before', 'resend_mission_enabled',
-            'qr_checkin_enabled',
+            'qr_checkin_enabled', 'qr_join_enabled',
             'openweathermap_api_key', 'weather_map_compass_enabled', 'exposure_urgency_enabled',
             'ai_enabled', 'ai_provider', 'ai_playbook',
         ];
@@ -2258,21 +2258,31 @@ $settingsHref = fn(array $i) => $i['url'] ?? ('settings.php?tab=' . $i['tab']);
                     </div>
                 </div>
             </div>
-            <!-- QR Check-in Settings -->
+            <!-- QR Settings -->
             <div class="card mb-4">
                 <div class="card-header">
-                    <h5 class="mb-0"><i class="bi bi-qr-code me-1"></i>QR Check-in Παρουσίας</h5>
+                    <h5 class="mb-0"><i class="bi bi-qr-code me-1"></i>QR Αποστολών</h5>
                 </div>
                 <div class="card-body">
                     <div class="form-check form-switch mb-2">
                         <input class="form-check-input" type="checkbox" name="qr_checkin_enabled" id="qrCheckinEnabled"
                                <?= ($settings['qr_checkin_enabled'] ?? '0') === '1' ? 'checked' : '' ?>>
                         <label class="form-check-label" for="qrCheckinEnabled">
-                            <strong>Ενεργοποίηση QR Check-in</strong>
+                            <strong>Ενεργοποίηση QR Παρουσίας</strong>
+                        </label>
+                    </div>
+                    <div class="form-text mb-3">
+                        Ένα QR ανά αποστολή (σελίδα αποστολής): οι εθελοντές το σκανάρουν για αυτόματο check-in παρουσίας στη δική τους βάρδια.
+                    </div>
+                    <div class="form-check form-switch mb-2">
+                        <input class="form-check-input" type="checkbox" name="qr_join_enabled" id="qrJoinEnabled"
+                               <?= ($settings['qr_join_enabled'] ?? '0') === '1' ? 'checked' : '' ?>>
+                        <label class="form-check-label" for="qrJoinEnabled">
+                            <strong>Ενεργοποίηση QR Συμμετοχής</strong>
                         </label>
                     </div>
                     <div class="form-text">
-                        Όταν είναι ενεργό, κάθε βάρδια αποκτά μοναδικό QR κωδικό. Ο υπεύθυνος βάρδιας ανοίγει το QR από τη βάρδια και οι εθελοντές σκανάρουν για αυτόματο check-in παρουσίας.
+                        Ένα δεύτερο QR, ανεξάρτητο από το παραπάνω: όποιος το σκανάρει εγγράφεται αυτόματα στην αποστολή (εγκρίνεται αμέσως αν υπάρχει χώρος στη βάρδια, αλλιώς μπαίνει σε αναμονή έγκρισης).
                     </div>
                 </div>
             </div>

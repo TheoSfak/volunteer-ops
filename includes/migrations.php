@@ -8797,6 +8797,23 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
             },
         ],
 
+        [
+            'version'     => 229,
+            'description' => 'Missions: add join_qr_token, a lazily-generated secret for a second, separate mission-level QR — «QR Συμμετοχής» (mission-join.php) — ' .
+                'next to the existing «QR Παρουσίας» (missions.qr_token / checkin.php). Scanning it signs the volunteer up on the shift pickMissionShiftForJoin ' .
+                'picks, approved on the spot if it still has room (recordQrJoin), left PENDING for an admin otherwise. Independent qr_join_enabled setting, so ' .
+                'self-serve sign-up can stay off while attendance QR is on.',
+            'up' => function () {
+                $col = dbFetchOne(
+                    "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'missions' AND COLUMN_NAME = 'join_qr_token'"
+                );
+                if (!$col) {
+                    dbExecute("ALTER TABLE missions ADD COLUMN join_qr_token VARCHAR(64) NULL, ADD UNIQUE KEY uq_missions_join_qr_token (join_qr_token)");
+                }
+            },
+        ],
+
     ];
     // ────────────────────────────────────────────────────────────────────────
 
