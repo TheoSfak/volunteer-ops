@@ -208,15 +208,6 @@ if (!empty($logoFile)) {
 
 $appName   = getSetting('app_name', APP_NAME);
 $printDate = date('d/m/Y H:i');
-
-$nameParts = preg_split('/\s+/', trim((string) $volunteer['name']), -1, PREG_SPLIT_NO_EMPTY);
-$initials  = '';
-foreach (array_slice($nameParts, 0, 2) as $part) {
-    $initials .= mb_strtoupper(mb_substr($part, 0, 1));
-}
-if ($initials === '') {
-    $initials = '?';
-}
 ?>
 <!DOCTYPE html>
 <html lang="el">
@@ -253,37 +244,38 @@ if ($initials === '') {
         }
         /* ── Header ── */
         .report-header {
-            background: #fff;
-            color: var(--vops-ink);
-            padding: 36px 48px 30px;
-            border-bottom: 1px solid var(--vops-border);
+            background: var(--vops-accent);
+            color: #fff;
+            padding: 32px 48px;
         }
-        .report-header h1 { font-size: 26px; font-weight: 800; margin: 0 0 4px; letter-spacing: -.02em; }
-        .report-header .subtitle { color: var(--vops-muted); font-size: 13px; }
-        .report-logo { max-height: 52px; max-width: 160px; object-fit: contain; margin-bottom: 14px; }
-        .org-name { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--vops-accent); font-weight: 700; margin-bottom: 6px; }
-        .report-avatar {
-            width: 56px; height: 56px; border-radius: 999px; flex: none;
-            background: var(--vops-accent); color: #fff;
-            display: flex; align-items: center; justify-content: center;
-            font-size: 19px; font-weight: 700;
+        .report-header h1 { font-size: 26px; font-weight: 800; margin: 0 0 4px; letter-spacing: -.02em; color: #fff; }
+        .report-header .subtitle { color: #C7D2FE; font-size: 13px; }
+        .report-logo-badge {
+            width: 58px; height: 58px; border-radius: 14px; flex: none;
+            background: #fff; display: flex; align-items: center; justify-content: center;
+            padding: 6px; overflow: hidden;
         }
+        .report-logo { max-height: 100%; max-width: 100%; object-fit: contain; }
+        .org-name { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: #C7D2FE; font-weight: 700; margin-bottom: 6px; }
         .period-chip {
             display: inline-flex; align-items: center; gap: 6px;
-            background: #EEF2FF; border: 1px solid #C7D2FE; color: var(--vops-accent-dark);
+            background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.3); color: #fff;
             border-radius: 20px; padding: 5px 14px; font-size: 12px; font-weight: 700;
-            margin-top: 10px;
         }
+        .report-header-meta { text-align: right; font-size: 11px; color: #C7D2FE; flex: none; }
+        .report-header-meta strong { color: #fff; font-size: 12px; display: block; margin-bottom: 2px; }
 
         /* ── Stat cards ── */
+        .stat-cards-row { margin-top: -28px; position: relative; z-index: 1; }
         .stat-card {
             border-radius: 16px;
             padding: 18px 20px;
             background: #fff;
             border: 1px solid var(--vops-border);
+            box-shadow: 0 10px 24px -10px rgba(15,23,42,.18);
             transition: box-shadow .15s ease;
         }
-        .stat-card:hover { box-shadow: 0 10px 20px -6px rgba(15,23,42,.1); }
+        .stat-card:hover { box-shadow: 0 14px 28px -10px rgba(15,23,42,.22); }
         .stat-card .stat-icon {
             width: 36px; height: 36px; border-radius: 10px;
             display: flex; align-items: center; justify-content: center;
@@ -301,10 +293,12 @@ if ($initials === '') {
             padding-bottom: 8px;
             margin: 36px 0 16px;
             display: flex;
-            align-items: center;
+            flex-wrap: wrap;
+            align-items: baseline;
             justify-content: space-between;
+            gap: 4px 12px;
         }
-        .section-title .hint { font-size: 11.5px; font-weight: 400; color: #94a3b8; }
+        .section-title .hint { font-size: 11.5px; font-weight: 400; color: #94a3b8; white-space: normal; }
 
         /* ── Mission-type breakdown cards ── */
         .type-card {
@@ -404,7 +398,8 @@ if ($initials === '') {
             .report-wrapper { margin: 0; border-radius: 0; box-shadow: none; }
             .report-header { padding: 24px 18px; }
             .report-header > .d-flex { flex-direction: column; gap: 1rem; }
-            .report-header .text-end { text-align: left !important; min-width: 0 !important; }
+            .report-header-meta { text-align: left !important; }
+            .stat-cards-row { margin-top: 12px; }
             .report-table thead { display: none; }
             .report-table, .report-table tbody, .report-table tr, .report-table td { display: block; width: 100%; }
             .report-table tr { margin-bottom: .75rem; padding: .35rem .7rem; border: 1px solid #e5e7eb; border-radius: .65rem; background: #fff; }
@@ -505,12 +500,13 @@ if ($initials === '') {
     <!-- ── Header ── -->
     <div class="report-header">
         <div class="d-flex justify-content-between align-items-start">
-            <div class="d-flex align-items-start gap-3">
-                <div class="report-avatar d-none d-sm-flex"><?= h($initials) ?></div>
+            <div class="d-flex align-items-center gap-3">
+                <?php if ($logoUrl): ?>
+                    <div class="report-logo-badge">
+                        <img src="<?= h($logoUrl) ?>" alt="<?= h($appName) ?>" class="report-logo">
+                    </div>
+                <?php endif; ?>
                 <div>
-                    <?php if ($logoUrl): ?>
-                        <img src="<?= h($logoUrl) ?>" alt="<?= h($appName) ?>" class="report-logo d-block">
-                    <?php endif; ?>
                     <div class="org-name"><?= h($appName) ?></div>
                     <h1><?= h($volunteer['name']) ?></h1>
                     <div class="subtitle">
@@ -522,12 +518,14 @@ if ($initials === '') {
                             &nbsp;&bull;&nbsp;<i class="bi bi-telephone me-1"></i><?php if ($volunteer['phone']): ?><a href="tel:<?= h($volunteer['phone']) ?>"><?= h($volunteer['phone']) ?></a><?php else: ?>-<?php endif; ?>
                         <?php endif; ?>
                     </div>
-                    <div class="period-chip"><i class="bi bi-calendar-range"></i><?= h($periodLabel) ?></div>
                 </div>
             </div>
-            <div class="text-end text-muted" style="font-size:12px; min-width:130px;">
-                <div><strong class="text-body">Αναφορά Δραστηριότητας</strong></div>
-                <div>Εκτυπώθηκε: <?= $printDate ?></div>
+            <div class="d-flex flex-column align-items-end gap-2">
+                <div class="period-chip"><i class="bi bi-calendar-range"></i><?= h($periodLabel) ?></div>
+                <div class="report-header-meta">
+                    <strong>Αναφορά Δραστηριότητας</strong>
+                    <div>Εκτυπώθηκε: <?= $printDate ?></div>
+                </div>
             </div>
         </div>
     </div>
@@ -535,7 +533,7 @@ if ($initials === '') {
     <div class="px-4 px-md-5 pb-5">
 
         <!-- ── Summary stats ── -->
-        <div class="row g-3 mt-2">
+        <div class="row g-3 stat-cards-row">
             <div class="col-6 col-md-3">
                 <div class="stat-card">
                     <div class="stat-icon" style="background:#EEF2FF; color:#4F46E5;"><i class="bi bi-calendar-check"></i></div>
