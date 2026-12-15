@@ -91,7 +91,7 @@ $shifts = dbFetchAll(
 
 // Get all approved participants grouped by shift
 $participants = dbFetchAll(
-    "SELECT pr.*, u.name, u.email, u.phone, s.start_time, s.end_time, s.id as shift_id
+    "SELECT pr.*, u.name, u.email, u.phone, u.volunteer_type, u.position_id, s.start_time, s.end_time, s.id as shift_id
      FROM participation_requests pr
      JOIN users u ON pr.volunteer_id = u.id
      JOIN shifts s ON pr.shift_id = s.id
@@ -99,6 +99,17 @@ $participants = dbFetchAll(
      ORDER BY s.start_time ASC, u.name ASC",
     [$missionId, PARTICIPATION_APPROVED]
 );
+
+// Per-participant mission-type override dropdown (same feature as shift-view.php):
+// each participant's hours on this mission can count under a different
+// mission_types row than the mission itself.
+$missionTypeOptions = dbFetchAll("SELECT id, name FROM mission_types WHERE is_active = 1 ORDER BY sort_order");
+$missionTypeId = (int) $mission['mission_type_id'];
+foreach ($participants as &$p) {
+    $p['effective_mission_type_id'] = $p['override_mission_type_id']
+        ?: ($missionTypeId === getSchoolTrainingMissionTypeId() ? defaultSchoolTrainingMissionTypeId($p) : $missionTypeId);
+}
+unset($p);
 
 // Handle attendance update
 if (isPost()) {
@@ -283,6 +294,28 @@ if (isPost()) {
         }
         redirect('attendance.php?mission_id=' . $missionId);
     }
+
+    if ($action === 'update_mission_type_override') {
+        $participationId = post('participation_id');
+        // Empty value = "Προεπιλογή (αυτόματο)" — clear the override and fall
+        // back to the mission's own type / role-based default.
+        $overrideTypeId = post('override_mission_type_id') !== '' ? (int) post('override_mission_type_id') : null;
+        if ($overrideTypeId !== null && !dbFetchOne("SELECT id FROM mission_types WHERE id = ? AND is_active = 1", [$overrideTypeId])) {
+            setFlash('error', 'Μη έγκυρος τύπος αποστολής.');
+            redirect('attendance.php?mission_id=' . $missionId);
+        }
+
+        dbExecute(
+            "UPDATE participation_requests pr
+             JOIN shifts s ON s.id = pr.shift_id
+             SET pr.override_mission_type_id = ?, pr.updated_at = NOW()
+             WHERE pr.id = ? AND s.mission_id = ?",
+            [$overrideTypeId, $participationId, $missionId]
+        );
+        logAudit('update_mission_type_override', 'participation_requests', $participationId);
+        setFlash('success', 'Ο τύπος ωρών ενημερώθηκε.');
+        redirect('attendance.php?mission_id=' . $missionId);
+    }
 }
 
 $clockMission = $mission; // the clock strip names its prefecture (includes/clock-place.php)
@@ -465,7 +498,9 @@ include __DIR__ . '/includes/header.php';
                                                        onchange="toggleAll(this, <?= $shift['id'] ?>)">
                                             </th>
                                             <th>Εθελοντής</th>
-                                            <th>Επικοινωνία</th>
+                                            <th>QR Συμμετοχής</th>
+                                            <th>QR Παρουσίας</th>
+                                            <th>Είδος Αποστολής</th>
                                             <th>Παρουσία</th>
                                             <?php if (getSetting('points_enabled', '1') === '1'): ?>
                                             <th>Πόντοι</th>
@@ -484,11 +519,49 @@ include __DIR__ . '/includes/header.php';
                                             <td data-label="Εθελοντής">
                                                 <strong><?= h($p['name']) ?></strong>
                                             </td>
-                                            <td data-label="Επικοινωνία">
-                                                <small>
-                                                    <i class="bi bi-envelope me-1"></i><?= h($p['email']) ?><br>
-                                                    <i class="bi bi-phone me-1"></i><?php if ($p['phone']): ?><a href="tel:<?= h($p['phone']) ?>"><?= h($p['phone']) ?></a><?php else: ?>-<?php endif; ?>
-                                                </small>
+                                            <?php $joinedByQr = !empty($p['decided_at']) && (int) ($p['decided_by'] ?? 0) === (int) $p['volunteer_id']; ?>
+                                            <td data-label="QR Συμμετοχής">
+                                                <?php if ($joinedByQr): ?>
+                                                    <small style="color:#0d6efd;">
+                                                        <i class="bi bi-qr-code me-1"></i><?= h(formatDateTime($p['decided_at'], 'H:i')) ?>
+                                                        <br><?= h(formatDate($p['decided_at'])) ?>
+                                                    </small>
+                                                <?php else: ?>
+                                                    <span class="text-muted">-</span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td data-label="QR Παρουσίας">
+                                                <?php if (!empty($p['attendance_confirmed_at'])): ?>
+                                                    <?php $confirmedByVolunteer = (int) ($p['attendance_confirmed_by'] ?? 0) === (int) $p['volunteer_id']; ?>
+                                                    <small class="<?= $confirmedByVolunteer ? '' : 'text-muted' ?>" style="<?= $confirmedByVolunteer ? 'color:#0dcaf0;' : '' ?>">
+                                                        <i class="bi <?= $confirmedByVolunteer ? 'bi-qr-code' : 'bi-clipboard-check' ?> me-1"></i><?= h(formatDateTime($p['attendance_confirmed_at'], 'H:i')) ?>
+                                                        <br><?= h(formatDate($p['attendance_confirmed_at'])) ?>
+                                                    </small>
+                                                <?php else: ?>
+                                                    <span class="text-muted">-</span>
+                                                <?php endif; ?>
+                                            </td>
+                                            <td data-label="Είδος Αποστολής">
+                                                <form method="post" class="d-inline">
+                                                    <?= csrfField() ?>
+                                                    <input type="hidden" name="action" value="update_mission_type_override">
+                                                    <input type="hidden" name="participation_id" value="<?= (int) $p['id'] ?>">
+                                                    <select name="override_mission_type_id" class="form-select form-select-sm" style="font-size:.75rem; min-width: 150px;"
+                                                            onchange="this.form.submit()" title="Τύπος ωρών για τα προσωπικά στατιστικά αυτού του ατόμου">
+                                                        <option value="" <?= $p['override_mission_type_id'] === null ? 'selected' : '' ?>>
+                                                            Προεπιλογή<?php
+                                                                foreach ($missionTypeOptions as $mt) {
+                                                                    if ((int) $mt['id'] === (int) $p['effective_mission_type_id']) {
+                                                                        echo ' (' . h($mt['name']) . ')';
+                                                                        break;
+                                                                    }
+                                                                }
+                                                            ?></option>
+                                                        <?php foreach ($missionTypeOptions as $mt): ?>
+                                                        <option value="<?= (int) $mt['id'] ?>" <?= (int) ($p['override_mission_type_id'] ?? 0) === (int) $mt['id'] ? 'selected' : '' ?>><?= h($mt['name']) ?></option>
+                                                        <?php endforeach; ?>
+                                                    </select>
+                                                </form>
                                             </td>
                                             <td data-label="Παρουσία">
                                                 <?php if ($p['attended']): ?>
