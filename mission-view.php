@@ -1774,7 +1774,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         <button type="button" class="btn btn-outline-success w-100 h-100 py-4" data-bs-toggle="modal" data-bs-target="#qrModal" data-bs-dismiss="modal">
                             <i class="bi bi-clipboard-check fs-1 d-block mb-2"></i>
                             <span class="fw-semibold d-block">QR παρουσίας</span>
-                            <span class="small text-muted">Check-in παρουσίας στη βάρδια</span>
+                            <span class="small text-muted">Καταγραφή παρουσίας στη βάρδια</span>
                         </button>
                     </div>
                 </div>

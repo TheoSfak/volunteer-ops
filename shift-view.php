@@ -810,7 +810,7 @@ include __DIR__ . '/includes/header.php';
     <div class="d-flex gap-2 flex-wrap">
         <?php if ($qrEnabled && $canManage && !empty($shift['qr_token'])): ?>
             <button type="button" class="btn btn-outline-success" data-bs-toggle="modal" data-bs-target="#qrModal">
-                <i class="bi bi-qr-code me-1"></i>QR Check-in
+                <i class="bi bi-qr-code me-1"></i>QR Παρουσίας
             </button>
         <?php endif; ?>
         <?php if (isAdmin() || hasPagePermission('missions_manage') || (int) $shift['responsible_user_id'] === (int) $user['id']): ?>
@@ -989,10 +989,10 @@ include __DIR__ . '/includes/header.php';
                             </select>
                         </div>
                         <div class="col-12 col-sm-6 col-lg-3">
-                            <select class="form-select form-select-sm" id="filterCheckin" aria-label="Check-in" title="Έκαναν check-in: παρόντες ή με QR check-in. Δεν έκαναν: εγκεκριμένοι χωρίς check-in.">
-                                <option value="">Όλοι (check-in)</option>
-                                <option value="yes">Έκαναν check-in (<?= (int) $checkinCounts['yes'] ?>)</option>
-                                <option value="no">Δεν έκαναν check-in (<?= (int) $checkinCounts['no'] ?>)</option>
+                            <select class="form-select form-select-sm" id="filterCheckin" aria-label="Παρουσία" title="Έκαναν παρουσία: παρόντες ή με QR Παρουσίας. Δεν έκαναν: εγκεκριμένοι χωρίς καταγεγραμμένη παρουσία.">
+                                <option value="">Όλοι (παρουσία)</option>
+                                <option value="yes">Με παρουσία (<?= (int) $checkinCounts['yes'] ?>)</option>
+                                <option value="no">Χωρίς παρουσία (<?= (int) $checkinCounts['no'] ?>)</option>
                             </select>
                         </div>
                         <div class="col-12 small text-muted" id="filterCount"></div>
@@ -1053,7 +1053,7 @@ include __DIR__ . '/includes/header.php';
                                             <?php if ($p['attended']): ?>
                                                 <span class="badge bg-success"><i class="bi bi-check2-circle me-1"></i>Παρών</span>
                                             <?php elseif (!empty($p['attendance_confirmed_at']) && (int)($p['attendance_confirmed_by'] ?? 0) === (int)$p['volunteer_id']): ?>
-                                                <span class="badge bg-info text-dark" title="QR check-in: <?= h(formatDateTime($p['attendance_confirmed_at'])) ?>"><i class="bi bi-qr-code me-1"></i>QR ✓</span>
+                                                <span class="badge bg-info text-dark" title="QR Παρουσίας: <?= h(formatDateTime($p['attendance_confirmed_at'])) ?>"><i class="bi bi-qr-code me-1"></i>QR ✓</span>
                                             <?php elseif (!empty($p['attendance_confirmed_at'])): ?>
                                                 <span class="badge bg-danger"><i class="bi bi-x-circle me-1"></i>Απών</span>
                                             <?php endif; ?>
@@ -1125,13 +1125,26 @@ include __DIR__ . '/includes/header.php';
                                     </form>
                                     <?php endif; ?>
 
+                                    <!-- QR Συμμετοχής timestamp: when this participation was auto-approved by the
+                                         volunteer's own scan of the mission's QR Συμμετοχής (recordQrJoin sets
+                                         decided_by to the volunteer's own id only in that case) -->
+                                    <?php $joinedByQr = !empty($p['decided_at']) && (int) ($p['decided_by'] ?? 0) === (int) $p['volunteer_id']; ?>
+                                    <?php if ($canManage && $joinedByQr): ?>
+                                    <div class="mt-2 small" style="color:#0d6efd;">
+                                        <i class="bi bi-qr-code me-1"></i>QR Συμμετοχής:
+                                        <strong><?= h(formatDateTime($p['decided_at'], 'H:i')) ?></strong>
+                                        &middot; <?= h(formatDate($p['decided_at'])) ?> <?= h(formatDayShort($p['decided_at'])) ?>
+                                    </div>
+                                    <?php endif; ?>
+
                                     <!-- Attendance confirmation timestamp (visible to admin/leader) -->
                                     <?php if ($canManage && !empty($p['attendance_confirmed_at'])): ?>
                                     <?php $confirmedByVolunteer = (int)($p['attendance_confirmed_by'] ?? 0) === (int)$p['volunteer_id']; ?>
                                     <div class="mt-2 small <?= $confirmedByVolunteer ? '' : 'text-muted' ?>" style="<?= $confirmedByVolunteer ? 'color:#0dcaf0;' : '' ?>">
                                         <i class="bi <?= $confirmedByVolunteer ? 'bi-qr-code' : 'bi-clipboard-check' ?> me-1"></i>
-                                        <?= $confirmedByVolunteer ? 'QR check-in' : 'Έλεγχος παρουσίας' ?>:
-                                        <strong><?= h(formatDateTime($p['attendance_confirmed_at'])) ?></strong>
+                                        <?= $confirmedByVolunteer ? 'QR Παρουσίας' : 'Έλεγχος παρουσίας' ?>:
+                                        <strong><?= h(formatDateTime($p['attendance_confirmed_at'], 'H:i')) ?></strong>
+                                        &middot; <?= h(formatDate($p['attendance_confirmed_at'])) ?> <?= h(formatDayShort($p['attendance_confirmed_at'])) ?>
                                     </div>
                                     <?php endif; ?>
                                 </div>
@@ -1242,7 +1255,7 @@ include __DIR__ . '/includes/header.php';
                             <?php if (!empty($myParticipation['attendance_confirmed_at'])): ?>
                                 <div class="alert alert-success mb-2">
                                     <i class="bi bi-qr-code me-1"></i>
-                                    Check-in: <strong><?= formatDateTime($myParticipation['attendance_confirmed_at']) ?></strong>
+                                    Παρουσία: <strong><?= formatDateTime($myParticipation['attendance_confirmed_at']) ?></strong>
                                 </div>
                             <?php elseif ($qrEnabled && isAdmin()): ?>
                                 <div class="alert alert-success mb-2">
@@ -1724,12 +1737,12 @@ $activeParticipants = array_filter($participants, function($p) {
 <?php endif; ?>
 
 <?php if ($qrEnabled && $canManage && !empty($shift['qr_token'])): ?>
-<!-- QR Check-in Modal -->
+<!-- QR Παρουσίας Modal -->
 <div class="modal fade" id="qrModal" tabindex="-1" aria-labelledby="qrModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header bg-success text-white">
-                <h5 class="modal-title" id="qrModalLabel"><i class="bi bi-qr-code me-2"></i>QR Check-in Βάρδιας</h5>
+                <h5 class="modal-title" id="qrModalLabel"><i class="bi bi-qr-code me-2"></i>QR Παρουσίας Βάρδιας</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body text-center py-4">
@@ -1745,7 +1758,7 @@ $activeParticipants = array_filter($participants, function($p) {
                 </p>
                 <div class="d-inline-block p-2 border rounded-3 bg-white shadow-sm mb-3" id="qrImageWrapper">
                     <img src="https://api.qrserver.com/v1/create-qr-code/?size=220x220&ecc=M&data=<?= urlencode($checkinUrl) ?>"
-                         width="220" height="220" alt="QR Check-in"
+                         width="220" height="220" alt="QR Παρουσίας"
                          class="d-block mx-auto">
                 </div>
                 <p class="text-muted" style="font-size:.8rem; word-break:break-all;">
@@ -1755,14 +1768,14 @@ $activeParticipants = array_filter($participants, function($p) {
                 <hr class="my-2">
                 <?php if (!empty($myParticipation['attendance_confirmed_at'])): ?>
                     <div class="alert alert-success py-2 mb-0 small">
-                        <i class="bi bi-check-circle-fill me-1"></i>Check-in καταγράφηκε: <strong><?= formatDateTime($myParticipation['attendance_confirmed_at']) ?></strong>
+                        <i class="bi bi-check-circle-fill me-1"></i>Η παρουσία καταγράφηκε: <strong><?= formatDateTime($myParticipation['attendance_confirmed_at']) ?></strong>
                     </div>
                 <?php else: ?>
                     <form method="post" class="mt-2">
                         <?= csrfField() ?>
                         <input type="hidden" name="action" value="self_checkin">
                         <button type="submit" class="btn btn-success w-100" data-bs-dismiss="modal">
-                            <i class="bi bi-person-check me-1"></i>Είμαι Παρών (δικό μου check-in)
+                            <i class="bi bi-person-check me-1"></i>Είμαι Παρών
                         </button>
                     </form>
                 <?php endif; ?>
