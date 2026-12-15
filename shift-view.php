@@ -1137,6 +1137,15 @@ include __DIR__ . '/includes/header.php';
                                     </div>
                                     <?php endif; ?>
 
+                                    <!-- Joined via QR Συμμετοχής but the shift is over and attendance was never
+                                         confirmed (no QR Παρουσίας scan, no manual check) — flag it so the shift
+                                         leader notices and confirms attendance by hand (the "Παρουσία" button below). -->
+                                    <?php if ($canManage && $joinedByQr && $isPast && empty($p['attendance_confirmed_at'])): ?>
+                                    <div class="mt-1 small text-danger fw-semibold">
+                                        <i class="bi bi-exclamation-triangle-fill me-1"></i>Δεν έγινε QR Παρουσίας! Να επιβεβαιωθεί η παρουσία από τον διαχειριστή.
+                                    </div>
+                                    <?php endif; ?>
+
                                     <!-- Attendance confirmation timestamp (visible to admin/leader) -->
                                     <?php if ($canManage && !empty($p['attendance_confirmed_at'])): ?>
                                     <?php $confirmedByVolunteer = (int)($p['attendance_confirmed_by'] ?? 0) === (int)$p['volunteer_id']; ?>
@@ -1742,7 +1751,7 @@ $activeParticipants = array_filter($participants, function($p) {
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header bg-success text-white">
-                <h5 class="modal-title" id="qrModalLabel"><i class="bi bi-qr-code me-2"></i>QR Παρουσίας Βάρδιας</h5>
+                <h5 class="modal-title" id="qrModalLabel"><i class="bi bi-qr-code me-2"></i>QR Παρουσίας</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body text-center py-4">
