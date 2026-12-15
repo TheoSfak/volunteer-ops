@@ -29,18 +29,123 @@ if (!$volunteer) {
     redirect('volunteers.php');
 }
 
+$greekMonths = [
+    1  => 'Ιανουάριος', 2  => 'Φεβρουάριος', 3  => 'Μάρτιος',
+    4  => 'Απρίλιος',   5  => 'Μάιος',        6  => 'Ιούνιος',
+    7  => 'Ιούλιος',    8  => 'Αύγουστος',    9  => 'Σεπτέμβριος',
+    10 => 'Οκτώβριος',  11 => 'Νοέμβριος',   12 => 'Δεκέμβριος',
+];
+
+// ── Report period ─────────────────────────────────────────────────────────────
+// Everything below the volunteer's lifetime totals (type breakdown, monthly
+// breakdown, shift history, the training record) is scoped to this period.
+// Lifetime points/achievements stay as-is — they are not naturally period-
+// scoped data (see the stat cards below).
+$availableYears = array_map('intval', array_column(dbFetchAll(
+    "SELECT DISTINCT YEAR(s.start_time) AS yr
+     FROM participation_requests pr
+     JOIN shifts s ON pr.shift_id = s.id
+     WHERE pr.volunteer_id = ? AND pr.attended = 1 AND pr.is_training = 0
+     ORDER BY yr DESC",
+    [$id]
+), 'yr'));
+if (!$availableYears) {
+    $availableYears = [(int) date('Y')];
+}
+
+$period     = get('period', 'all');
+$yearParam  = (int) get('year', date('Y'));
+$yearParam  = max(2000, min(((int) date('Y')) + 1, $yearParam));
+$monthParam = (int) get('month', date('n'));
+if ($monthParam < 1 || $monthParam > 12) {
+    $monthParam = (int) date('n');
+}
+$from = trim((string) get('from', ''));
+$to   = trim((string) get('to', ''));
+
+$periodStart = null;
+$periodEnd   = null;
+$periodLabel = 'Όλο το ιστορικό';
+
+switch ($period) {
+    case 'year':
+        $periodStart = new DateTime(sprintf('%04d-01-01 00:00:00', $yearParam));
+        $periodEnd   = new DateTime(sprintf('%04d-12-31 23:59:59', $yearParam));
+        $periodLabel = 'Έτος ' . $yearParam;
+        break;
+    case 'month':
+        $periodStart = new DateTime(sprintf('%04d-%02d-01 00:00:00', $yearParam, $monthParam));
+        $periodEnd   = (clone $periodStart)->modify('last day of this month')->setTime(23, 59, 59);
+        $periodLabel = $greekMonths[$monthParam] . ' ' . $yearParam;
+        break;
+    case 'custom':
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
+            try {
+                $s = new DateTime($from . ' 00:00:00');
+                $e = new DateTime($to . ' 23:59:59');
+                if ($s > $e) { [$s, $e] = [$e, $s]; }
+                $periodStart = $s;
+                $periodEnd   = $e;
+                $periodLabel = formatDate($from) . ' – ' . formatDate($to);
+            } catch (Exception $ex) {
+                $period = 'all';
+            }
+        } else {
+            $period = 'all';
+        }
+        break;
+    default:
+        $period = 'all';
+}
+
+$periodSql    = '';
+$periodParams = [];
+if ($periodStart && $periodEnd) {
+    $periodSql    = ' AND s.start_time BETWEEN ? AND ?';
+    $periodParams = [$periodStart->format('Y-m-d H:i:s'), $periodEnd->format('Y-m-d H:i:s')];
+}
+
+// ── Effective mission type per participation ─────────────────────────────────
+// A per-participant override (shift-view.php) lets one volunteer's hours on a
+// mission count under a different mission_types row than the mission itself;
+// see effectiveMissionTypeSql()'s own doc comment for the School Training
+// special case. Same idiom profile.php / volunteer-view.php already use.
+$schoolFallbackTypeId = defaultSchoolTrainingMissionTypeId($volunteer);
+$effectiveMissionType  = effectiveMissionTypeSql($schoolFallbackTypeId);
+
+$missionTypesById = [];
+foreach (dbFetchAll("SELECT id, name, color, icon FROM mission_types ORDER BY sort_order") as $mt) {
+    $missionTypesById[(int) $mt['id']] = $mt;
+}
+
 // ── Attended shifts (full detail) ────────────────────────────────────────────
 $attendedShifts = dbFetchAll(
     "SELECT pr.actual_hours, pr.actual_start_time, pr.actual_end_time,
             s.start_time, s.end_time,
-            m.title AS mission_title, m.location
+            m.title AS mission_title, m.location,
+            $effectiveMissionType AS type_id
      FROM participation_requests pr
      JOIN shifts s ON pr.shift_id = s.id
      JOIN missions m ON s.mission_id = m.id
      WHERE pr.volunteer_id = ?
-       AND pr.attended = 1 AND pr.is_training = 0
+       AND pr.attended = 1 AND pr.is_training = 0 $periodSql
      ORDER BY s.start_time DESC",
-    [$id]
+    array_merge([$id], $periodParams)
+);
+
+// ── Breakdown by mission type ─────────────────────────────────────────────────
+$typeBreakdown = dbFetchAll(
+    "SELECT $effectiveMissionType AS type_id,
+            COUNT(*) AS shifts_count,
+            COALESCE(SUM(pr.actual_hours), 0) AS total_hours
+     FROM participation_requests pr
+     JOIN shifts s ON pr.shift_id = s.id
+     JOIN missions m ON s.mission_id = m.id
+     WHERE pr.volunteer_id = ?
+       AND pr.attended = 1 AND pr.is_training = 0 $periodSql
+     GROUP BY type_id
+     ORDER BY total_hours DESC",
+    array_merge([$id], $periodParams)
 );
 
 // ── Monthly breakdown ─────────────────────────────────────────────────────────
@@ -51,13 +156,13 @@ $monthlyBreakdown = dbFetchAll(
      FROM participation_requests pr
      JOIN shifts s ON pr.shift_id = s.id
      WHERE pr.volunteer_id = ?
-       AND pr.attended = 1 AND pr.is_training = 0
+       AND pr.attended = 1 AND pr.is_training = 0 $periodSql
      GROUP BY YEAR(s.start_time), MONTH(s.start_time)
      ORDER BY yr DESC, mo DESC",
-    [$id]
+    array_merge([$id], $periodParams)
 );
 
-// ── Achievements ──────────────────────────────────────────────────────────────
+// ── Achievements (lifetime — not period-scoped) ──────────────────────────────
 $achievements = dbFetchAll(
     "SELECT a.name, a.description, a.icon, a.category, ua.earned_at
      FROM achievements a
@@ -67,11 +172,27 @@ $achievements = dbFetchAll(
     [$id]
 );
 
-// ── Totals ────────────────────────────────────────────────────────────────────
+// ── Totals (period-scoped, except points/achievements — see stat cards) ─────
 $totalHours  = array_sum(array_column($attendedShifts, 'actual_hours'));
 $totalShifts = count($attendedShifts);
 $totalPoints = (int) $volunteer['total_points'];
 $totalAchievements = count($achievements);
+
+// ── Training record (drills), filtered to the same period ───────────────────
+$trainingRecord = getVolunteerTrainingRecord((int) $id);
+if ($periodStart && $periodEnd) {
+    $rangeStart = $periodStart->getTimestamp();
+    $rangeEnd   = $periodEnd->getTimestamp();
+    $filteredRows = array_values(array_filter($trainingRecord['rows'], function ($r) use ($rangeStart, $rangeEnd) {
+        $t = strtotime((string) $r['first_start']);
+        return $t !== false && $t >= $rangeStart && $t <= $rangeEnd;
+    }));
+    $trainingRecord = [
+        'drills' => count($filteredRows),
+        'hours'  => array_sum(array_column($filteredRows, 'hours')),
+        'rows'   => $filteredRows,
+    ];
+}
 
 // ── Organization logo ─────────────────────────────────────────────────────────
 $logoFile = getSetting('app_logo', '');
@@ -82,13 +203,6 @@ if (!empty($logoFile)) {
 
 $appName   = getSetting('app_name', APP_NAME);
 $printDate = date('d/m/Y H:i');
-
-$greekMonths = [
-    1  => 'Ιανουάριος', 2  => 'Φεβρουάριος', 3  => 'Μάρτιος',
-    4  => 'Απρίλιος',   5  => 'Μάιος',        6  => 'Ιούνιος',
-    7  => 'Ιούλιος',    8  => 'Αύγουστος',    9  => 'Σεπτέμβριος',
-    10 => 'Οκτώβριος',  11 => 'Νοέμβριος',   12 => 'Δεκέμβριος',
-];
 ?>
 <!DOCTYPE html>
 <html lang="el">
@@ -105,32 +219,49 @@ $greekMonths = [
             color: #1f2937;
         }
         .report-wrapper {
-            max-width: 900px;
+            max-width: 980px;
             margin: 32px auto;
             background: #fff;
-            border-radius: 12px;
-            box-shadow: 0 4px 24px rgba(0,0,0,0.08);
+            border-radius: 16px;
+            box-shadow: 0 10px 40px rgba(15,23,42,0.1);
             overflow: hidden;
         }
         /* ── Header band ── */
         .report-header {
-            background: linear-gradient(135deg, #1e3a5f 0%, #2563eb 100%);
+            background: linear-gradient(135deg, #1e3a5f 0%, #2563eb 55%, #3b82f6 100%);
             color: #fff;
             padding: 36px 48px 30px;
+            position: relative;
+            overflow: hidden;
         }
-        .report-header h1 { font-size: 26px; font-weight: 700; margin: 0 0 4px; }
-        .report-header .subtitle { opacity: .75; font-size: 13px; }
+        .report-header::after {
+            content: "";
+            position: absolute; inset: 0;
+            background: radial-gradient(circle at 85% -10%, rgba(255,255,255,.18), transparent 55%);
+            pointer-events: none;
+        }
+        .report-header h1 { font-size: 27px; font-weight: 800; margin: 0 0 4px; letter-spacing: -.02em; }
+        .report-header .subtitle { opacity: .8; font-size: 13px; }
         .report-logo { max-height: 52px; max-width: 160px; object-fit: contain; margin-bottom: 14px; }
-        .org-name { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; opacity: .65; margin-bottom: 6px; }
+        .org-name { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; opacity: .7; margin-bottom: 6px; }
+        .period-chip {
+            display: inline-flex; align-items: center; gap: 6px;
+            background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.3);
+            border-radius: 20px; padding: 5px 14px; font-size: 12px; font-weight: 600;
+            margin-top: 10px;
+        }
 
         /* ── Stat cards ── */
         .stat-card {
-            border-radius: 10px;
-            padding: 20px;
+            border-radius: 14px;
+            padding: 18px 20px;
             text-align: center;
+            position: relative;
         }
-        .stat-card .num { font-size: 32px; font-weight: 700; line-height: 1; }
-        .stat-card .lbl { font-size: 12px; opacity: .75; margin-top: 4px; }
+        .stat-card .stat-icon { font-size: 18px; opacity: .55; margin-bottom: 2px; }
+        .stat-card .num { font-size: 30px; font-weight: 800; line-height: 1; }
+        .stat-card .lbl { font-size: 12px; opacity: .8; margin-top: 4px; font-weight: 600; }
+        .stat-card .lifetime-note { font-size: 10px; opacity: .55; margin-top: 2px; }
 
         /* ── Section titles ── */
         .section-title {
@@ -141,8 +272,46 @@ $greekMonths = [
             color: #6b7280;
             border-bottom: 2px solid #e5e7eb;
             padding-bottom: 6px;
-            margin: 28px 0 16px;
+            margin: 32px 0 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
         }
+        .section-title .hint { font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 400; color: #9ca3af; }
+
+        /* ── Mission-type breakdown cards ── */
+        .type-card {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 2px;
+            background: #fff;
+            border: 1.5px solid #e5e7eb;
+            border-radius: 14px;
+            padding: 14px 16px;
+            width: 100%;
+            cursor: pointer;
+            transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
+        }
+        .type-card:hover { transform: translateY(-3px); box-shadow: 0 10px 24px rgba(15,23,42,.1); }
+        .type-card.active { border-color: var(--type-color); box-shadow: 0 0 0 2px var(--type-color) inset; }
+        .type-card-icon {
+            width: 34px; height: 34px; border-radius: 10px;
+            background: var(--type-color); color: #fff;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 15px; margin-bottom: 6px;
+        }
+        .type-card-name { font-size: 12.5px; font-weight: 700; color: #374151; line-height: 1.25; min-height: 2.2em; }
+        .type-card-hours { font-size: 21px; font-weight: 800; color: #111827; margin-top: 2px; }
+        .type-card-hours .unit { font-size: 11px; font-weight: 600; color: #9ca3af; margin-left: 3px; }
+        .type-card-meta { font-size: 11px; color: #9ca3af; }
+        .type-card-bar { width: 100%; height: 5px; border-radius: 3px; background: #f3f4f6; margin-top: 8px; overflow: hidden; }
+        .type-card-bar span { display: block; height: 100%; background: var(--type-color); border-radius: 3px; }
+        .type-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; flex: 0 0 auto; }
+
+        /* ── Period filter ── */
+        .period-form { flex-wrap: wrap; }
+        .period-form .form-select, .period-form .form-control { font-size: 12.5px; }
 
         /* ── Table ── */
         .report-table th { background: #f9fafb; font-size: 13px; color: #374151; }
@@ -170,12 +339,14 @@ $greekMonths = [
             display: flex;
             gap: 10px;
             align-items: center;
+            flex-wrap: wrap;
         }
 
         @media (max-width: 767.98px) {
             .toolbar { padding: 12px; flex-wrap: wrap; }
-            .toolbar .btn { flex: 1 1 100%; white-space: normal; }
+            .toolbar .btn { white-space: normal; }
             .toolbar .text-muted { width: 100%; margin-left: 0 !important; }
+            .period-form { width: 100%; }
             .report-wrapper { margin: 0; border-radius: 0; box-shadow: none; }
             .report-header { padding: 24px 18px; }
             .report-header > .d-flex { flex-direction: column; gap: 1rem; }
@@ -200,7 +371,7 @@ $greekMonths = [
         /* ── Print styles ── */
         @media print {
             body { background: #fff; }
-            .toolbar { display: none !important; }
+            .toolbar, .no-print { display: none !important; }
             .report-wrapper {
                 max-width: 100%;
                 margin: 0;
@@ -209,6 +380,8 @@ $greekMonths = [
             }
             .report-header { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .stat-card     { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            .type-card     { -webkit-print-color-adjust: exact; print-color-adjust: exact; break-inside: avoid; cursor: default; }
+            .type-card:hover { transform: none; box-shadow: none; }
             .page-break    { page-break-before: always; }
             a { text-decoration: none !important; color: inherit !important; }
         }
@@ -230,6 +403,41 @@ $greekMonths = [
             <i class="bi bi-arrow-left me-1"></i>Πίσω
         </a>
     <?php endif; ?>
+
+    <form method="get" class="period-form d-flex align-items-center gap-2 ms-2" id="periodForm">
+        <input type="hidden" name="id" value="<?= $id ?>">
+        <label class="small text-muted mb-0 fw-semibold"><i class="bi bi-calendar-range me-1"></i>Περίοδος:</label>
+        <select name="period" id="periodSelect" class="form-select form-select-sm w-auto" onchange="vopsPeriodChange(this.value)">
+            <option value="all" <?= $period === 'all' ? 'selected' : '' ?>>Όλο το ιστορικό</option>
+            <option value="year" <?= $period === 'year' ? 'selected' : '' ?>>Συγκεκριμένο έτος</option>
+            <option value="month" <?= $period === 'month' ? 'selected' : '' ?>>Συγκεκριμένος μήνας</option>
+            <option value="custom" <?= $period === 'custom' ? 'selected' : '' ?>>Προσαρμοσμένο διάστημα</option>
+        </select>
+        <span id="yearPicker" class="d-flex align-items-center gap-1" style="<?= ($period === 'year' || $period === 'month') ? '' : 'display:none;' ?>">
+            <select name="year" class="form-select form-select-sm w-auto">
+                <?php foreach ($availableYears as $y): ?>
+                <option value="<?= $y ?>" <?= $yearParam === (int) $y ? 'selected' : '' ?>><?= $y ?></option>
+                <?php endforeach; ?>
+            </select>
+        </span>
+        <span id="monthPicker" class="d-flex align-items-center gap-1" style="<?= $period === 'month' ? '' : 'display:none;' ?>">
+            <select name="month" class="form-select form-select-sm w-auto">
+                <?php foreach ($greekMonths as $mNum => $mName): ?>
+                <option value="<?= $mNum ?>" <?= $monthParam === $mNum ? 'selected' : '' ?>><?= h($mName) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </span>
+        <span id="customPicker" class="d-flex align-items-center gap-1" style="<?= $period === 'custom' ? '' : 'display:none;' ?>">
+            <input type="date" name="from" class="form-control form-control-sm" value="<?= h($from) ?>" style="width:142px;">
+            <span class="text-muted small">έως</span>
+            <input type="date" name="to" class="form-control form-control-sm" value="<?= h($to) ?>" style="width:142px;">
+        </span>
+        <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-funnel me-1"></i>Εφαρμογή</button>
+        <?php if ($period !== 'all'): ?>
+        <a href="volunteer-report.php?id=<?= $id ?>" class="btn btn-sm btn-outline-secondary" title="Καθαρισμός φίλτρου"><i class="bi bi-x-lg"></i></a>
+        <?php endif; ?>
+    </form>
+
     <span class="text-muted small ms-2">
         <i class="bi bi-info-circle me-1"></i>
         Στο παράθυρο εκτύπωσης επιλέξτε «Αποθήκευση ως PDF» για να αποθηκεύσετε.
@@ -256,8 +464,9 @@ $greekMonths = [
                         &nbsp;&bull;&nbsp;<i class="bi bi-telephone me-1"></i><?php if ($volunteer['phone']): ?><a href="tel:<?= h($volunteer['phone']) ?>"><?= h($volunteer['phone']) ?></a><?php else: ?>-<?php endif; ?>
                     <?php endif; ?>
                 </div>
+                <div class="period-chip"><i class="bi bi-calendar-range"></i><?= h($periodLabel) ?></div>
             </div>
-            <div class="text-end" style="opacity:.7; font-size:12px; min-width:130px;">
+            <div class="text-end" style="opacity:.75; font-size:12px; min-width:130px;">
                 <div><strong>Αναφορά Δραστηριότητας</strong></div>
                 <div>Εκτυπώθηκε: <?= $printDate ?></div>
             </div>
@@ -270,12 +479,14 @@ $greekMonths = [
         <div class="row g-3 mt-2">
             <div class="col-6 col-md-3">
                 <div class="stat-card" style="background:#eff6ff;">
+                    <div class="stat-icon" style="color:#1d4ed8;"><i class="bi bi-calendar-check"></i></div>
                     <div class="num" style="color:#1d4ed8;"><?= $totalShifts ?></div>
                     <div class="lbl">Βάρδιες</div>
                 </div>
             </div>
             <div class="col-6 col-md-3">
                 <div class="stat-card" style="background:#f0fdf4;">
+                    <div class="stat-icon" style="color:#15803d;"><i class="bi bi-clock-history"></i></div>
                     <div class="num" style="color:#15803d;"><?= number_format($totalHours, 1) ?></div>
                     <div class="lbl">Ώρες Προσφοράς</div>
                 </div>
@@ -283,18 +494,48 @@ $greekMonths = [
             <?php if (getSetting('points_enabled', '1') === '1'): ?>
             <div class="col-6 col-md-3">
                 <div class="stat-card" style="background:#fefce8;">
+                    <div class="stat-icon" style="color:#b45309;"><i class="bi bi-star-fill"></i></div>
                     <div class="num" style="color:#b45309;"><?= number_format($totalPoints) ?></div>
                     <div class="lbl">Πόντοι</div>
+                    <?php if ($period !== 'all'): ?><div class="lifetime-note">(συνολικά, όλων των περιόδων)</div><?php endif; ?>
                 </div>
             </div>
             <?php endif; ?>
             <div class="col-6 col-md-3">
                 <div class="stat-card" style="background:#fdf4ff;">
+                    <div class="stat-icon" style="color:#7e22ce;"><i class="bi bi-trophy-fill"></i></div>
                     <div class="num" style="color:#7e22ce;"><?= $totalAchievements ?></div>
                     <div class="lbl">Επιτεύγματα</div>
+                    <?php if ($period !== 'all'): ?><div class="lifetime-note">(συνολικά, όλων των περιόδων)</div><?php endif; ?>
                 </div>
             </div>
         </div>
+
+        <?php if (!empty($typeBreakdown)): ?>
+        <!-- ── Breakdown by mission type ── -->
+        <div class="section-title">
+            <span><i class="bi bi-diagram-3 me-1"></i>Ανάλυση ανά Τύπο Αποστολής</span>
+            <span class="hint no-print">πατήστε για φιλτράρισμα του ιστορικού</span>
+        </div>
+        <div class="row g-3">
+            <?php foreach ($typeBreakdown as $tb):
+                $typeId = (int) $tb['type_id'];
+                $mt     = $missionTypesById[$typeId] ?? ['name' => 'Άλλο', 'color' => 'secondary', 'icon' => 'bi-question-circle'];
+                $hex    = MISSION_TYPE_COLOR_HEX[$mt['color']] ?? '#6c757d';
+                $pct    = $totalHours > 0 ? round(((float) $tb['total_hours'] / $totalHours) * 100) : 0;
+            ?>
+            <div class="col-6 col-md-4 col-lg-3">
+                <button type="button" class="type-card" data-type-id="<?= $typeId ?>" style="--type-color: <?= h($hex) ?>;">
+                    <div class="type-card-icon"><i class="bi <?= h($mt['icon']) ?>"></i></div>
+                    <div class="type-card-name"><?= h($mt['name']) ?></div>
+                    <div class="type-card-hours"><?= number_format((float) $tb['total_hours'], 1) ?><span class="unit">ώρες</span></div>
+                    <div class="type-card-meta"><?= (int) $tb['shifts_count'] ?> βάρδιες &middot; <?= $pct ?>%</div>
+                    <div class="type-card-bar"><span style="width:<?= $pct ?>%"></span></div>
+                </button>
+            </div>
+            <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
 
         <?php if (!empty($monthlyBreakdown)): ?>
         <!-- ── Monthly breakdown ── -->
@@ -329,7 +570,7 @@ $greekMonths = [
         <?php if (!empty($attendedShifts)): ?>
         <!-- ── Detailed shift history ── -->
         <div class="section-title page-break"><i class="bi bi-list-check me-1"></i>Αναλυτικό Ιστορικό Βαρδιών</div>
-        <table class="table table-sm table-hover report-table shift-report-table table-mobile-opt-out">
+        <table class="table table-sm table-hover report-table shift-report-table table-mobile-opt-out" id="shiftHistoryTable">
             <thead>
                 <tr>
                     <th>Αποστολή</th>
@@ -340,9 +581,16 @@ $greekMonths = [
                 </tr>
             </thead>
             <tbody>
-                <?php foreach ($attendedShifts as $s): ?>
-                <tr>
-                    <td><strong><?= h($s['mission_title']) ?></strong></td>
+                <?php foreach ($attendedShifts as $s):
+                    $rowTypeId = (int) $s['type_id'];
+                    $rowMt     = $missionTypesById[$rowTypeId] ?? null;
+                    $rowHex    = $rowMt ? (MISSION_TYPE_COLOR_HEX[$rowMt['color']] ?? '#6c757d') : '#6c757d';
+                ?>
+                <tr data-type-id="<?= $rowTypeId ?>">
+                    <td>
+                        <?php if ($rowMt): ?><span class="type-dot" style="background:<?= h($rowHex) ?>;" title="<?= h($rowMt['name']) ?>"></span><?php endif; ?>
+                        <strong><?= h($s['mission_title']) ?></strong>
+                    </td>
                     <td><?= formatDate($s['start_time']) ?></td>
                     <td style="white-space:nowrap;">
                         <?= date('H:i', strtotime($s['start_time'])) ?>
@@ -364,11 +612,10 @@ $greekMonths = [
         <?php else: ?>
         <div class="text-muted text-center py-4">
             <i class="bi bi-inbox fs-3 d-block mb-2"></i>
-            Δεν υπάρχουν καταγεγραμμένες παρουσίες ακόμα.
+            <?= $period !== 'all' ? 'Δεν υπάρχουν καταγεγραμμένες παρουσίες για αυτή την περίοδο.' : 'Δεν υπάρχουν καταγεγραμμένες παρουσίες ακόμα.' ?>
         </div>
         <?php endif; ?>
 
-        <?php $trainingRecord = getVolunteerTrainingRecord((int) $id); ?>
         <?php if (!empty($trainingRecord['rows'])): ?>
         <div class="section-title"><i class="bi bi-mortarboard me-1"></i>Εκπαιδευτικές Ασκήσεις</div>
         <p class="small text-muted mb-2">Δεν περιλαμβάνονται στις ώρες εθελοντισμού παραπάνω.
@@ -408,6 +655,29 @@ $greekMonths = [
 
     </div><!-- /px-4 -->
 </div><!-- /report-wrapper -->
+
+<script>
+function vopsPeriodChange(val) {
+    document.getElementById('yearPicker').style.display = (val === 'year' || val === 'month') ? '' : 'none';
+    document.getElementById('monthPicker').style.display = (val === 'month') ? '' : 'none';
+    document.getElementById('customPicker').style.display = (val === 'custom') ? '' : 'none';
+}
+(function () {
+    var cards = document.querySelectorAll('.type-card');
+    var table = document.getElementById('shiftHistoryTable');
+    if (!cards.length || !table) return;
+    var rows = table.querySelectorAll('tbody tr');
+    var active = null;
+    cards.forEach(function (card) {
+        card.addEventListener('click', function () {
+            var typeId = card.getAttribute('data-type-id');
+            active = (active === typeId) ? null : typeId;
+            cards.forEach(function (c) { c.classList.toggle('active', active !== null && c.getAttribute('data-type-id') === active); });
+            rows.forEach(function (r) { r.style.display = (active === null || r.getAttribute('data-type-id') === active) ? '' : 'none'; });
+        });
+    });
+})();
+</script>
 
 <?php require __DIR__ . '/includes/inactivity-timeout.php'; ?>
 </body>
