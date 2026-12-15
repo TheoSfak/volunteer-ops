@@ -802,6 +802,90 @@ function canSeeTep(?int $responsibleUserId = null): bool {
 }
 
 /**
+ * Return the mission_type id for «Εκπαίδευση Σχολής» missions (cached per request).
+ */
+function getSchoolTrainingMissionTypeId(): int {
+    $ids = getPrereqMissionTypeIds('prereq_school_training_mission_types', "SELECT id FROM mission_types WHERE name = 'Εκπαίδευση Σχολής' LIMIT 1");
+    return $ids[0] ?? 0;
+}
+
+/**
+ * Return the mission_type id for «Ώρες Εκπαιδευτή» (cached per request).
+ */
+function getInstructorMissionTypeId(): int {
+    $ids = getPrereqMissionTypeIds('prereq_instructor_mission_types', "SELECT id FROM mission_types WHERE name = 'Ώρες Εκπαιδευτή' LIMIT 1");
+    return $ids[0] ?? 0;
+}
+
+/**
+ * Return the mission_type id for «Εθελοντική» (cached per request).
+ */
+function getVolunteerMissionTypeId(): int {
+    $ids = getPrereqMissionTypeIds('prereq_volunteer_mission_types', "SELECT id FROM mission_types WHERE name = 'Εθελοντική' LIMIT 1");
+    return $ids[0] ?? 0;
+}
+
+/**
+ * Return the volunteer_positions id for «Εκπαιδευτής» (cached per request).
+ */
+function getInstructorPositionId(): int {
+    static $id = null;
+    if ($id === null) {
+        $id = (int) dbFetchValue("SELECT id FROM volunteer_positions WHERE name = 'Εκπαιδευτής' LIMIT 1");
+    }
+    return $id;
+}
+
+/**
+ * Check if the user currently holds the «Εκπαιδευτής» team position.
+ * This is the global, profile-level position (users.position_id), not a
+ * per-mission role — there is no per-mission role concept in this app.
+ */
+function isInstructor($user = null): bool {
+    if ($user === null) {
+        $user = getCurrentUser();
+    }
+    $positionId = (int) ($user['position_id'] ?? 0);
+    return $positionId > 0 && $positionId === getInstructorPositionId();
+}
+
+/**
+ * The mission_type id a participant's hours on a «Εκπαίδευση Σχολής» mission
+ * default to, absent an explicit per-participant override: instructors earn
+ * instructor hours, trainees keep the school-training credit itself (it's
+ * the mandatory hours they need to graduate), everyone else (plain rescuers/
+ * assistants helping out) earns ordinary volunteer hours.
+ */
+function defaultSchoolTrainingMissionTypeId($user = null): int {
+    if ($user === null) {
+        $user = getCurrentUser();
+    }
+    if (isInstructor($user)) {
+        return getInstructorMissionTypeId();
+    }
+    if (isTraineeRescuer($user)) {
+        return getSchoolTrainingMissionTypeId();
+    }
+    return getVolunteerMissionTypeId();
+}
+
+/**
+ * SQL expression for a participant's EFFECTIVE mission_type_id in a stats
+ * query scoped to one known volunteer: an explicit per-participant override
+ * (participation_requests.override_mission_type_id) always wins; failing
+ * that, a «Εκπαίδευση Σχολής» mission resolves per that volunteer's role
+ * (see defaultSchoolTrainingMissionTypeId — pass its result as
+ * $roleFallbackTypeId, computed once by the caller since every row in a
+ * single-volunteer query shares the same role); any other mission type is
+ * simply itself. $prAlias/$missionAlias must match the query's own aliases
+ * for participation_requests / missions.
+ */
+function effectiveMissionTypeSql(int $roleFallbackTypeId, string $prAlias = 'pr', string $missionAlias = 'm'): string {
+    $schoolTypeId = getSchoolTrainingMissionTypeId();
+    return "COALESCE($prAlias.override_mission_type_id, IF($missionAlias.mission_type_id = $schoolTypeId, $roleFallbackTypeId, $missionAlias.mission_type_id))";
+}
+
+/**
  * CSV formula-injection guard.
  *
  * Excel, LibreOffice and Google Sheets evaluate any cell whose text begins

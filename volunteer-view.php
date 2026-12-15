@@ -484,6 +484,13 @@ $stats = [
     ),
 ];
 
+// A per-participant mission-type override (shift-view.php dropdown) lets one
+// volunteer's hours on a mission count under a different mission_types row
+// than the mission itself — resolve this volunteer's EFFECTIVE type per row
+// before any of the goal trackers below filter/count by mission_type_id.
+$schoolFallbackTypeId = defaultSchoolTrainingMissionTypeId($volunteer);
+$effectiveMissionType = effectiveMissionTypeSql($schoolFallbackTypeId);
+
 // Mission attendance count for current year (only Υγειονομική + Διασωστική count)
 $currentYear = date('Y');
 $attTypeIds = getAttendanceMissionTypeIds();
@@ -495,7 +502,7 @@ $missionAttendance = (int) dbFetchValue(
      JOIN missions m ON s.mission_id = m.id
      WHERE pr.volunteer_id = ? AND pr.attended = 1 AND pr.is_training = 0
      AND YEAR(m.start_datetime) = ?
-     AND m.mission_type_id IN ($attPlaceholders)",
+     AND $effectiveMissionType IN ($attPlaceholders)",
     array_merge([$id, $currentYear], $attTypeIds)
 );
 $attendanceGoal = (int) getSetting('prereq_attendance_goal', '10');
@@ -517,7 +524,7 @@ if (($volunteer['volunteer_type'] ?? '') === VTYPE_TRAINEE) {
         JOIN shifts s ON pr.shift_id = s.id
         JOIN missions m ON s.mission_id = m.id
         WHERE pr.volunteer_id = ? AND pr.status = ? AND pr.attended = 1 AND pr.is_training = 0
-          AND m.mission_type_id = ?",
+          AND $effectiveMissionType = ?",
         [$id, PARTICIPATION_APPROVED, getTepMissionTypeId()]
     );
     $tepPct = $tepGoal > 0 ? min(100, round(($tepHours / $tepGoal) * 100)) : 0;
@@ -537,7 +544,7 @@ if (($volunteer['volunteer_type'] ?? '') === VTYPE_RESCUER) {
          JOIN missions m ON s.mission_id = m.id
          WHERE pr.volunteer_id = ? AND pr.attended = 1 AND pr.is_training = 0
            AND YEAR(m.start_datetime) = ?
-           AND m.mission_type_id = ?",
+           AND $effectiveMissionType = ?",
         [$id, $currentYear, getEduMissionTypeId()]
     );
     $eduPct = $eduGoal > 0 ? min(100, round(($eduMissions / $eduGoal) * 100)) : 0;

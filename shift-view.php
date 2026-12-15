@@ -48,7 +48,7 @@ $canManage = isAdmin() && !$missionCompleted;
 $participants = dbFetchAll(
     // The volunteer's own team (Επίδρασις, ΕΟΔ, a partner organisation...), the
     // same COALESCE(volunteer_teams, mission_visitor_tags) the volunteers list reads.
-    "SELECT pr.*, u.name, u.email, u.phone, u.volunteer_type, u.is_external, u.guest_country_code,
+    "SELECT pr.*, u.name, u.email, u.phone, u.volunteer_type, u.is_external, u.guest_country_code, u.position_id,
             COALESCE(vt.name, mvt.label) AS home_team_name, COALESCE(vt.color, mvt.color) AS home_team_color
      FROM participation_requests pr
      JOIN users u ON pr.volunteer_id = u.id
@@ -58,6 +58,18 @@ $participants = dbFetchAll(
      ORDER BY pr.status ASC, pr.created_at ASC",
     [$id]
 );
+
+// Per-participant mission-type override dropdown (card footer below): each
+// participant's hours on THIS mission can count under a different
+// mission_types row than the mission itself — defaults to the mission's own
+// type, except on a «Εκπαίδευση Σχολής» mission where it defaults per the
+// participant's role (see defaultSchoolTrainingMissionTypeId).
+$missionTypeOptions = dbFetchAll("SELECT id, name FROM mission_types WHERE is_active = 1 ORDER BY sort_order");
+foreach ($participants as &$p) {
+    $p['effective_mission_type_id'] = $p['override_mission_type_id']
+        ?: ($missionTypeId === getSchoolTrainingMissionTypeId() ? defaultSchoolTrainingMissionTypeId($p) : $missionTypeId);
+}
+unset($p);
 
 $shiftVehicles = getShiftVehicles($id);
 
@@ -80,7 +92,7 @@ if (isPost()) {
     $prId = post('participation_id');
 
     // Block all management actions when mission is COMPLETED
-    $adminActions = ['approve', 'reject', 'reactivate', 'mark_attended', 'delete', 'add_volunteer', 'update_notes', 'approve_swap', 'reject_swap', 'delete_participation', 'bulk_participation'];
+    $adminActions = ['approve', 'reject', 'reactivate', 'mark_attended', 'delete', 'add_volunteer', 'update_notes', 'update_mission_type_override', 'approve_swap', 'reject_swap', 'delete_participation', 'bulk_participation'];
     if ($missionCompleted && in_array($action, $adminActions)) {
         setFlash('error', 'Η αποστολή είναι ολοκληρωμένη. Αλλάξτε πρώτα την κατάσταση σε «Κλειστή» για να κάνετε αλλαγές.');
         redirect('shift-view.php?id=' . $id);
@@ -663,6 +675,24 @@ if (isPost()) {
             }
             break;
 
+        case 'update_mission_type_override':
+            if ($canManage) {
+                // Empty value = "Προεπιλογή (αυτόματο)" — clear the override
+                // and fall back to the mission's own type / role-based default.
+                $overrideTypeId = post('override_mission_type_id') !== '' ? (int) post('override_mission_type_id') : null;
+                if ($overrideTypeId !== null && !dbFetchOne("SELECT id FROM mission_types WHERE id = ? AND is_active = 1", [$overrideTypeId])) {
+                    setFlash('error', 'Μη έγκυρος τύπος αποστολής.');
+                    redirect('shift-view.php?id=' . $id);
+                }
+                dbExecute(
+                    "UPDATE participation_requests SET override_mission_type_id = ?, updated_at = NOW() WHERE id = ? AND shift_id = ?",
+                    [$overrideTypeId, $prId, $id]
+                );
+                logAudit('update_mission_type_override', 'participation_requests', $prId);
+                setFlash('success', 'Ο τύπος ωρών ενημερώθηκε.');
+            }
+            break;
+
         // Shared with dashboard.php — see includes/shift-swap-functions.php
         case 'approve_swap':
             if ($canManage) {
@@ -1067,6 +1097,32 @@ include __DIR__ . '/includes/header.php';
                                     <div class="mt-2 text-success small fw-semibold">
                                         <i class="bi bi-clock me-1"></i><?= number_format($p['actual_hours'], 1) ?> ώρες καταγράφηκαν
                                     </div>
+                                    <?php endif; ?>
+
+                                    <!-- Per-person mission-type override: whose hours this person's
+                                         participation counts as, for their own personal statistics only -->
+                                    <?php if ($canManage): ?>
+                                    <form method="post" class="mt-2 d-flex align-items-center gap-1">
+                                        <?= csrfField() ?>
+                                        <input type="hidden" name="action" value="update_mission_type_override">
+                                        <input type="hidden" name="participation_id" value="<?= (int) $p['id'] ?>">
+                                        <i class="bi bi-tags text-muted" title="Τύπος ωρών (προσωπικά στατιστικά)"></i>
+                                        <select name="override_mission_type_id" class="form-select form-select-sm" style="font-size:.75rem;"
+                                                onchange="this.form.submit()" title="Τύπος ωρών για τα προσωπικά στατιστικά αυτού του ατόμου">
+                                            <option value="" <?= $p['override_mission_type_id'] === null ? 'selected' : '' ?>>
+                                                Προεπιλογή<?php
+                                                    foreach ($missionTypeOptions as $mt) {
+                                                        if ((int) $mt['id'] === (int) $p['effective_mission_type_id']) {
+                                                            echo ' (' . h($mt['name']) . ')';
+                                                            break;
+                                                        }
+                                                    }
+                                                ?></option>
+                                            <?php foreach ($missionTypeOptions as $mt): ?>
+                                            <option value="<?= (int) $mt['id'] ?>" <?= (int) ($p['override_mission_type_id'] ?? 0) === (int) $mt['id'] ? 'selected' : '' ?>><?= h($mt['name']) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </form>
                                     <?php endif; ?>
 
                                     <!-- Attendance confirmation timestamp (visible to admin/leader) -->

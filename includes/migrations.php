@@ -8814,6 +8814,42 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
             },
         ],
 
+        [
+            'version'     => 230,
+            'description' => 'Per-participant mission-type override: participation_requests.override_mission_type_id lets one volunteer\'s hours on a mission count ' .
+                'under a different mission_types row than the mission itself — e.g. an instructor on a "Εκπαίδευση Σχολής" mission earns instructor hours, not ' .
+                'school-training credit, while a plain rescuer on the same mission earns volunteer hours; trainees keep the school-training credit by default ' .
+                '(see effectiveMissionTypeSql() / defaultSchoolTrainingMissionTypeId() in functions-core.php). Also seeds the two new mission_types rows this ' .
+                'needs ("Εκπαίδευση Σχολής", "Ώρες Εκπαιδευτή"), each inserted by NAME only — never a fixed id, per v128\'s own documented incident above: every ' .
+                'site\'s mission_types ids have already diverged (custom types added via mission-types.php), so a hardcoded id here would risk the exact same ' .
+                'silent migration-queue block v128 caused on epidrasis.iloveweb.gr.',
+            'up' => function () {
+                foreach ([
+                    ['name' => 'Εκπαίδευση Σχολής', 'description' => 'Εκπαίδευση της σχολής νέων διασωστών', 'color' => 'success', 'icon' => 'bi-mortarboard-fill', 'sort_order' => 8],
+                    ['name' => 'Ώρες Εκπαιδευτή', 'description' => 'Ώρες εκπαιδευτή σε εκπαιδευτική αποστολή', 'color' => 'secondary', 'icon' => 'bi-person-badge', 'sort_order' => 9],
+                ] as $type) {
+                    $existing = dbFetchOne("SELECT id FROM mission_types WHERE name = ?", [$type['name']]);
+                    if (!$existing) {
+                        dbExecute(
+                            "INSERT INTO mission_types (name, description, color, icon, sort_order) VALUES (?, ?, ?, ?, ?)",
+                            [$type['name'], $type['description'], $type['color'], $type['icon'], $type['sort_order']]
+                        );
+                    }
+                }
+
+                $col = dbFetchOne(
+                    "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'participation_requests' AND COLUMN_NAME = 'override_mission_type_id'"
+                );
+                if (!$col) {
+                    // Two separate ALTERs, not ADD COLUMN + ADD FOREIGN KEY combined in
+                    // one statement — MariaDB errno-1823 (see v127/v128 above).
+                    dbExecute("ALTER TABLE participation_requests ADD COLUMN override_mission_type_id INT UNSIGNED NULL DEFAULT NULL AFTER is_training");
+                    dbExecute("ALTER TABLE participation_requests ADD CONSTRAINT fk_pr_override_mission_type FOREIGN KEY (override_mission_type_id) REFERENCES mission_types(id) ON DELETE SET NULL");
+                }
+            },
+        ],
+
     ];
     // ────────────────────────────────────────────────────────────────────────
 

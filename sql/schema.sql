@@ -234,7 +234,9 @@ INSERT INTO `mission_types` (`id`, `name`, `description`, `color`, `icon`, `sort
 (4, 'Διασωστική', 'Επιχείρηση διάσωσης και αντιμετώπιση κινδύνων', 'warning', 'bi-shield-exclamation', 4),
 (5, 'Τ.Ε.Π.', 'Αποστολές Τμήματος Επειγόντων Περιστατικών — Νοσοκομείο', 'purple', 'bi-hospital', 5),
 (6, 'Επανεκπαίδευση Εθελοντών', 'Αποστολές επανεκπαίδευσης εθελοντών', 'teal', 'bi-arrow-repeat', 6),
-(7, 'Αναζήτηση Αγνοουμένου', 'Επιχείρηση αναζήτησης αγνοούμενου προσώπου', 'dark', 'bi-person-bounding-box', 7);
+(7, 'Αναζήτηση Αγνοουμένου', 'Επιχείρηση αναζήτησης αγνοούμενου προσώπου', 'dark', 'bi-person-bounding-box', 7),
+(8, 'Εκπαίδευση Σχολής', 'Εκπαίδευση της σχολής νέων διασωστών', 'success', 'bi-mortarboard-fill', 8),
+(9, 'Ώρες Εκπαιδευτή', 'Ώρες εκπαιδευτή σε εκπαιδευτική αποστολή', 'secondary', 'bi-person-badge', 9);
 
 -- =============================================
 -- MISSIONS TABLE
@@ -381,6 +383,7 @@ CREATE TABLE IF NOT EXISTS `participation_requests` (
     `points_awarded` TINYINT(1) DEFAULT 0,
     `attended` TINYINT(1) DEFAULT 0,
     `is_training` TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Copied from missions.is_training by trg_pr_set_training',
+    `override_mission_type_id` INT UNSIGNED NULL DEFAULT NULL COMMENT 'Per-participant hour-category override; NULL = use the mission''s own type (or the role-based school-training default, see effectiveMissionTypeSql())',
     `actual_hours` DECIMAL(5, 2) NULL,
     `actual_start_time` TIME NULL,
     `actual_end_time` TIME NULL,
@@ -395,6 +398,7 @@ CREATE TABLE IF NOT EXISTS `participation_requests` (
     FOREIGN KEY (`volunteer_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
     FOREIGN KEY (`decided_by`) REFERENCES `users`(`id`) ON DELETE SET NULL,
     FOREIGN KEY (`attendance_confirmed_by`) REFERENCES `users`(`id`) ON DELETE SET NULL,
+    FOREIGN KEY (`override_mission_type_id`) REFERENCES `mission_types`(`id`) ON DELETE SET NULL,
     UNIQUE KEY `unique_participation` (`shift_id`, `volunteer_id`),
     INDEX `idx_participation_status` (`status`),
     INDEX `idx_participation_volunteer` (`volunteer_id`),
