@@ -35,6 +35,11 @@ $greekMonths = [
     7  => 'Ιούλιος',    8  => 'Αύγουστος',    9  => 'Σεπτέμβριος',
     10 => 'Οκτώβριος',  11 => 'Νοέμβριος',   12 => 'Δεκέμβριος',
 ];
+// Short labels for the monthly chart — mb_substr(…, 0, 3) collides for Ιούνιος/Ιούλιος (both "Ιού").
+$greekMonthsShort = [
+    1 => 'Ιαν', 2 => 'Φεβ', 3 => 'Μάρ', 4 => 'Απρ', 5 => 'Μάι', 6 => 'Ιούν',
+    7 => 'Ιούλ', 8 => 'Αύγ', 9 => 'Σεπ', 10 => 'Οκτ', 11 => 'Νοέ', 12 => 'Δεκ',
+];
 
 // ── Report period ─────────────────────────────────────────────────────────────
 // Everything below the volunteer's lifetime totals (type breakdown, monthly
@@ -203,6 +208,15 @@ if (!empty($logoFile)) {
 
 $appName   = getSetting('app_name', APP_NAME);
 $printDate = date('d/m/Y H:i');
+
+$nameParts = preg_split('/\s+/', trim((string) $volunteer['name']), -1, PREG_SPLIT_NO_EMPTY);
+$initials  = '';
+foreach (array_slice($nameParts, 0, 2) as $part) {
+    $initials .= mb_strtoupper(mb_substr($part, 0, 1));
+}
+if ($initials === '') {
+    $initials = '?';
+}
 ?>
 <!DOCTYPE html>
 <html lang="el">
@@ -212,72 +226,85 @@ $printDate = date('d/m/Y H:i');
     <title>Αναφορά Εθελοντή — <?= h($volunteer['name']) ?></title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-T3c6CoIi6uLrA9TneNEoa7RxnatzjcDSCmG1MXxSR1GAsXEV/Dwwykc2MPK8M2HN" crossorigin="anonymous">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
+        :root {
+            --vops-accent: #4F46E5;
+            --vops-accent-dark: #3730A3;
+            --vops-ink: #0F172A;
+            --vops-muted: #64748B;
+            --vops-border: #E2E8F0;
+            --vops-bg: #F8FAFC;
+        }
         body {
-            font-family: 'Helvetica Neue', Arial, sans-serif;
-            background: #f3f4f6;
-            color: #1f2937;
+            font-family: 'Inter', 'Helvetica Neue', Arial, sans-serif;
+            background: var(--vops-bg);
+            color: var(--vops-ink);
         }
         .report-wrapper {
-            max-width: 980px;
+            max-width: 1040px;
             margin: 32px auto;
             background: #fff;
-            border-radius: 16px;
-            box-shadow: 0 10px 40px rgba(15,23,42,0.1);
+            border-radius: 20px;
+            box-shadow: 0 10px 40px rgba(15,23,42,0.08);
             overflow: hidden;
+            border: 1px solid var(--vops-border);
         }
-        /* ── Header band ── */
+        /* ── Header ── */
         .report-header {
-            background: linear-gradient(135deg, #1e3a5f 0%, #2563eb 55%, #3b82f6 100%);
-            color: #fff;
+            background: #fff;
+            color: var(--vops-ink);
             padding: 36px 48px 30px;
-            position: relative;
-            overflow: hidden;
+            border-bottom: 1px solid var(--vops-border);
         }
-        .report-header::after {
-            content: "";
-            position: absolute; inset: 0;
-            background: radial-gradient(circle at 85% -10%, rgba(255,255,255,.18), transparent 55%);
-            pointer-events: none;
-        }
-        .report-header h1 { font-size: 27px; font-weight: 800; margin: 0 0 4px; letter-spacing: -.02em; }
-        .report-header .subtitle { opacity: .8; font-size: 13px; }
+        .report-header h1 { font-size: 26px; font-weight: 800; margin: 0 0 4px; letter-spacing: -.02em; }
+        .report-header .subtitle { color: var(--vops-muted); font-size: 13px; }
         .report-logo { max-height: 52px; max-width: 160px; object-fit: contain; margin-bottom: 14px; }
-        .org-name { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; opacity: .7; margin-bottom: 6px; }
+        .org-name { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--vops-accent); font-weight: 700; margin-bottom: 6px; }
+        .report-avatar {
+            width: 56px; height: 56px; border-radius: 999px; flex: none;
+            background: var(--vops-accent); color: #fff;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 19px; font-weight: 700;
+        }
         .period-chip {
             display: inline-flex; align-items: center; gap: 6px;
-            background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.3);
-            border-radius: 20px; padding: 5px 14px; font-size: 12px; font-weight: 600;
+            background: #EEF2FF; border: 1px solid #C7D2FE; color: var(--vops-accent-dark);
+            border-radius: 20px; padding: 5px 14px; font-size: 12px; font-weight: 700;
             margin-top: 10px;
         }
 
         /* ── Stat cards ── */
         .stat-card {
-            border-radius: 14px;
+            border-radius: 16px;
             padding: 18px 20px;
-            text-align: center;
-            position: relative;
+            background: #fff;
+            border: 1px solid var(--vops-border);
+            transition: box-shadow .15s ease;
         }
-        .stat-card .stat-icon { font-size: 18px; opacity: .55; margin-bottom: 2px; }
-        .stat-card .num { font-size: 30px; font-weight: 800; line-height: 1; }
-        .stat-card .lbl { font-size: 12px; opacity: .8; margin-top: 4px; font-weight: 600; }
-        .stat-card .lifetime-note { font-size: 10px; opacity: .55; margin-top: 2px; }
+        .stat-card:hover { box-shadow: 0 10px 20px -6px rgba(15,23,42,.1); }
+        .stat-card .stat-icon {
+            width: 36px; height: 36px; border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 16px; margin-bottom: 12px;
+        }
+        .stat-card .num { font-size: 28px; font-weight: 800; line-height: 1; color: var(--vops-ink); }
+        .stat-card .lbl { font-size: 12.5px; color: var(--vops-muted); margin-top: 5px; font-weight: 600; }
+        .stat-card .lifetime-note { font-size: 10px; color: #94a3b8; margin-top: 2px; }
 
         /* ── Section titles ── */
         .section-title {
-            font-size: 14px;
+            font-size: 15px;
             font-weight: 700;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            color: #6b7280;
-            border-bottom: 2px solid #e5e7eb;
-            padding-bottom: 6px;
-            margin: 32px 0 16px;
+            color: var(--vops-ink);
+            padding-bottom: 8px;
+            margin: 36px 0 16px;
             display: flex;
             align-items: center;
             justify-content: space-between;
         }
-        .section-title .hint { font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 400; color: #9ca3af; }
+        .section-title .hint { font-size: 11.5px; font-weight: 400; color: #94a3b8; }
 
         /* ── Mission-type breakdown cards ── */
         .type-card {
@@ -286,55 +313,82 @@ $printDate = date('d/m/Y H:i');
             align-items: flex-start;
             gap: 2px;
             background: #fff;
-            border: 1.5px solid #e5e7eb;
-            border-radius: 14px;
-            padding: 14px 16px;
+            border: 1.5px solid var(--vops-border);
+            border-radius: 16px;
+            padding: 16px;
             width: 100%;
             cursor: pointer;
             transition: transform .15s ease, box-shadow .15s ease, border-color .15s ease;
         }
-        .type-card:hover { transform: translateY(-3px); box-shadow: 0 10px 24px rgba(15,23,42,.1); }
+        .type-card:hover { transform: translateY(-3px); box-shadow: 0 12px 24px -8px rgba(15,23,42,.14); }
         .type-card.active { border-color: var(--type-color); box-shadow: 0 0 0 2px var(--type-color) inset; }
         .type-card-icon {
-            width: 34px; height: 34px; border-radius: 10px;
+            width: 34px; height: 34px; border-radius: 9px;
             background: var(--type-color); color: #fff;
             display: flex; align-items: center; justify-content: center;
-            font-size: 15px; margin-bottom: 6px;
+            font-size: 15px; margin-bottom: 8px;
         }
         .type-card-name { font-size: 12.5px; font-weight: 700; color: #374151; line-height: 1.25; min-height: 2.2em; }
-        .type-card-hours { font-size: 21px; font-weight: 800; color: #111827; margin-top: 2px; }
-        .type-card-hours .unit { font-size: 11px; font-weight: 600; color: #9ca3af; margin-left: 3px; }
-        .type-card-meta { font-size: 11px; color: #9ca3af; }
-        .type-card-bar { width: 100%; height: 5px; border-radius: 3px; background: #f3f4f6; margin-top: 8px; overflow: hidden; }
+        .type-card-hours { font-size: 21px; font-weight: 800; color: var(--vops-ink); margin-top: 2px; }
+        .type-card-hours .unit { font-size: 11px; font-weight: 600; color: #94a3b8; margin-left: 3px; }
+        .type-card-meta { font-size: 11px; color: #94a3b8; }
+        .type-card-bar { width: 100%; height: 6px; border-radius: 3px; background: #F1F5F9; margin-top: 10px; overflow: hidden; }
         .type-card-bar span { display: block; height: 100%; background: var(--type-color); border-radius: 3px; }
         .type-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; flex: 0 0 auto; }
+
+        /* ── Monthly chart ── */
+        .month-chart {
+            background: #fff; border: 1px solid var(--vops-border); border-radius: 16px;
+            padding: 22px 18px 10px; margin-bottom: 18px;
+        }
+        .month-chart-bars { display: flex; align-items: flex-end; gap: 8px; height: 120px; }
+        .month-chart-col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 6px; min-width: 0; }
+        .month-chart-val { font-size: 10.5px; color: #94a3b8; white-space: nowrap; }
+        .month-chart-bar { width: 100%; border-radius: 5px 5px 0 0; background: #C7D2FE; transition: opacity .15s; min-height: 3px; }
+        .month-chart-bar.is-peak { background: var(--vops-accent); }
+        .month-chart-bar:hover { opacity: .8; }
+        .month-chart-labels { display: flex; gap: 8px; margin-top: 8px; }
+        .month-chart-labels span { flex: 1; text-align: center; font-size: 10.5px; color: var(--vops-muted); min-width: 0; }
 
         /* ── Period filter ── */
         .period-form { flex-wrap: wrap; }
         .period-form .form-select, .period-form .form-control { font-size: 12.5px; }
 
         /* ── Table ── */
-        .report-table th { background: #f9fafb; font-size: 13px; color: #374151; }
-        .report-table td { font-size: 13px; vertical-align: middle; }
+        .report-table { border-collapse: separate; border-spacing: 0; }
+        .report-table th { background: var(--vops-bg); font-size: 12px; font-weight: 700; color: var(--vops-muted); text-transform: uppercase; letter-spacing: .04em; border-bottom: 1px solid var(--vops-border); }
+        .report-table td { font-size: 13px; vertical-align: middle; border-bottom: 1px solid #F1F5F9; }
 
         /* ── Achievement badge ── */
         .ach-badge {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
-            background: #fef9c3;
-            border: 1px solid #fde68a;
-            border-radius: 20px;
-            padding: 4px 12px;
+            gap: 8px;
+            background: #fff;
+            border: 1px solid var(--vops-border);
+            border-radius: 16px;
+            padding: 8px 14px;
             font-size: 13px;
-            margin: 3px;
+            margin: 4px;
+            transition: box-shadow .15s;
         }
-        .ach-badge .icon { font-size: 16px; }
+        .ach-badge:hover { box-shadow: 0 8px 16px -6px rgba(15,23,42,.16); }
+        .ach-badge .icon {
+            font-size: 15px; width: 28px; height: 28px; border-radius: 999px;
+            background: #FFFBEB; color: #D97706;
+            display: inline-flex; align-items: center; justify-content: center;
+        }
+
+        /* ── Buttons / accent ── */
+        .btn-primary { background: var(--vops-accent); border-color: var(--vops-accent); }
+        .btn-primary:hover, .btn-primary:focus { background: var(--vops-accent-dark); border-color: var(--vops-accent-dark); }
+        .period-chip i, a { color: inherit; }
+        a.btn-outline-secondary { color: var(--vops-muted); border-color: var(--vops-border); }
 
         /* ── Toolbar ── */
         .toolbar {
             background: #fff;
-            border-bottom: 1px solid #e5e7eb;
+            border-bottom: 1px solid var(--vops-border);
             padding: 12px 48px;
             display: flex;
             gap: 10px;
@@ -366,6 +420,7 @@ $printDate = date('d/m/Y H:i');
             .shift-report-table td:nth-child(4)::before { content: "Πραγμ. ώρες"; }
             .shift-report-table td:nth-child(5)::before { content: "Τοποθεσία"; }
             .report-table tfoot { display: none; }
+            .month-chart-bars { height: 90px; }
         }
 
         /* ── Print styles ── */
@@ -382,6 +437,7 @@ $printDate = date('d/m/Y H:i');
             .stat-card     { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .type-card     { -webkit-print-color-adjust: exact; print-color-adjust: exact; break-inside: avoid; cursor: default; }
             .type-card:hover { transform: none; box-shadow: none; }
+            .month-chart   { -webkit-print-color-adjust: exact; print-color-adjust: exact; break-inside: avoid; }
             .page-break    { page-break-before: always; }
             a { text-decoration: none !important; color: inherit !important; }
         }
@@ -449,25 +505,28 @@ $printDate = date('d/m/Y H:i');
     <!-- ── Header ── -->
     <div class="report-header">
         <div class="d-flex justify-content-between align-items-start">
-            <div>
-                <?php if ($logoUrl): ?>
-                    <img src="<?= h($logoUrl) ?>" alt="<?= h($appName) ?>" class="report-logo d-block">
-                <?php endif; ?>
-                <div class="org-name"><?= h($appName) ?></div>
-                <h1><?= h($volunteer['name']) ?></h1>
-                <div class="subtitle">
-                    <?php if ($volunteer['department_name']): ?>
-                        <i class="bi bi-building me-1"></i><?= h($volunteer['department_name']) ?> &nbsp;&bull;&nbsp;
+            <div class="d-flex align-items-start gap-3">
+                <div class="report-avatar d-none d-sm-flex"><?= h($initials) ?></div>
+                <div>
+                    <?php if ($logoUrl): ?>
+                        <img src="<?= h($logoUrl) ?>" alt="<?= h($appName) ?>" class="report-logo d-block">
                     <?php endif; ?>
-                    <i class="bi bi-envelope me-1"></i><?= h($volunteer['email']) ?>
-                    <?php if ($volunteer['phone']): ?>
-                        &nbsp;&bull;&nbsp;<i class="bi bi-telephone me-1"></i><?php if ($volunteer['phone']): ?><a href="tel:<?= h($volunteer['phone']) ?>"><?= h($volunteer['phone']) ?></a><?php else: ?>-<?php endif; ?>
-                    <?php endif; ?>
+                    <div class="org-name"><?= h($appName) ?></div>
+                    <h1><?= h($volunteer['name']) ?></h1>
+                    <div class="subtitle">
+                        <?php if ($volunteer['department_name']): ?>
+                            <i class="bi bi-building me-1"></i><?= h($volunteer['department_name']) ?> &nbsp;&bull;&nbsp;
+                        <?php endif; ?>
+                        <i class="bi bi-envelope me-1"></i><?= h($volunteer['email']) ?>
+                        <?php if ($volunteer['phone']): ?>
+                            &nbsp;&bull;&nbsp;<i class="bi bi-telephone me-1"></i><?php if ($volunteer['phone']): ?><a href="tel:<?= h($volunteer['phone']) ?>"><?= h($volunteer['phone']) ?></a><?php else: ?>-<?php endif; ?>
+                        <?php endif; ?>
+                    </div>
+                    <div class="period-chip"><i class="bi bi-calendar-range"></i><?= h($periodLabel) ?></div>
                 </div>
-                <div class="period-chip"><i class="bi bi-calendar-range"></i><?= h($periodLabel) ?></div>
             </div>
-            <div class="text-end" style="opacity:.75; font-size:12px; min-width:130px;">
-                <div><strong>Αναφορά Δραστηριότητας</strong></div>
+            <div class="text-end text-muted" style="font-size:12px; min-width:130px;">
+                <div><strong class="text-body">Αναφορά Δραστηριότητας</strong></div>
                 <div>Εκτυπώθηκε: <?= $printDate ?></div>
             </div>
         </div>
@@ -478,33 +537,33 @@ $printDate = date('d/m/Y H:i');
         <!-- ── Summary stats ── -->
         <div class="row g-3 mt-2">
             <div class="col-6 col-md-3">
-                <div class="stat-card" style="background:#eff6ff;">
-                    <div class="stat-icon" style="color:#1d4ed8;"><i class="bi bi-calendar-check"></i></div>
-                    <div class="num" style="color:#1d4ed8;"><?= $totalShifts ?></div>
+                <div class="stat-card">
+                    <div class="stat-icon" style="background:#EEF2FF; color:#4F46E5;"><i class="bi bi-calendar-check"></i></div>
+                    <div class="num"><?= $totalShifts ?></div>
                     <div class="lbl">Βάρδιες</div>
                 </div>
             </div>
             <div class="col-6 col-md-3">
-                <div class="stat-card" style="background:#f0fdf4;">
-                    <div class="stat-icon" style="color:#15803d;"><i class="bi bi-clock-history"></i></div>
-                    <div class="num" style="color:#15803d;"><?= number_format($totalHours, 1) ?></div>
+                <div class="stat-card">
+                    <div class="stat-icon" style="background:#ECFDF5; color:#059669;"><i class="bi bi-clock-history"></i></div>
+                    <div class="num"><?= number_format($totalHours, 1) ?></div>
                     <div class="lbl">Ώρες Προσφοράς</div>
                 </div>
             </div>
             <?php if (getSetting('points_enabled', '1') === '1'): ?>
             <div class="col-6 col-md-3">
-                <div class="stat-card" style="background:#fefce8;">
-                    <div class="stat-icon" style="color:#b45309;"><i class="bi bi-star-fill"></i></div>
-                    <div class="num" style="color:#b45309;"><?= number_format($totalPoints) ?></div>
+                <div class="stat-card">
+                    <div class="stat-icon" style="background:#FFFBEB; color:#D97706;"><i class="bi bi-star-fill"></i></div>
+                    <div class="num"><?= number_format($totalPoints) ?></div>
                     <div class="lbl">Πόντοι</div>
                     <?php if ($period !== 'all'): ?><div class="lifetime-note">(συνολικά, όλων των περιόδων)</div><?php endif; ?>
                 </div>
             </div>
             <?php endif; ?>
             <div class="col-6 col-md-3">
-                <div class="stat-card" style="background:#fdf4ff;">
-                    <div class="stat-icon" style="color:#7e22ce;"><i class="bi bi-trophy-fill"></i></div>
-                    <div class="num" style="color:#7e22ce;"><?= $totalAchievements ?></div>
+                <div class="stat-card">
+                    <div class="stat-icon" style="background:#FDF2F8; color:#DB2777;"><i class="bi bi-trophy-fill"></i></div>
+                    <div class="num"><?= $totalAchievements ?></div>
                     <div class="lbl">Επιτεύγματα</div>
                     <?php if ($period !== 'all'): ?><div class="lifetime-note">(συνολικά, όλων των περιόδων)</div><?php endif; ?>
                 </div>
@@ -537,9 +596,30 @@ $printDate = date('d/m/Y H:i');
         </div>
         <?php endif; ?>
 
-        <?php if (!empty($monthlyBreakdown)): ?>
+        <?php if (!empty($monthlyBreakdown)):
+            $chartMonths     = array_reverse($monthlyBreakdown);
+            $maxMonthlyHours = max(array_column($chartMonths, 'total_hours')) ?: 1;
+        ?>
         <!-- ── Monthly breakdown ── -->
         <div class="section-title"><i class="bi bi-bar-chart me-1"></i>Ανάλυση ανά Μήνα</div>
+        <div class="month-chart">
+            <div class="month-chart-bars">
+                <?php foreach ($chartMonths as $cm):
+                    $barPct = round(((float) $cm['total_hours'] / $maxMonthlyHours) * 100);
+                    $isPeak = (float) $cm['total_hours'] === (float) $maxMonthlyHours;
+                ?>
+                <div class="month-chart-col" title="<?= h(($greekMonths[(int)$cm['mo']] ?? '') . ' ' . $cm['yr']) ?>: <?= number_format($cm['total_hours'], 1) ?> ώρες">
+                    <span class="month-chart-val"><?= number_format($cm['total_hours'], 0) ?></span>
+                    <div class="month-chart-bar<?= $isPeak ? ' is-peak' : '' ?>" style="height:<?= max($barPct, 3) ?>%"></div>
+                </div>
+                <?php endforeach; ?>
+            </div>
+            <div class="month-chart-labels">
+                <?php foreach ($chartMonths as $cm): ?>
+                <span><?= h($greekMonthsShort[(int)$cm['mo']] ?? '') ?></span>
+                <?php endforeach; ?>
+            </div>
+        </div>
         <table class="table table-sm table-hover report-table monthly-report-table table-mobile-opt-out">
             <thead>
                 <tr>
