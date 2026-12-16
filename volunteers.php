@@ -223,6 +223,20 @@ if (isPost()) {
             }
             break;
             
+        case 'promote_to_rescuer':
+            $targetUser = dbFetchOne("SELECT * FROM users WHERE id = ?", [$userId]);
+            if (!$targetUser) {
+                setFlash('error', 'Ο χρήστης δεν βρέθηκε.');
+            } elseif (($targetUser['volunteer_type'] ?? VTYPE_RESCUER) !== VTYPE_TRAINEE) {
+                setFlash('error', 'Ο χρήστης δεν είναι εκπαιδευόμενος εθελοντής.');
+            } else {
+                dbExecute("UPDATE users SET volunteer_type = ?, updated_at = NOW() WHERE id = ?", [VTYPE_RESCUER, $userId]);
+                logAudit('promote_to_rescuer', 'users', $userId);
+                sendNotification($userId, 'Συγχαρητήρια!', 'Προαχθήκατε σε Εθελοντή Διασώστη.', 'success');
+                setFlash('success', 'Ο/Η ' . h($targetUser['name']) . ' προάχθηκε σε Εθελοντή Διασώστη.');
+            }
+            break;
+
         case 'change_department':
             $newDeptId = post('new_department_id');
             dbExecute("UPDATE users SET department_id = ?, updated_at = NOW() WHERE id = ?", [$newDeptId ?: null, $userId]);
@@ -668,6 +682,14 @@ include __DIR__ . '/includes/header.php';
             </thead>
             <tbody>
                 <?php foreach ($volunteers as $v): ?>
+                    <?php
+                        // Υπολογίζεται μία φορά ανά γραμμή (όχι μέσα στο "αν έχει
+                        // cohort_year" block παρακάτω) ώστε να μην "κολλήσει" η
+                        // τιμή προηγούμενης γραμμής σε δόκιμο χωρίς cohort_year.
+                        $vCompletion = ($v['volunteer_type'] ?? VTYPE_RESCUER) === VTYPE_TRAINEE
+                            ? getTraineeCompletionStatus((int) $v['id'], $v)
+                            : null;
+                    ?>
                     <tr class="<?= !$v['is_active'] ? 'table-secondary text-muted' : '' ?>">
                         <td data-label="Εθελοντής">
                             <a href="volunteer-view.php?id=<?= $v['id'] ?>" class="text-decoration-none fw-semibold">
@@ -694,11 +716,6 @@ include __DIR__ . '/includes/header.php';
                         </td>
                         <td class="text-center" data-label="Χρονιά">
                             <?php if ($v['cohort_year']): ?>
-                                <?php
-                                    $vCompletion = ($v['volunteer_type'] ?? VTYPE_RESCUER) === VTYPE_TRAINEE
-                                        ? getTraineeCompletionStatus((int) $v['id'], $v)
-                                        : null;
-                                ?>
                                 <?= trim(cohortStatusBadge($v['cohort_year'], $v['volunteer_type'] ?? VTYPE_RESCUER, $vCompletion)) ?>
                             <?php else: ?>
                                 <span class="text-muted">—</span>
@@ -750,6 +767,13 @@ include __DIR__ . '/includes/header.php';
                                                 <i class="bi bi-person-gear me-1"></i>Αλλαγή Ρόλου
                                             </a>
                                         </li>
+                                        <?php if (($v['volunteer_type'] ?? VTYPE_RESCUER) === VTYPE_TRAINEE): ?>
+                                        <li>
+                                            <a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#promoteModal<?= $v['id'] ?>">
+                                                <i class="bi bi-arrow-up-circle me-1"></i>Προαγωγή σε Διασώστη
+                                            </a>
+                                        </li>
+                                        <?php endif; ?>
                                         <li>
                                             <form method="post" class="d-inline">
                                                 <?= csrfField() ?>
@@ -809,6 +833,57 @@ include __DIR__ . '/includes/header.php';
                                     </div>
                                 </div>
                             </div>
+
+                            <?php if (($v['volunteer_type'] ?? VTYPE_RESCUER) === VTYPE_TRAINEE): ?>
+                            <!-- Promote to Rescuer Modal -->
+                            <div class="modal fade" id="promoteModal<?= $v['id'] ?>">
+                                <div class="modal-dialog">
+                                    <div class="modal-content">
+                                        <form method="post">
+                                            <?= csrfField() ?>
+                                            <input type="hidden" name="action" value="promote_to_rescuer">
+                                            <input type="hidden" name="user_id" value="<?= $v['id'] ?>">
+                                            <div class="modal-header">
+                                                <h5 class="modal-title"><i class="bi bi-arrow-up-circle me-2 text-success"></i>Προαγωγή σε Διασώστη</h5>
+                                                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                                            </div>
+                                            <div class="modal-body">
+                                                <p>Ο/Η <strong><?= h($v['name']) ?></strong> θα αλλάξει από <strong>Εκπαιδευόμενος Εθελοντής</strong> σε <strong>Εθελοντής Διασώστης</strong>.</p>
+                                                <?php if ($vCompletion): ?>
+                                                    <?php if ($vCompletion['meets_prereqs']): ?>
+                                                    <div class="alert alert-success py-2 mb-0">
+                                                        <i class="bi bi-check-circle me-1"></i>Έχει καλύψει τα προαπαιτούμενα
+                                                        (<?= $vCompletion['attendance'] ?>/<?= $vCompletion['attendance_goal'] ?> παρουσίες,
+                                                        <?= round($vCompletion['tep_hours'], 1) ?>/<?= $vCompletion['tep_goal'] ?> ώρες Τ.Ε.Π.)
+                                                    </div>
+                                                    <?php else: ?>
+                                                    <?php
+                                                        $missingParts = [];
+                                                        $missingAtt = $vCompletion['attendance_goal'] - $vCompletion['attendance'];
+                                                        if ($missingAtt > 0) {
+                                                            $missingParts[] = $missingAtt . ' ' . ($missingAtt === 1 ? 'παρουσία' : 'παρουσίες');
+                                                        }
+                                                        $missingTep = $vCompletion['tep_goal'] - $vCompletion['tep_hours'];
+                                                        if ($missingTep > 0) {
+                                                            $missingParts[] = round($missingTep, 1) . ' ώρες Τ.Ε.Π.';
+                                                        }
+                                                    ?>
+                                                    <div class="alert alert-warning py-2 mb-0">
+                                                        <i class="bi bi-exclamation-triangle me-1"></i>Λείπουν ακόμα: <strong><?= h(implode(' και ', $missingParts)) ?></strong> —
+                                                        μπορείτε να προχωρήσετε αν κρίνετε ότι είναι δικαιολογημένο.
+                                                    </div>
+                                                    <?php endif; ?>
+                                                <?php endif; ?>
+                                            </div>
+                                            <div class="modal-footer">
+                                                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Ακύρωση</button>
+                                                <button type="submit" class="btn btn-success">Προαγωγή</button>
+                                            </div>
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                            <?php endif; ?>
 
                             <?php if (isSystemAdmin() && $v['id'] != $user['id'] && $v['role'] !== ROLE_SYSTEM_ADMIN): ?>
                             <!-- Soft Delete Confirmation Modal -->
