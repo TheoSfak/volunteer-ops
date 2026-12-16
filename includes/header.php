@@ -1570,7 +1570,14 @@ if (isLoggedIn()) {
                 </a>
             </li>
             <?php endif; ?>
-            
+            <?php if (isActionRoomAdminAccount()): ?>
+            <li class="nav-item">
+                <a class="nav-link <?= $currentPage === 'mission-media' ? 'active' : '' ?>" href="mission-media.php">
+                    <i class="bi bi-camera-reels"></i> Πολυμέσα Αποστολών
+                </a>
+            </li>
+            <?php endif; ?>
+
             <?php if (isSystemAdmin() || hasPagePermission('ops_dashboard')): ?>
             <div class="sidebar-section" data-sec="ops">Επιχειρησιακό</div>
 
