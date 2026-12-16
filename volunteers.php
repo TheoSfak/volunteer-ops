@@ -29,7 +29,12 @@ $warehouseId = get('warehouse_id', '');
 $status = get('status', '');
 $skillId = (int) get('skill_id', 0);
 $teamFilter = get('team_id', '');
-$sort = get('sort', 'name') === 'team' ? 'team' : 'name';
+// Clickable column headers (sortLink() further down) all write to these same
+// sort/dir params, so the "Ταξινόμηση" dropdown below and the header links
+// stay in sync — whichever one the admin used last wins.
+$allowedSorts = ['name', 'team', 'role', 'department', 'warehouse', 'cohort_year', 'shifts'];
+$sort = in_array(get('sort', 'name'), $allowedSorts, true) ? get('sort', 'name') : 'name';
+$sortDir = strtolower(get('dir', '')) === 'desc' ? 'DESC' : 'ASC';
 // K9 handlers — the question an admin asks while staffing a search mission
 // ("who can bring a dog?"), so it filters on both tabs, volunteers and guests.
 $dogHandler = get('dog_handler', '') === '1';
@@ -118,6 +123,24 @@ if ($user['role'] === ROLE_DEPARTMENT_ADMIN) {
 $whereClause = implode(' AND ', $where);
 $volunteerSurnameOrder = "LOWER(TRIM(SUBSTRING_INDEX(TRIM(u.name), ' ', 1)))";
 $volunteerNameOrder = "LOWER(TRIM(u.name))";
+$volunteerTieBreak = "{$volunteerSurnameOrder} ASC, {$volunteerNameOrder} ASC, u.id ASC";
+
+// Column-header sort (sortLink() further down). department_name,
+// warehouse_name, home_team_name, shifts_count are all SELECT aliases below —
+// MySQL resolves an ORDER BY against them fine, same as the pre-existing
+// "team" branch already relied on.
+$orderBy = match ($sort) {
+    // NULLS-last: an unassigned volunteer/guest sorting to the very top of a
+    // "sort by X" view is the one case actually worth special-casing here —
+    // everyone else already reads fine on a plain direction.
+    'team'        => "(home_team_name IS NULL) ASC, LOWER(home_team_name) $sortDir, $volunteerTieBreak",
+    'role'        => "u.role $sortDir, $volunteerTieBreak",
+    'department'  => "(department_name IS NULL) ASC, LOWER(department_name) $sortDir, $volunteerTieBreak",
+    'warehouse'   => "(warehouse_name IS NULL) ASC, LOWER(warehouse_name) $sortDir, $volunteerTieBreak",
+    'cohort_year' => "(u.cohort_year IS NULL) ASC, u.cohort_year $sortDir, $volunteerTieBreak",
+    'shifts'      => "shifts_count $sortDir, $volunteerTieBreak",
+    default       => "{$volunteerSurnameOrder} $sortDir, {$volunteerNameOrder} $sortDir, u.id ASC",
+};
 
 // Count total
 $total = dbFetchValue("SELECT COUNT(*) FROM users u $skillJoin WHERE $whereClause", $params);
@@ -148,12 +171,7 @@ $volunteers = dbFetchAll(
          GROUP BY volunteer_id
      ) pr_stats ON u.id = pr_stats.volunteer_id
      WHERE $whereClause
-     ORDER BY " . ($sort === 'team'
-         // NULLS-last: an unassigned volunteer/guest sorting to the very top
-         // of a "sort by team" view is the one case actually worth special-
-         // casing here — everyone else already reads fine on plain ASC.
-         ? "(home_team_name IS NULL) ASC, LOWER(home_team_name) ASC, {$volunteerSurnameOrder} ASC, {$volunteerNameOrder} ASC, u.id ASC"
-         : "{$volunteerSurnameOrder} ASC, {$volunteerNameOrder} ASC, u.id ASC") . "
+     ORDER BY $orderBy
      LIMIT {$pagination['offset']}, {$pagination['per_page']}",
     array_merge([PARTICIPATION_APPROVED], $params)
 );
@@ -665,14 +683,41 @@ include __DIR__ . '/includes/header.php';
     </div>
     <div class="table-responsive">
         <table class="table table-sm table-hover align-middle volunteers-table">
+<?php
+// Sort helper: builds an href toggling direction, preserving every current
+// filter — same convention as citizens.php's sortLink(). Κατάσταση has no
+// link: active/inactive is a filter of its own ($status), not something
+// worth sorting by.
+function volunteersSortLink(string $col, string $label, string $currentSort, string $currentDir, array $filters): string {
+    $isActive = ($col === $currentSort);
+    $newDir = ($isActive && $currentDir === 'DESC') ? 'asc' : 'desc';
+    $indicator = '';
+    if ($isActive) {
+        $indicator = ' ' . ($currentDir === 'ASC' ? '&#9650;' : '&#9660;');
+    }
+    $qs = http_build_query(array_merge($filters, ['sort' => $col, 'dir' => $newDir]));
+    return '<a href="volunteers.php?' . h($qs) . '" class="text-dark text-decoration-none d-inline-block" style="white-space:nowrap">'
+         . h($label) . $indicator . '</a>';
+}
+$__f = [
+    'search' => $search, 'volunteer_type' => $volunteerType, 'cohort_year' => $cohortYear,
+    'department_id' => $departmentId, 'warehouse_id' => $warehouseId, 'status' => $status,
+    'skill_id' => $skillId ?: '', 'team_id' => $teamFilter, 'dog_handler' => $dogHandler ? '1' : '',
+    'per_page' => $perPage,
+];
+if ($isGuestTab) {
+    $__f['is_external'] = '1';
+    $__f['guest_kind'] = $guestKind;
+}
+?>
             <thead class="table-light">
                 <tr>
-                    <th>Εθελοντής</th>
-                    <th>Ρόλος</th>
-                    <th>Σώμα</th>
-                    <th>Παράρτημα</th>
-                    <th class="text-center">Χρονιά</th>
-                    <th class="text-center">Βάρδιες</th>
+                    <th><?= volunteersSortLink('name', 'Εθελοντής', $sort, $sortDir, $__f) ?></th>
+                    <th><?= volunteersSortLink('role', 'Ρόλος', $sort, $sortDir, $__f) ?></th>
+                    <th><?= volunteersSortLink('department', 'Σώμα', $sort, $sortDir, $__f) ?></th>
+                    <th><?= volunteersSortLink('warehouse', 'Παράρτημα', $sort, $sortDir, $__f) ?></th>
+                    <th class="text-center"><?= volunteersSortLink('cohort_year', 'Χρονιά', $sort, $sortDir, $__f) ?></th>
+                    <th class="text-center"><?= volunteersSortLink('shifts', 'Βάρδιες', $sort, $sortDir, $__f) ?></th>
                     <?php if (getSetting('points_enabled', '1') === '1'): ?>
                     <th class="text-center">Πόντοι</th>
                     <?php endif; ?>
