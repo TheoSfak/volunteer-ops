@@ -708,10 +708,31 @@ include __DIR__ . '/includes/header.php';
 
 <?php if (!empty($mission['banner_image'])):
     $bannerPath = __DIR__ . '/uploads/mission-banners/' . $mission['banner_image'];
-    if (file_exists($bannerPath)): ?>
+    if (file_exists($bannerPath)):
+        $bannerUrl = BASE_URL . '/uploads/mission-banners/' . rawurlencode($mission['banner_image']) . '?t=' . filemtime($bannerPath);
+    ?>
 <div class="mb-4 text-center">
-    <img src="<?= BASE_URL ?>/uploads/mission-banners/<?= h($mission['banner_image']) ?>?t=<?= filemtime($bannerPath) ?>"
-         alt="<?= h($mission['title']) ?>" class="img-fluid rounded shadow-sm" style="max-height:280px;width:100%;object-fit:cover;">
+    <button type="button" class="btn d-block w-100 p-0 border-0 bg-transparent position-relative" style="cursor:zoom-in;"
+            data-bs-toggle="modal" data-bs-target="#bannerImageModal" title="Προβολή αφίσας σε πλήρη ανάλυση">
+        <img src="<?= $bannerUrl ?>" alt="<?= h($mission['title']) ?>"
+             class="img-fluid rounded shadow-sm d-block" style="max-height:280px;width:100%;object-fit:cover;">
+        <span class="position-absolute bottom-0 end-0 m-2 px-2 py-1 rounded-circle bg-dark bg-opacity-50 text-white">
+            <i class="bi bi-arrows-angle-expand"></i>
+        </span>
+    </button>
+</div>
+<div class="modal fade" id="bannerImageModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content bg-dark">
+            <div class="modal-header border-0">
+                <h6 class="modal-title text-white"><?= h($mission['title']) ?></h6>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-center p-0 pb-3">
+                <img src="<?= $bannerUrl ?>" alt="<?= h($mission['title']) ?>" class="img-fluid" style="max-height:85vh;object-fit:contain;">
+            </div>
+        </div>
+    </div>
 </div>
 <?php endif; endif; ?>
 
