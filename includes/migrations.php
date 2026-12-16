@@ -8850,6 +8850,22 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
             },
         ],
 
+        [
+            'version'     => 231,
+            'description' => 'Missions: add banner_image, the stored filename of an optional poster/banner uploaded on mission-form.php (resized to fit, ' .
+                'saved under uploads/mission-banners/). Shown as a small thumbnail per row on missions.php and as a full-width banner on mission-view.php, ' .
+                'directly under the title and above the Λεπτομέρειες card.',
+            'up' => function () {
+                $col = dbFetchOne(
+                    "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'missions' AND COLUMN_NAME = 'banner_image'"
+                );
+                if (!$col) {
+                    dbExecute("ALTER TABLE missions ADD COLUMN banner_image VARCHAR(255) NULL DEFAULT NULL AFTER description");
+                }
+            },
+        ],
+
     ];
     // ────────────────────────────────────────────────────────────────────────
 

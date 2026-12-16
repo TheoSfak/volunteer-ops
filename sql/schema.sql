@@ -247,6 +247,7 @@ CREATE TABLE IF NOT EXISTS `missions` (
     `branch_id` INT UNSIGNED NULL COMMENT 'Geographic Παράρτημα (departments.has_inventory=1), e.g. Ηράκλειο/Μάλια — independent of department_id',
     `title` VARCHAR(255) NOT NULL,
     `description` TEXT NULL,
+    `banner_image` VARCHAR(255) NULL COMMENT 'Stored filename of an optional poster/banner (uploads/mission-banners/), resized to fit on upload',
     `type` ENUM('VOLUNTEER', 'MEDICAL') DEFAULT 'VOLUNTEER',
     `mission_type_id` INT UNSIGNED DEFAULT 1,
     `show_in_ops` TINYINT(1) NOT NULL DEFAULT 0,

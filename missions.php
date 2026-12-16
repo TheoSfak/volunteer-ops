@@ -361,26 +361,34 @@ include __DIR__ . '/includes/header.php';
                         <?php foreach ($missions as $mission): ?>
                             <tr>
                                 <td>
-                                    <a href="<?= $missionLinkBase ?>?id=<?= $mission['id'] ?>" class="text-decoration-none">
-                                        <strong><?= h($mission['title']) ?></strong><?= trainingMissionBadgeHtml($mission) ?>
-                                    </a>
-                                    <?php if ($mission['is_urgent']): ?>
-                                        <span class="badge bg-danger ms-1"><?= t('missions_page.urgent_badge') ?></span>
-                                    <?php endif; ?>
-                                    <?php if (!empty($mission['is_locked'])): ?>
-                                        <span class="badge bg-secondary ms-1" title="<?= t('missions_page.locked_title') ?>" data-bs-toggle="tooltip">
-                                            <i class="bi bi-lock-fill"></i>
-                                        </span>
-                                    <?php endif; ?>
-                                    <?php if ($mission['recurrence_id']): ?>
-                                        <span class="badge bg-info text-dark ms-1" title="<?= t('missions_page.recurring_title') ?>">
-                                            <i class="bi bi-arrow-repeat me-1"></i><?= t('missions_page.recurring_badge') ?>
-                                        </span>
-                                    <?php endif; ?>
-                                    <br>
-                                    <small class="text-muted">
-                                        <i class="bi bi-geo-alt"></i> <?= h($mission['location']) ?>
-                                    </small>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <?php if (!empty($mission['banner_image'])): ?>
+                                            <img src="<?= BASE_URL ?>/uploads/mission-banners/<?= h($mission['banner_image']) ?>" alt=""
+                                                 class="rounded flex-shrink-0" style="width:32px;height:32px;object-fit:cover;">
+                                        <?php endif; ?>
+                                        <div>
+                                            <a href="<?= $missionLinkBase ?>?id=<?= $mission['id'] ?>" class="text-decoration-none">
+                                                <strong><?= h($mission['title']) ?></strong><?= trainingMissionBadgeHtml($mission) ?>
+                                            </a>
+                                            <?php if ($mission['is_urgent']): ?>
+                                                <span class="badge bg-danger ms-1"><?= t('missions_page.urgent_badge') ?></span>
+                                            <?php endif; ?>
+                                            <?php if (!empty($mission['is_locked'])): ?>
+                                                <span class="badge bg-secondary ms-1" title="<?= t('missions_page.locked_title') ?>" data-bs-toggle="tooltip">
+                                                    <i class="bi bi-lock-fill"></i>
+                                                </span>
+                                            <?php endif; ?>
+                                            <?php if ($mission['recurrence_id']): ?>
+                                                <span class="badge bg-info text-dark ms-1" title="<?= t('missions_page.recurring_title') ?>">
+                                                    <i class="bi bi-arrow-repeat me-1"></i><?= t('missions_page.recurring_badge') ?>
+                                                </span>
+                                            <?php endif; ?>
+                                            <br>
+                                            <small class="text-muted">
+                                                <i class="bi bi-geo-alt"></i> <?= h($mission['location']) ?>
+                                            </small>
+                                        </div>
+                                    </div>
                                 </td>
                                 <td>
                                     <?php if (!empty($mission['type_name'])): ?>
@@ -472,6 +480,10 @@ include __DIR__ . '/includes/header.php';
                         <div class="card-body">
                             <div class="mobile-card-header">
                                 <div>
+                                    <?php if (!empty($mission['banner_image'])): ?>
+                                        <img src="<?= BASE_URL ?>/uploads/mission-banners/<?= h($mission['banner_image']) ?>" alt=""
+                                             class="rounded me-1" style="width:24px;height:24px;object-fit:cover;vertical-align:middle;">
+                                    <?php endif; ?>
                                     <a href="<?= $missionLinkBase ?>?id=<?= $mission['id'] ?>" class="text-decoration-none">
                                         <strong><?= h($mission['title']) ?></strong><?= trainingMissionBadgeHtml($mission) ?>
                                     </a>

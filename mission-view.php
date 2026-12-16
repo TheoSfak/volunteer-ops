@@ -706,6 +706,15 @@ include __DIR__ . '/includes/header.php';
     </div>
 </div>
 
+<?php if (!empty($mission['banner_image'])):
+    $bannerPath = __DIR__ . '/uploads/mission-banners/' . $mission['banner_image'];
+    if (file_exists($bannerPath)): ?>
+<div class="mb-4 text-center">
+    <img src="<?= BASE_URL ?>/uploads/mission-banners/<?= h($mission['banner_image']) ?>?t=<?= filemtime($bannerPath) ?>"
+         alt="<?= h($mission['title']) ?>" class="img-fluid rounded shadow-sm" style="max-height:280px;width:100%;object-fit:cover;">
+</div>
+<?php endif; endif; ?>
+
 <?php if (!empty($mission['is_training'])): ?>
 <div class="alert alert-warning d-flex align-items-center mb-4">
     <i class="bi bi-mortarboard-fill fs-4 me-3"></i>

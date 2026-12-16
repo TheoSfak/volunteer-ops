@@ -57,12 +57,84 @@ if ($isEdit) {
 
 $errors = [];
 
+/**
+ * Resize an uploaded poster/banner to fit within $maxW x $maxH (never upscale,
+ * aspect ratio preserved) and store it as a JPEG under uploads/mission-banners/.
+ * Composited onto a white background so a transparent PNG/GIF doesn't turn black.
+ */
+function handleMissionBannerUpload(array $file, int $maxW = 1200, int $maxH = 400): array {
+    $allowedMime = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
+    $finfo = finfo_open(FILEINFO_MIME_TYPE);
+    $mime = finfo_file($finfo, $file['tmp_name']);
+    finfo_close($finfo);
+
+    if (!in_array($mime, $allowedMime, true)) {
+        return ['ok' => false, 'error' => 'Μη έγκυρος τύπος αρχείου αφίσας (επιτρέπονται JPG, PNG, GIF, WEBP).'];
+    }
+    if ($file['size'] > 5 * 1024 * 1024) {
+        return ['ok' => false, 'error' => 'Η αφίσα-banner υπερβαίνει τα 5MB.'];
+    }
+
+    $src = match ($mime) {
+        'image/jpeg' => imagecreatefromjpeg($file['tmp_name']),
+        'image/png'  => imagecreatefrompng($file['tmp_name']),
+        'image/gif'  => imagecreatefromgif($file['tmp_name']),
+        'image/webp' => imagecreatefromwebp($file['tmp_name']),
+        default      => false,
+    };
+    if (!$src) {
+        return ['ok' => false, 'error' => 'Η επεξεργασία της αφίσας-banner απέτυχε.'];
+    }
+
+    $srcW = imagesx($src);
+    $srcH = imagesy($src);
+    $scale = min(1, $maxW / $srcW, $maxH / $srcH);
+    $dstW = max(1, (int) round($srcW * $scale));
+    $dstH = max(1, (int) round($srcH * $scale));
+
+    $dst = imagecreatetruecolor($dstW, $dstH);
+    $white = imagecolorallocate($dst, 255, 255, 255);
+    imagefilledrectangle($dst, 0, 0, $dstW, $dstH, $white);
+    imagecopyresampled($dst, $src, 0, 0, 0, 0, $dstW, $dstH, $srcW, $srcH);
+
+    $bannerDir = __DIR__ . '/uploads/mission-banners/';
+    if (!is_dir($bannerDir)) {
+        mkdir($bannerDir, 0755, true);
+    }
+    $filename = 'banner_' . bin2hex(random_bytes(8)) . '.jpg';
+    imagejpeg($dst, $bannerDir . $filename, 85);
+    imagedestroy($src);
+    imagedestroy($dst);
+
+    return ['ok' => true, 'filename' => $filename];
+}
+
 if (isPost()) {
     verifyCsrf();
-    
+
+    // A recurring series creates many mission rows at once — a single uploaded
+    // file has no unambiguous single row to belong to, and deleting one
+    // instance's banner later would delete the file out from under the rest,
+    // so the banner picker is simply not offered for that path (see the form).
+    $isRecurringSeries = !$isEdit && isset($_POST['is_recurring']);
+
+    $oldBannerImage = $mission['banner_image'] ?? null;
+    $bannerImage = $oldBannerImage;
+    if (!$isRecurringSeries && !empty($_FILES['banner_image']['name']) && $_FILES['banner_image']['error'] === UPLOAD_ERR_OK) {
+        $bannerUpload = handleMissionBannerUpload($_FILES['banner_image']);
+        if ($bannerUpload['ok']) {
+            $bannerImage = $bannerUpload['filename'];
+        } else {
+            $errors[] = $bannerUpload['error'];
+        }
+    } elseif (post('delete_banner_image') === '1') {
+        $bannerImage = null;
+    }
+
     $data = [
         'title' => post('title'),
         'description' => post('description'),
+        'banner_image' => $bannerImage,
         'mission_type_id' => (int)post('mission_type_id', 1),
         'department_id' => post('department_id') ?: null,
         'branch_id' => post('branch_id') ?: null,
@@ -100,7 +172,7 @@ if (isPost()) {
     }
 
     // Recurring fields (create-only)
-    $isRecurring = !$isEdit && isset($_POST['is_recurring']);
+    $isRecurring = $isRecurringSeries;
     $recurType    = post('recur_type');      // 'weekly' | 'random_days' | 'interval'
     $recurEndDate = post('recur_end_date');  // Y-m-d
     if ($isRecurring) {
@@ -130,13 +202,13 @@ if (isPost()) {
                 db()->beginTransaction();
                 try {
                     $sql = "UPDATE missions SET
-                            title = ?, description = ?, mission_type_id = ?, department_id = ?, branch_id = ?,
+                            title = ?, description = ?, banner_image = ?, mission_type_id = ?, department_id = ?, branch_id = ?,
                             location = ?, location_details = ?, latitude = ?, longitude = ?,
                             start_datetime = ?, end_datetime = ?, requirements = ?, notes = ?,
                             is_urgent = ?, is_special_mission = ?, is_locked = ?, show_in_ops = ?, status = ?, responsible_user_id = ?, updated_at = NOW()
                             WHERE id = ?";
                     dbExecute($sql, [
-                        $data['title'], $data['description'], $data['mission_type_id'], $data['department_id'], $data['branch_id'],
+                        $data['title'], $data['description'], $data['banner_image'], $data['mission_type_id'], $data['department_id'], $data['branch_id'],
                         $data['location'], $data['location_details'], $data['latitude'], $data['longitude'],
                         $data['start_datetime'], $data['end_datetime'], $data['requirements'], $data['notes'],
                         $data['is_urgent'], $data['is_special_mission'], $data['is_locked'], $data['show_in_ops'], $data['status'], $data['responsible_user_id'], $id
@@ -178,6 +250,13 @@ if (isPost()) {
                         db()->rollBack();
                     }
                     throw $e;
+                }
+
+                // Old banner replaced or removed: delete the file now that the
+                // new value is safely committed, never before.
+                if ($oldBannerImage && $oldBannerImage !== $data['banner_image']) {
+                    $oldBannerPath = __DIR__ . '/uploads/mission-banners/' . $oldBannerImage;
+                    if (file_exists($oldBannerPath)) unlink($oldBannerPath);
                 }
 
                 logAudit('update', 'missions', $id, $mission, $data);
@@ -322,12 +401,12 @@ if (isPost()) {
                 } else {
                     // ── SINGLE MISSION ───────────────────────────────────────────────
                     $sql = "INSERT INTO missions
-                            (title, description, mission_type_id, department_id, branch_id, location, location_details,
+                            (title, description, banner_image, mission_type_id, department_id, branch_id, location, location_details,
                              latitude, longitude, start_datetime, end_datetime, requirements, notes,
                              is_urgent, is_special_mission, is_locked, is_training, show_in_ops, status, responsible_user_id, created_by, created_at, updated_at)
                             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())";
                     $newId = dbInsert($sql, [
-                        $data['title'], $data['description'], $data['mission_type_id'], $data['department_id'], $data['branch_id'],
+                        $data['title'], $data['description'], $data['banner_image'], $data['mission_type_id'], $data['department_id'], $data['branch_id'],
                         $data['location'], $data['location_details'], $data['latitude'], $data['longitude'],
                         $data['start_datetime'], $data['end_datetime'], $data['requirements'], $data['notes'],
                         $data['is_urgent'], $data['is_special_mission'], $data['is_locked'], $data['is_training'], $data['show_in_ops'], $data['status'], $data['responsible_user_id'], $user['id']
@@ -419,7 +498,7 @@ include __DIR__ . '/includes/header.php';
 
 <?php if (isAdmin()) { include __DIR__ . '/includes/training-gate-banner.php'; } ?>
 
-<form method="post" action="">
+<form method="post" action="" enctype="multipart/form-data">
     <?= csrfField() ?>
     
     <div class="row">
@@ -439,7 +518,27 @@ include __DIR__ . '/includes/header.php';
                         <label for="description" class="form-label">Περιγραφή</label>
                         <textarea class="form-control summernote-basic" id="description" name="description"><?= h($mission['description'] ?? post('description')) ?></textarea>
                     </div>
-                    
+
+                    <div class="mb-3">
+                        <label for="banner_image" class="form-label">Αφίσα / Banner Αποστολής</label>
+                        <?php $existingBannerPath = !empty($mission['banner_image']) ? __DIR__ . '/uploads/mission-banners/' . $mission['banner_image'] : null; ?>
+                        <?php if ($existingBannerPath && file_exists($existingBannerPath)): ?>
+                            <div class="mb-2">
+                                <img src="<?= BASE_URL ?>/uploads/mission-banners/<?= h($mission['banner_image']) ?>?t=<?= filemtime($existingBannerPath) ?>"
+                                     alt="" class="rounded border d-block" style="max-width:100%;max-height:150px;object-fit:cover;">
+                                <div class="form-check mt-2">
+                                    <input class="form-check-input" type="checkbox" id="delete_banner_image" name="delete_banner_image" value="1">
+                                    <label class="form-check-label" for="delete_banner_image">Διαγραφή τρέχουσας αφίσας</label>
+                                </div>
+                            </div>
+                        <?php endif; ?>
+                        <input type="file" class="form-control" id="banner_image" name="banner_image" accept="image/jpeg,image/png,image/gif,image/webp">
+                        <div class="form-text">
+                            Προαιρετικό. Εμφανίζεται ως μικρό εικονίδιο στη λίστα αποστολών και ως banner στη σελίδα της αποστολής — γίνεται αυτόματα resize ώστε να χωράει όμορφα.
+                            <?php if (!$isEdit): ?>Δεν ισχύει όταν δημιουργείτε σειρά επαναλαμβανόμενων αποστολών.<?php endif; ?>
+                        </div>
+                    </div>
+
                     <div class="row">
                         <div class="col-md-6 mb-3">
                             <label for="mission_type_id" class="form-label">Τύπος Αποστολής</label>
