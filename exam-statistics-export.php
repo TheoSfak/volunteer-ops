@@ -21,8 +21,8 @@ $examParams = [];
 $quizParams = [];
 
 if ($filterYear !== 'all') {
-    $examFilters[] = "YEAR(u.created_at) = ?";
-    $quizFilters[] = "YEAR(u.created_at) = ?";
+    $examFilters[] = "u.cohort_year = ?";
+    $quizFilters[] = "u.cohort_year = ?";
     $examParams[] = $filterYear;
     $quizParams[] = $filterYear;
 }
@@ -59,7 +59,7 @@ $quizWhere = !empty($quizFilters) ? ' AND ' . implode(' AND ', $quizFilters) : '
 $query = "
     SELECT 
         u.name as volunteer_name,
-        YEAR(u.created_at) as cohort_year,
+        u.cohort_year as cohort_year,
         'Διαγώνισμα' as type,
         te.title as exam_title,
         tc.name as category_name,
@@ -83,7 +83,7 @@ if ($filterType === 'quizzes') {
     $query = "
         SELECT 
             u.name as volunteer_name,
-            YEAR(u.created_at) as cohort_year,
+            u.cohort_year as cohort_year,
             'Κουίζ' as type,
             tq.title as exam_title,
             tc.name as category_name,
@@ -107,7 +107,7 @@ if ($filterType === 'quizzes') {
     UNION ALL
     SELECT 
         u.name as volunteer_name,
-        YEAR(u.created_at) as cohort_year,
+        u.cohort_year as cohort_year,
         'Κουίζ' as type,
         tq.title as exam_title,
         tc.name as category_name,
@@ -166,7 +166,7 @@ fputcsvSafe($output, [
 foreach ($results as $row) {
     fputcsvSafe($output, [
         $row['volunteer_name'],
-        $row['cohort_year'] ?? 'Χωρίς Χρονιά',
+        cohortLabel($row['cohort_year']) ?? 'Χωρίς Χρονιά',
         $row['type'],
         $row['exam_title'],
         $row['category_name'],

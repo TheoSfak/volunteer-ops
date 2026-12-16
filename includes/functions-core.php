@@ -306,6 +306,99 @@ function isRescuer($user = null) {
 }
 
 /**
+ * "Σειρά 2025-26" label for a cohort_year (η σχολή ξεκινάει τον Οκτώβριο
+ * εκείνης της χρονιάς). Null αν δεν υπάρχει cohort_year.
+ */
+function cohortLabel($cohortYear) {
+    if (empty($cohortYear)) {
+        return null;
+    }
+    $cohortYear = (int) $cohortYear;
+    return 'Σειρά ' . $cohortYear . '-' . substr((string) ($cohortYear + 1), 2, 2);
+}
+
+/**
+ * Προαπαιτούμενα ολοκλήρωσης δοκιμασίας για έναν δόκιμο διασώστη: παρουσίες
+ * αποστολών + ώρες Τ.Ε.Π. έναντι των στόχων στο Settings → Προαπαιτούμενα.
+ * Ίδιες queries με το profile.php (δεν τις ξαναγράφουμε εκεί) — μία πηγή
+ * αλήθειας ώστε profile.php, volunteer-view.php και τα badges λιστών να
+ * δείχνουν πάντα το ίδιο ποσοστό/αποτέλεσμα.
+ */
+function getTraineeCompletionStatus($userId, $user = null) {
+    if ($user === null) {
+        $user = dbFetchOne("SELECT * FROM users WHERE id = ?", [$userId]);
+    }
+    $schoolFallbackTypeId = defaultSchoolTrainingMissionTypeId($user);
+    $effectiveMissionType = effectiveMissionTypeSql($schoolFallbackTypeId);
+    $currentYear = date('Y');
+
+    $attTypeIds = getAttendanceMissionTypeIds();
+    $attPlaceholders = implode(',', array_fill(0, count($attTypeIds), '?'));
+    $attendance = (int) dbFetchValue(
+        "SELECT COUNT(DISTINCT m.id)
+         FROM participation_requests pr
+         JOIN shifts s ON pr.shift_id = s.id
+         JOIN missions m ON s.mission_id = m.id
+         WHERE pr.volunteer_id = ? AND pr.attended = 1 AND pr.is_training = 0
+         AND YEAR(m.start_datetime) = ?
+         AND $effectiveMissionType IN ($attPlaceholders)",
+        array_merge([$userId, $currentYear], $attTypeIds)
+    );
+    $attendanceGoal = (int) getSetting('prereq_attendance_goal', '10');
+
+    $tepHours = (float) dbFetchValue(
+        "SELECT COALESCE(SUM(
+            CASE WHEN pr.actual_hours IS NOT NULL THEN pr.actual_hours
+            ELSE TIMESTAMPDIFF(HOUR, s.start_time, s.end_time) END
+        ), 0)
+        FROM participation_requests pr
+        JOIN shifts s ON pr.shift_id = s.id
+        JOIN missions m ON s.mission_id = m.id
+        WHERE pr.volunteer_id = ? AND pr.status = ? AND pr.attended = 1 AND pr.is_training = 0
+          AND $effectiveMissionType = ?",
+        [$userId, PARTICIPATION_APPROVED, getTepMissionTypeId()]
+    );
+    $tepGoal = (int) getSetting('prereq_tep_hours_goal', '40');
+
+    return [
+        'attendance' => $attendance,
+        'attendance_goal' => $attendanceGoal,
+        'tep_hours' => $tepHours,
+        'tep_goal' => $tepGoal,
+        'meets_prereqs' => $attendance >= $attendanceGoal && $tepHours >= $tepGoal,
+    ];
+}
+
+/**
+ * Cohort badge για λίστες: δείχνει σε ποια σειρά ανήκει ο εθελοντής και, αν
+ * είναι ακόμα δόκιμος, αν έχει ήδη καλύψει τα προαπαιτούμενα ολοκλήρωσης —
+ * αυτό ξεχωρίζει οπτικά τις 2 ταυτόχρονες σειρές (Οκτώβριος-Δεκέμβριος): η
+ * νέα σειρά "σε εξέλιξη" vs η περσινή "ολοκλήρωσε, εκκρεμεί προαγωγή".
+ * $completion: αποτέλεσμα getTraineeCompletionStatus(), null αν δεν έχει
+ * υπολογιστεί (π.χ. ο εθελοντής δεν είναι TRAINEE_RESCUER).
+ */
+function cohortStatusBadge($cohortYear, $volunteerType, $completion = null) {
+    $label = cohortLabel($cohortYear);
+    if ($label === null) {
+        return '';
+    }
+    if ($volunteerType !== VTYPE_TRAINEE) {
+        return ' <span class="badge bg-secondary">' . h($label) . '</span>';
+    }
+    if ($completion && $completion['meets_prereqs']) {
+        return ' <span class="badge bg-warning text-dark" title="Κάλυψε τις προϋποθέσεις ολοκλήρωσης — εκκρεμεί προαγωγή σε Διασώστη">'
+             . h($label) . ' · ολοκλήρωσε, εκκρεμεί προαγωγή</span>';
+    }
+    $pct = '';
+    if ($completion) {
+        $attPct = $completion['attendance_goal'] > 0 ? min(100, round($completion['attendance'] / $completion['attendance_goal'] * 100)) : 0;
+        $tepPct = $completion['tep_goal'] > 0 ? min(100, round($completion['tep_hours'] / $completion['tep_goal'] * 100)) : 0;
+        $pct = ' · ' . $attPct . '% παρ. / ' . $tepPct . '% Τ.Ε.Π.';
+    }
+    return ' <span class="badge bg-info" title="Σε εξέλιξη">' . h($label) . $pct . '</span>';
+}
+
+/**
  * CSRF token generation
  */
 function csrfToken() {

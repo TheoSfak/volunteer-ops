@@ -76,43 +76,21 @@ $effectiveMissionType = effectiveMissionTypeSql($schoolFallbackTypeId);
 
 // Mission attendance for current year (only Υγειονομική + Διασωστική count)
 $currentYear = date('Y');
-$attTypeIds = getAttendanceMissionTypeIds();
-$attPlaceholders = implode(',', array_fill(0, count($attTypeIds), '?'));
-$missionAttendance = (int) dbFetchValue(
-    "SELECT COUNT(DISTINCT m.id)
-     FROM participation_requests pr
-     JOIN shifts s ON pr.shift_id = s.id
-     JOIN missions m ON s.mission_id = m.id
-     WHERE pr.volunteer_id = ? AND pr.attended = 1 AND pr.is_training = 0
-     AND YEAR(m.start_datetime) = ?
-     AND $effectiveMissionType IN ($attPlaceholders)",
-    array_merge([$user['id'], $currentYear], $attTypeIds)
-);
-$attendanceGoal = (int) getSetting('prereq_attendance_goal', '10');
+
+// Παρουσίες + ώρες Τ.Ε.Π. — ίδιος υπολογισμός με getTraineeCompletionStatus()
+// (includes/functions-core.php), ώστε profile.php, volunteer-view.php και τα
+// cohort badges των λιστών να δείχνουν πάντα το ίδιο ποσοστό/αποτέλεσμα.
+$completion = getTraineeCompletionStatus($user['id'], $user);
+$missionAttendance = $completion['attendance'];
+$attendanceGoal = $completion['attendance_goal'];
 $attendancePct = $attendanceGoal > 0 ? min(100, round(($missionAttendance / $attendanceGoal) * 100)) : 0;
 $attendanceColor = $missionAttendance >= $attendanceGoal ? 'success' : ($missionAttendance >= 7 ? 'info' : ($missionAttendance >= 4 ? 'warning' : 'danger'));
 
 // Τ.Ε.Π. hours (only for TRAINEE_RESCUER)
-$tepHours = 0;
-$tepGoal = (int) getSetting('prereq_tep_hours_goal', '40');
-$tepPct = 0;
-$tepColor = 'danger';
-if (isTraineeRescuer()) {
-    $tepHours = (float) dbFetchValue(
-        "SELECT COALESCE(SUM(
-            CASE WHEN pr.actual_hours IS NOT NULL THEN pr.actual_hours
-            ELSE TIMESTAMPDIFF(HOUR, s.start_time, s.end_time) END
-        ), 0)
-        FROM participation_requests pr
-        JOIN shifts s ON pr.shift_id = s.id
-        JOIN missions m ON s.mission_id = m.id
-        WHERE pr.volunteer_id = ? AND pr.status = ? AND pr.attended = 1 AND pr.is_training = 0
-          AND $effectiveMissionType = ?",
-        [$user['id'], PARTICIPATION_APPROVED, getTepMissionTypeId()]
-    );
-    $tepPct = $tepGoal > 0 ? min(100, round(($tepHours / $tepGoal) * 100)) : 0;
-    $tepColor = $tepHours >= $tepGoal ? 'success' : ($tepHours >= 25 ? 'info' : ($tepHours >= 10 ? 'warning' : 'danger'));
-}
+$tepHours = isTraineeRescuer() ? $completion['tep_hours'] : 0;
+$tepGoal = $completion['tep_goal'];
+$tepPct = $tepGoal > 0 ? min(100, round(($tepHours / $tepGoal) * 100)) : 0;
+$tepColor = $tepHours >= $tepGoal ? 'success' : ($tepHours >= 25 ? 'info' : ($tepHours >= 10 ? 'warning' : 'danger'));
 
 // Educational missions (only for RESCUER)
 $eduMissions = 0;

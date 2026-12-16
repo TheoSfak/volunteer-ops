@@ -673,7 +673,12 @@ include __DIR__ . '/includes/header.php';
                         </td>
                         <td class="text-center" data-label="Χρονιά">
                             <?php if ($v['cohort_year']): ?>
-                                <span class="badge bg-secondary"><?= (int)$v['cohort_year'] ?></span>
+                                <?php
+                                    $vCompletion = ($v['volunteer_type'] ?? VTYPE_RESCUER) === VTYPE_TRAINEE
+                                        ? getTraineeCompletionStatus((int) $v['id'], $v)
+                                        : null;
+                                ?>
+                                <?= trim(cohortStatusBadge($v['cohort_year'], $v['volunteer_type'] ?? VTYPE_RESCUER, $vCompletion)) ?>
                             <?php else: ?>
                                 <span class="text-muted">—</span>
                             <?php endif; ?>

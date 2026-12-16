@@ -597,7 +597,7 @@ $greekMonths = ['Ιαν','Φεβ','Μαρ','Απρ','Μάι','Ιούν','Ιού�
             <select name="cohort_year" class="form-select form-select-sm">
                 <option value="">Όλες</option>
                 <?php foreach ($cohortYears as $cy): ?>
-                <option value="<?= h($cy['cohort_year']) ?>" <?= $cohortYear == $cy['cohort_year'] ? 'selected' : '' ?>><?= h($cy['cohort_year']) ?></option>
+                <option value="<?= h($cy['cohort_year']) ?>" <?= $cohortYear == $cy['cohort_year'] ? 'selected' : '' ?>><?= h(cohortLabel($cy['cohort_year'])) ?></option>
                 <?php endforeach; ?>
             </select>
         </div>

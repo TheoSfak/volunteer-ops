@@ -13,11 +13,13 @@ $searchTerm = get('search', '');
 $page = max(1, (int)get('page', 1));
 $perPage = 50;
 
-// Get available years from user created_at (cohort_year column does not exist)
+// Get available σειρές from the real cohort_year column (not created_at —
+// that's when the account row was made, not which training cohort the
+// volunteer belongs to, and gave wrong/misleading groupings).
 $availableYears = dbFetchAll("
-    SELECT DISTINCT YEAR(created_at) as cohort_year 
-    FROM users 
-    WHERE created_at IS NOT NULL 
+    SELECT DISTINCT cohort_year
+    FROM users
+    WHERE cohort_year IS NOT NULL
     ORDER BY cohort_year DESC
 ");
 
@@ -32,8 +34,8 @@ $examParams = [];
 $quizParams = [];
 
 if ($filterYear !== 'all') {
-    $examFilters[] = "YEAR(u.created_at) = ?";
-    $quizFilters[] = "YEAR(u.created_at) = ?";
+    $examFilters[] = "u.cohort_year = ?";
+    $quizFilters[] = "u.cohort_year = ?";
     $examParams[] = $filterYear;
     $quizParams[] = $filterYear;
 }
@@ -80,7 +82,7 @@ $examQuery = "
         'EXAM' as attempt_type,
         u.id as user_id,
         u.name as user_name,
-        NULL as cohort_year,
+        u.cohort_year as cohort_year,
         te.id as exam_id,
         te.title as exam_title,
         NULL as quiz_id,
@@ -106,7 +108,7 @@ $quizQuery = "
         'QUIZ' as attempt_type,
         u.id as user_id,
         u.name as user_name,
-        NULL as cohort_year,
+        u.cohort_year as cohort_year,
         NULL as exam_id,
         NULL as exam_title,
         tq.id as quiz_id,
@@ -259,7 +261,7 @@ include __DIR__ . '/includes/header.php';
                     <option value="all" <?= $filterYear === 'all' ? 'selected' : '' ?>>Όλες οι Χρονιές</option>
                     <?php foreach ($availableYears as $y): ?>
                         <option value="<?= h($y['cohort_year']) ?>" <?= $filterYear == $y['cohort_year'] ? 'selected' : '' ?>>
-                            <?= h($y['cohort_year']) ?>
+                            <?= h(cohortLabel($y['cohort_year'])) ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
@@ -372,7 +374,7 @@ include __DIR__ . '/includes/header.php';
                                         <?php endif; ?>
                                         <?= h($scorer['user_name']) ?>
                                         <?php if ($scorer['cohort_year']): ?>
-                                            <small class="text-muted">(<?= $scorer['cohort_year'] ?>)</small>
+                                            <small class="text-muted">(<?= h(cohortLabel($scorer['cohort_year'])) ?>)</small>
                                         <?php endif; ?>
                                     </div>
                                     <small class="text-muted"><?= h($scorer['title']) ?></small>
@@ -406,7 +408,7 @@ include __DIR__ . '/includes/header.php';
                                         <?php endif; ?>
                                         <?= h($fastest['user_name']) ?>
                                         <?php if ($fastest['cohort_year']): ?>
-                                            <small class="text-muted">(<?= $fastest['cohort_year'] ?>)</small>
+                                            <small class="text-muted">(<?= h(cohortLabel($fastest['cohort_year'])) ?>)</small>
                                         <?php endif; ?>
                                     </div>
                                     <small class="text-muted"><?= h($fastest['title']) ?> - <?= $fastest['percentage'] ?>%</small>
@@ -442,7 +444,7 @@ include __DIR__ . '/includes/header.php';
                                         <?php endif; ?>
                                         <?= h($eagle['user_name']) ?>
                                         <?php if ($eagle['cohort_year']): ?>
-                                            <small class="text-muted">(<?= $eagle['cohort_year'] ?>)</small>
+                                            <small class="text-muted">(<?= h(cohortLabel($eagle['cohort_year'])) ?>)</small>
                                         <?php endif; ?>
                                     </div>
                                     <small class="text-muted">
@@ -493,7 +495,7 @@ include __DIR__ . '/includes/header.php';
                                         <?= h($result['user_name']) ?>
                                     </a>
                                 </td>
-                                <td data-label="Χρονιά"><?= $result['cohort_year'] ? h($result['cohort_year']) : '<span class="text-muted">-</span>' ?></td>
+                                <td data-label="Χρονιά"><?= $result['cohort_year'] ? h(cohortLabel($result['cohort_year'])) : '<span class="text-muted">-</span>' ?></td>
                                 <td data-label="Τύπος">
                                     <?php if ($result['attempt_type'] === 'EXAM'): ?>
                                         <span class="badge bg-warning">Διαγώνισμα</span>
