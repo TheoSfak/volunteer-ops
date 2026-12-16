@@ -1011,6 +1011,8 @@ if (isLoggedIn()) {
             }
             .mobile-cards-container .mobile-card-actions {
                 display: flex;
+                flex-wrap: wrap;
+                align-items: center;
                 gap: 0.5rem;
                 margin-top: 0.5rem;
                 padding-top: 0.5rem;
@@ -1018,6 +1020,28 @@ if (isLoggedIn()) {
             }
             .mobile-cards-container .mobile-card-actions .btn {
                 flex: 1;
+            }
+            /* The global .btn rule above (line ~493) sets a comfortable
+               tap-target padding, but it ties in specificity with Bootstrap's
+               own .btn-sm and comes later in the cascade — so it was winning
+               over .btn-sm's compact padding here, making these "small"
+               buttons render full-size. With 2-3 of them plus a status badge
+               in one row, that's wide enough to overflow a phone screen and
+               cut the last one off. Restore the actual Bootstrap .btn-sm
+               sizing, scoped to this row only. */
+            .mobile-cards-container .mobile-card-actions .btn-sm {
+                padding: 0.25rem 0.5rem;
+                font-size: 0.8rem;
+            }
+            /* A status badge mixed into this row (e.g. «Εγκεκριμένη» next to a
+               Προβολή/Αντικατάσταση button pair) is not a .btn, so it never got
+               flex:1 — but as a flex item it still defaulted to align-items:
+               stretch, which stretched its box to the row's height and left its
+               text sitting at the top instead of centered. Keep it at its own
+               natural size and vertically centered instead. */
+            .mobile-cards-container .mobile-card-actions .badge {
+                flex: 0 0 auto;
+                align-self: center;
             }
             .mobile-cards-container .mobile-card-header {
                 display: flex;
