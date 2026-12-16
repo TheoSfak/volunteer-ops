@@ -6,10 +6,11 @@
  * with HTTP Range support so <video> seeking/scrubbing and the download link both
  * work. Mirrors mission-photo-view.php's secure-serve pattern.
  *
- * Gated to $canManageWarRoom - the same tier that can see the media zip
+ * Gated via canViewMissionMedia() - the same tier that can see the media zip
  * download - not just system admins: generating/replacing it is admin-only
  * (mission-highlight-video.php), but watching/downloading the result is for
- * anyone who already manages this mission's War Room.
+ * anyone who already manages this mission's War Room, or a custom role
+ * explicitly granted mission_media_view.
  */
 
 require_once __DIR__ . '/bootstrap.php';
@@ -35,8 +36,8 @@ if ($mission['status'] === STATUS_OPEN && empty($mission['show_in_ops'])) {
     exit(t('common.not_found'));
 }
 
-$canManageWarRoom = canManageActionRoom($mission['responsible_user_id'] ? (int) $mission['responsible_user_id'] : null, $userId);
-if (!$canManageWarRoom) {
+$canViewMedia = canViewMissionMedia($mission['responsible_user_id'] ? (int) $mission['responsible_user_id'] : null, $userId);
+if (!$canViewMedia) {
     http_response_code(403);
     exit(t('common.no_access'));
 }

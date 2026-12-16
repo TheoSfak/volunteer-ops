@@ -12,10 +12,12 @@
  * MediaRecorder could produce it, WebM otherwise. This file only stores it
  * and answers status/delete - it does no rendering of its own.
  *
- * action=status (GET) - anyone with $canManageWarRoom (same tier as the media
- *   zip download) may check/see the current video.
+ * action=status (GET) and action=media-list (GET) - anyone canViewMissionMedia()
+ *   allows (same tier as the media zip download: command staff, or a custom
+ *   role explicitly granted mission_media_view) may check/see the current
+ *   video and browse what it could be built from.
  * action=upload (POST, multipart) and action=delete (POST) - system admins
- *   only ($canManageWarRoom && isSystemAdmin(), mirroring war-room.php's
+ *   only ($canViewMedia && isSystemAdmin(), mirroring war-room.php's
  *   war-room-scenario.js gate), since generating/replacing/removing it is the
  *   locked-in admin-only action, not just viewing it.
  *
@@ -48,8 +50,12 @@ if ($mission['status'] === STATUS_OPEN && empty($mission['show_in_ops'])) {
     exit;
 }
 
-$canManageWarRoom = canManageActionRoom($mission['responsible_user_id'] ? (int) $mission['responsible_user_id'] : null, $userId);
-if (!$canManageWarRoom) {
+// canViewMissionMedia() (not canManageActionRoom() directly): lets a custom
+// role explicitly granted mission_media_view through to 'status'/'media-list'
+// below too. Harmless for the write actions further down - those stay behind
+// their own isSystemAdmin() check regardless of what passes this gate.
+$canViewMedia = canViewMissionMedia($mission['responsible_user_id'] ? (int) $mission['responsible_user_id'] : null, $userId);
+if (!$canViewMedia) {
     echo json_encode(['ok' => false, 'error' => t('wr.access_denied')]);
     exit;
 }

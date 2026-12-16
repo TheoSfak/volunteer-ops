@@ -3799,6 +3799,26 @@ function canManageActionRoom(?int $responsibleUserId, int $userId): bool {
 }
 
 /**
+ * Read-only media access for a mission's War Room gallery, ZIP download and
+ * highlight video playback - everything canManageActionRoom() already
+ * permits, PLUS a plain volunteer account whose custom role was explicitly
+ * granted mission_media_view (v3.532.0, mission-media.php's cross-mission
+ * hub). Unlike canManageActionRoom(), this one is NOT limited to admin
+ * accounts: it grants no Action Room command power at all, only viewing or
+ * downloading media someone already captured, so there is nothing here for an
+ * admin to additionally lock down per-mission the way canManageActionRoom()
+ * does via responsible_user_id. External/guest accounts stay hard-excluded,
+ * same reasoning as canManageActionRoom(). Every upload/delete/generate
+ * action stays on its own stricter gate (isSystemAdmin() or the uploader) -
+ * this function is only ever a second, wider OR on top of a *viewing* check.
+ */
+function canViewMissionMedia(?int $responsibleUserId, int $userId): bool {
+    if (canManageActionRoom($responsibleUserId, $userId)) return true;
+    if (isExternalGuest()) return false;
+    return hasPagePermission('mission_media_view');
+}
+
+/**
  * The account types that count as administrators for the Action Room. Pure on
  * purpose (a role string in, a bool out), so the rule has one definition that
  * canManageActionRoom(), canManageAnyActionRoom(), filterActionRoomManagers()

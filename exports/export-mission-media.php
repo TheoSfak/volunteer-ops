@@ -5,11 +5,11 @@
  * Bundles every field photo/video a mission's War Room has collected into one
  * ZIP, named after the mission and its day, so command staff can hand the
  * whole set to the family/authorities or archive it without opening each
- * item one at a time from the gallery. Command-staff only ($canManageWarRoom,
- * same gate exports/export-mission-geo.php uses) - not every approved
- * participant, since this is a bulk pull of everyone's field media, including
- * anything flagged as sensitive enough to need staff-only handling elsewhere
- * in the Action Room.
+ * item one at a time from the gallery. Command staff, or a custom role
+ * explicitly granted mission_media_view ($canViewMedia, canViewMissionMedia())
+ * - not every approved participant, since this is a bulk pull of everyone's
+ * field media, including anything flagged as sensitive enough to need
+ * staff-only handling elsewhere in the Action Room.
  *
  * Only the full files (mission_photos.stored_name) go in - thumbnails/poster
  * frames exist purely to make the on-screen gallery light to load and have
@@ -44,15 +44,20 @@ if ($mission['status'] === STATUS_OPEN && empty($mission['show_in_ops'])) {
     redirect('dashboard.php');
 }
 
-$canManageWarRoom = canManageActionRoom($mission['responsible_user_id'] ? (int) $mission['responsible_user_id'] : null, (int) $user['id']);
+// canViewMissionMedia() (not canManageActionRoom() directly): mission-media.php's
+// hub links straight here for a mission_media_view custom role too - a
+// read-only grant with no other Action Room standing.
+$canViewMedia = canViewMissionMedia($mission['responsible_user_id'] ? (int) $mission['responsible_user_id'] : null, (int) $user['id']);
 // Closed/completed sends command staff to the read-only archive page
 // (war-room.php itself redirects there for them - see its own STATUS_CLOSED/
 // STATUS_COMPLETED check), so any error below needs to bounce back to
-// whichever of the two pages actually has this button.
-$backPage = in_array($mission['status'], [STATUS_CLOSED, STATUS_COMPLETED], true)
-    ? 'mission-archive.php?id=' . $missionId
-    : 'war-room.php?id=' . $missionId;
-if (!$canManageWarRoom) {
+// whichever of the two pages actually has this button. A mission_media_view-only
+// volunteer has no War Room/archive standing at all, so falls back to the
+// mission hub itself rather than a page that would just redirect them away.
+$backPage = canManageActionRoom($mission['responsible_user_id'] ? (int) $mission['responsible_user_id'] : null, (int) $user['id'])
+    ? (in_array($mission['status'], [STATUS_CLOSED, STATUS_COMPLETED], true) ? 'mission-archive.php?id=' . $missionId : 'war-room.php?id=' . $missionId)
+    : 'mission-media.php';
+if (!$canViewMedia) {
     setFlash('error', t('wr.access_denied'));
     redirect($backPage);
 }

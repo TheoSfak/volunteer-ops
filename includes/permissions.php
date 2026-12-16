@@ -35,6 +35,7 @@ function getPermissionMap(): array {
             ['slug' => 'missions_manage',    'label' => 'Διαχείριση Αποστολών',                 'icon' => 'bi-flag',             'description' => 'Δημιουργία, επεξεργασία, αλλαγή κατάστασης, διαγραφή αποστολών'],
             ['slug' => 'shifts_manage',      'label' => 'Διαχείριση Βάρδιων',                  'icon' => 'bi-clock',            'description' => 'Δημιουργία βαρδιών, έγκριση/απόρριψη συμμετοχών'],
             ['slug' => 'tasks_manage',       'label' => 'Δημιουργία Εργασιών',                 'icon' => 'bi-list-task',        'description' => 'Δημιουργία & ανάθεση εργασιών'],
+            ['slug' => 'mission_media_view', 'label' => 'Πολυμέσα Αποστολών',                  'icon' => 'bi-camera-reels',     'description' => 'Προβολή συλλογής φωτογραφιών/βίντεο αποστολών, λήψη ZIP & προβολή βίντεο highlight (όχι οι υπόλοιπες δυνατότητες του Action Room)'],
         ],
         'Εθελοντές' => [
             ['slug' => 'volunteers_view',    'label' => 'Προβολή Προφίλ Εθελοντών',            'icon' => 'bi-person-badge',     'description' => 'Ανάγνωση προφίλ & εγγράφων (implied από volunteers_manage)'],

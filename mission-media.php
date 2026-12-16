@@ -11,12 +11,16 @@
  * mission-highlight-video.php, mission-highlight-video-view.php) rather than
  * duplicating their access checks.
  *
- * Same admin-account gate as canManageActionRoom()/canManageAnyActionRoom():
- * only a system/department/branch admin account ever reaches this page, and
- * each mission on it is restricted further to one that account could actually
- * manage (mirrors canManageActionRoom(): sitewide missions_manage, or being
- * that mission's own Υπεύθυνος), plus the same department/branch and Τ.Ε.Π.
- * scoping missions.php applies.
+ * Gated via canViewMissionMedia(): every system/department/branch admin
+ * account reaches this page (same as the War Room media it links out to),
+ * PLUS any volunteer whose custom role was explicitly granted
+ * mission_media_view in role-form.php - a read-only grant, no Action Room
+ * command power. An admin account sees every mission it could manage
+ * (mirrors canManageActionRoom(): sitewide missions_manage, or being that
+ * mission's own Υπεύθυνος); a mission_media_view-only volunteer sees every
+ * mission in scope instead, since they have no responsible_user_id
+ * relationship to narrow by. Both are further scoped by the same
+ * department/branch and Τ.Ε.Π. rules missions.php applies.
  */
 
 require_once __DIR__ . '/bootstrap.php';
@@ -25,7 +29,8 @@ requireLogin();
 $user = getCurrentUser();
 $userId = (int) $user['id'];
 
-if (!isActionRoomAdminAccount()) {
+$hasMediaOnlyAccess = !isActionRoomAdminAccount() && hasPagePermission('mission_media_view');
+if (!isActionRoomAdminAccount() && !$hasMediaOnlyAccess) {
     setFlash('error', t('wr.access_denied'));
     redirect('dashboard.php');
 }
@@ -43,7 +48,10 @@ $onlyMedia = get('only_media') !== '0';
 $page = max(1, (int) get('page', 1));
 $perPage = 20;
 
-$canSeeAllMissions = hasPagePermission('missions_manage');
+// A mission_media_view grant carries no responsible_user_id concept at all
+// (it is not an Action Room role), so it always sees every mission in scope,
+// same as sitewide missions_manage - there is nothing narrower to apply it to.
+$canSeeAllMissions = hasPagePermission('missions_manage') || $hasMediaOnlyAccess;
 
 $where = [
     'm.deleted_at IS NULL',
@@ -205,7 +213,15 @@ include __DIR__ . '/includes/header.php';
                 <div class="card-body d-flex flex-column">
                     <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
                         <div>
+                            <?php /* A mission_media_view-only viewer has no Action Room standing on
+                                      any mission here (that's what put them on this page at all), so
+                                      the War Room/archive link would only bounce them with an access-
+                                      denied flash - plain text instead. */ ?>
+                            <?php if ($hasMediaOnlyAccess): ?>
+                            <span class="fw-semibold"><?= h($m['title']) ?></span>
+                            <?php else: ?>
                             <a href="<?= h($detailUrl) ?>" class="fw-semibold text-decoration-none"><?= h($m['title']) ?></a>
+                            <?php endif; ?>
                             <div class="text-muted small"><?= h(date('d/m/Y', strtotime($m['start_datetime']))) ?></div>
                         </div>
                         <span class="badge <?= $badge['class'] ?>"><?= h($badge['label']) ?></span>
@@ -244,7 +260,7 @@ include __DIR__ . '/includes/header.php';
                                     data-mm-video="<?= (int) $m['id'] ?>" data-mm-title="<?= h($m['title']) ?>">
                                 <i class="bi bi-play-circle-fill"></i>
                             </button>
-                            <?php else: ?>
+                            <?php elseif (!$hasMediaOnlyAccess): ?>
                             <a href="<?= h($detailUrl) ?>" class="btn btn-sm btn-outline-secondary" title="<?= h(t('mission_media.video_generate_title')) ?>">
                                 <i class="bi bi-film"></i>
                             </a>

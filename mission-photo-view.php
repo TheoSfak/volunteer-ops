@@ -70,14 +70,17 @@ if ($mission['status'] === STATUS_OPEN && empty($mission['show_in_ops'])) {
     exit(t('common.not_found'));
 }
 
-$canManageWarRoom = canManageActionRoom($mission['responsible_user_id'] ? (int)$mission['responsible_user_id'] : null, (int)$userId);
+// canViewMissionMedia() (not canManageActionRoom() directly): mission-media.php's
+// hub links straight here for a mission_media_view custom role too, which has
+// no Action Room admin standing but is allowed to view this one file.
+$canViewMedia = canViewMissionMedia($mission['responsible_user_id'] ? (int)$mission['responsible_user_id'] : null, (int)$userId);
 $isApprovedParticipant = (bool) dbFetchValue(
     "SELECT COUNT(*) FROM participation_requests pr
      JOIN shifts s ON s.id = pr.shift_id
      WHERE s.mission_id = ? AND pr.volunteer_id = ? AND pr.status = ?",
     [$mission['id'], $userId, PARTICIPATION_APPROVED]
 );
-if (!$canManageWarRoom && !$isApprovedParticipant) {
+if (!$canViewMedia && !$isApprovedParticipant) {
     http_response_code(403);
     exit(t('common.no_access'));
 }
