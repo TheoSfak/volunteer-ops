@@ -39,6 +39,9 @@ if (!isset($missionNotifyShowToggle)) {
 $missionNotifyPositions = dbFetchAll(
     "SELECT id, name FROM volunteer_positions WHERE is_active = 1 ORDER BY name"
 );
+$missionNotifyCohortYears = dbFetchAll(
+    "SELECT DISTINCT cohort_year FROM users WHERE cohort_year IS NOT NULL ORDER BY cohort_year DESC"
+);
 ?>
 <?php if ($missionNotifyShowToggle): ?>
 <!-- Notify toggle -->
@@ -109,9 +112,21 @@ $missionNotifyPositions = dbFetchAll(
     </div>
     <div id="vtypesGroup" class="ps-3 d-none">
         <div class="form-check form-check-sm">
-            <input class="form-check-input" type="checkbox" name="notify_vtypes[]" value="TRAINEE_RESCUER" id="vtypeTrainee">
+            <input class="form-check-input" type="checkbox" name="notify_vtypes[]" value="TRAINEE_RESCUER" id="vtypeTrainee"
+                   onchange="toggleTraineeCohort(this.checked)">
             <label class="form-check-label" for="vtypeTrainee">Εκπαιδευόμενοι Εθελοντές</label>
         </div>
+        <?php if (!empty($missionNotifyCohortYears)): ?>
+        <div id="traineeCohortGroup" class="ps-3 mb-2 d-none">
+            <label class="form-label small text-muted mb-1">Σειρά (προαιρετικό — μόνο φετινοί ή μόνο περσινοί δόκιμοι)</label>
+            <select name="notify_trainee_cohort_year" class="form-select form-select-sm">
+                <option value="">Όλες οι σειρές</option>
+                <?php foreach ($missionNotifyCohortYears as $cy): ?>
+                <option value="<?= h($cy['cohort_year']) ?>"><?= h(cohortLabel($cy['cohort_year'])) ?></option>
+                <?php endforeach; ?>
+            </select>
+        </div>
+        <?php endif; ?>
         <div class="form-check form-check-sm">
             <input class="form-check-input" type="checkbox" name="notify_vtypes[]" value="RESCUER" id="vtypeRescuer">
             <label class="form-check-label" for="vtypeRescuer">Εθελοντές Διασώστες</label>
@@ -157,5 +172,9 @@ function toggleTargetGroups() {
     document.getElementById('vtypesGroup').classList.toggle('d-none', target !== 'vtypes');
     var pg = document.getElementById('positionsGroup');
     if (pg) pg.classList.toggle('d-none', target !== 'positions');
+}
+function toggleTraineeCohort(checked) {
+    var cg = document.getElementById('traineeCohortGroup');
+    if (cg) cg.classList.toggle('d-none', !checked);
 }
 </script>

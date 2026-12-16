@@ -751,10 +751,30 @@ function getMissionNotifyRecipients(array $post): array {
     } elseif ($notifyTarget === 'vtypes' && !empty($post['notify_vtypes'])) {
         $allowedVtypes = [VTYPE_TRAINEE, VTYPE_RESCUER];
         $vtypes = array_values(array_filter((array)$post['notify_vtypes'], fn($v) => in_array($v, $allowedVtypes)));
+        // Trainees only: an optional cohort_year narrows to just one σειρά
+        // (e.g. only this year's new trainees, or only last year's — the two
+        // overlap Oct-Dec) without excluding RESCUER rows picked alongside,
+        // which have no cohort_year of their own.
+        $cohortYear = (int) ($post['notify_trainee_cohort_year'] ?? 0);
         if (!empty($vtypes)) {
-            $placeholders  = implode(',', array_fill(0, count($vtypes), '?'));
-            $whereFilter  .= " AND volunteer_type IN ($placeholders)";
-            $filterParams  = $vtypes;
+            if ($cohortYear > 0 && in_array(VTYPE_TRAINEE, $vtypes, true)) {
+                $vtypeConditions = [];
+                foreach ($vtypes as $vtype) {
+                    if ($vtype === VTYPE_TRAINEE) {
+                        $vtypeConditions[] = "(volunteer_type = ? AND cohort_year = ?)";
+                        $filterParams[] = VTYPE_TRAINEE;
+                        $filterParams[] = $cohortYear;
+                    } else {
+                        $vtypeConditions[] = "volunteer_type = ?";
+                        $filterParams[] = $vtype;
+                    }
+                }
+                $whereFilter .= " AND (" . implode(' OR ', $vtypeConditions) . ")";
+            } else {
+                $placeholders  = implode(',', array_fill(0, count($vtypes), '?'));
+                $whereFilter  .= " AND volunteer_type IN ($placeholders)";
+                $filterParams  = $vtypes;
+            }
         }
     } elseif ($notifyTarget === 'positions' && !empty($post['notify_positions'])) {
         $positions = array_values(array_filter(array_map('intval', (array)$post['notify_positions']), fn($p) => $p > 0));
@@ -776,7 +796,13 @@ function getMissionNotifyRecipients(array $post): array {
         $roleLabels = array_map(fn($r) => ROLE_LABELS[$r] ?? $r, $roles);
         $targetLabel = implode(', ', $roleLabels);
     } elseif ($notifyTarget === 'vtypes' && !empty($vtypes)) {
-        $vtypeLabels = array_map(fn($v) => VOLUNTEER_TYPE_LABELS[$v] ?? $v, $vtypes);
+        $vtypeLabels = array_map(function ($v) use ($cohortYear) {
+            $label = VOLUNTEER_TYPE_LABELS[$v] ?? $v;
+            if ($v === VTYPE_TRAINEE && $cohortYear > 0) {
+                $label .= ' (' . cohortLabel($cohortYear) . ')';
+            }
+            return $label;
+        }, $vtypes);
         $targetLabel = implode(', ', $vtypeLabels);
     } elseif ($notifyTarget === 'positions' && !empty($positions)) {
         $posPh = implode(',', array_fill(0, count($positions), '?'));

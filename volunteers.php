@@ -23,6 +23,7 @@ $guestKind = $isGuestTab ? get('guest_kind', '') : '';
 // Filters
 $search = get('search', '');
 $volunteerType = get('volunteer_type', '');
+$cohortYear = get('cohort_year', '');
 $departmentId = get('department_id', '');
 $warehouseId = get('warehouse_id', '');
 $status = get('status', '');
@@ -57,6 +58,11 @@ if ($search) {
 if ($volunteerType) {
     $where[] = "u.volunteer_type = ?";
     $params[] = $volunteerType;
+}
+
+if ($cohortYear) {
+    $where[] = "u.cohort_year = ?";
+    $params[] = $cohortYear;
 }
 
 if ($departmentId) {
@@ -154,6 +160,10 @@ $volunteers = dbFetchAll(
 
 // Get departments for filter
 $departments = dbFetchAll("SELECT id, name FROM departments ORDER BY name");
+
+// Get σειρές (cohort years) for filter — lets the admin tell last year's
+// trainees apart from this year's new ones when both are TRAINEE_RESCUER.
+$cohortYears = dbFetchAll("SELECT DISTINCT cohort_year FROM users WHERE cohort_year IS NOT NULL ORDER BY cohort_year DESC");
 
 // Get warehouses for filter
 $warehouses = dbFetchAll("SELECT id, name FROM departments WHERE has_inventory = 1 AND is_active = 1 ORDER BY name");
@@ -511,6 +521,17 @@ include __DIR__ . '/includes/header.php';
                     <?php endforeach; ?>
                 </select>
             </div>
+            <?php if (!empty($cohortYears)): ?>
+            <div class="col-md-2">
+                <label class="form-label">Σειρά</label>
+                <select name="cohort_year" class="form-select">
+                    <option value="">Όλες</option>
+                    <?php foreach ($cohortYears as $cy): ?>
+                        <option value="<?= h($cy['cohort_year']) ?>" <?= $cohortYear == $cy['cohort_year'] ? 'selected' : '' ?>><?= h(cohortLabel($cy['cohort_year'])) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <?php endif; ?>
             <?php endif; ?>
             <?php if ($isGuestTab): ?>
             <div class="col-md-2">
@@ -599,7 +620,7 @@ include __DIR__ . '/includes/header.php';
                     <i class="bi bi-search me-1"></i>Αναζήτηση
                 </button>
             </div>
-            <?php if ($search || $volunteerType || $departmentId || $warehouseId || $skillId || $guestKind || $dogHandler): ?>
+            <?php if ($search || $volunteerType || $cohortYear || $departmentId || $warehouseId || $skillId || $guestKind || $dogHandler): ?>
             <div class="col-md-1 d-flex align-items-end">
                 <a href="volunteers.php" class="btn btn-outline-secondary w-100" title="Καθαρισμός φίλτρων">
                     <i class="bi bi-x-lg"></i>
