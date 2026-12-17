@@ -55,6 +55,22 @@ function livekitDroneRoomName(int $droneId): string {
 }
 
 /**
+ * Technical detail from the most recent failed livekitCreateIngress()/
+ * livekitDeleteIngress() call (HTTP code, curl transport error, or response
+ * body) — settings.php's drone management is system-admin-only, so it is
+ * safe to append this to the generic flash error: it is otherwise only
+ * visible in the server's error_log, which an admin reporting a production
+ * failure has no easy way to reach.
+ */
+function livekitLastErrorDetail(?string $set = null): string {
+    static $detail = '';
+    if ($set !== null) {
+        $detail = $set;
+    }
+    return $detail;
+}
+
+/**
  * Creates a permanent RTMP Ingress bound to one drone's room. Called once,
  * from settings.php, when a drone is added — never per-mission, never per
  * live session. Returns null on any failure (unconfigured LiveKit, or the
@@ -97,21 +113,39 @@ function livekitCreateIngress(string $roomName, string $identity, string $name):
     ]);
     $body = curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
     curl_close($ch);
 
     if ($code !== 200) {
-        error_log('livekitCreateIngress failed (' . $code . '): ' . $body);
+        $detail = $curlErr !== '' ? $curlErr : 'HTTP ' . $code . ': ' . substr((string) $body, 0, 300);
+        error_log('livekitCreateIngress failed (' . $code . '): ' . ($curlErr !== '' ? $curlErr : $body));
+        livekitLastErrorDetail($detail);
         return null;
     }
     $decoded = json_decode((string) $body, true);
-    if (!is_array($decoded) || empty($decoded['ingressId']) || empty($decoded['url']) || empty($decoded['streamKey'])) {
+    // Twirp's JSON encoding of a protobuf response is not guaranteed to be
+    // camelCase in every LiveKit server build — accept either casing rather
+    // than assume one, so a real success is never mistaken for a failure.
+    $ingressId = is_array($decoded) ? ($decoded['ingressId'] ?? $decoded['ingress_id'] ?? null) : null;
+    $streamKey = is_array($decoded) ? ($decoded['streamKey'] ?? $decoded['stream_key'] ?? null) : null;
+    $url       = is_array($decoded) ? ($decoded['url'] ?? null) : null;
+    if (empty($ingressId) || empty($url) || empty($streamKey)) {
         error_log('livekitCreateIngress: unexpected response shape: ' . $body);
+        livekitLastErrorDetail('unexpected response shape: ' . substr((string) $body, 0, 300));
+        // A 200 response means CreateIngress ran on LiveKit's side — the
+        // Ingress object may genuinely exist even though we failed to
+        // recognise its shape here. Leaving it would silently consume the
+        // project's concurrent-Ingress quota on every such failure, with
+        // no ingressId on our side to ever clean it up afterwards.
+        if (!empty($ingressId)) {
+            livekitDeleteIngress((string) $ingressId);
+        }
         return null;
     }
     return [
-        'ingressId' => (string) $decoded['ingressId'],
-        'url'       => (string) $decoded['url'],
-        'streamKey' => (string) $decoded['streamKey'],
+        'ingressId' => (string) $ingressId,
+        'url'       => (string) $url,
+        'streamKey' => (string) $streamKey,
     ];
 }
 
@@ -132,9 +166,12 @@ function livekitDeleteIngress(string $ingressId): bool {
     ]);
     $body = curl_exec($ch);
     $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
     curl_close($ch);
     if ($code !== 200) {
-        error_log('livekitDeleteIngress failed (' . $code . '): ' . $body);
+        $detail = $curlErr !== '' ? $curlErr : 'HTTP ' . $code . ': ' . substr((string) $body, 0, 300);
+        error_log('livekitDeleteIngress failed (' . $code . '): ' . ($curlErr !== '' ? $curlErr : $body));
+        livekitLastErrorDetail($detail);
         return false;
     }
     return true;

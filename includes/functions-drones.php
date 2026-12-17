@@ -31,6 +31,18 @@ function reactivateDrone(int $id): void {
 }
 
 /**
+ * The generic "ingress failed" flash with the technical detail appended,
+ * for a createDrone()/rotateDroneKey() failure. Safe to show in full: this
+ * whole flow is system-admin-only (settings.php), and otherwise the detail
+ * is visible only in the server's error_log, which an admin reporting a
+ * production failure has no easy way to reach.
+ */
+function droneIngressErrorMessage(): string {
+    $detail = livekitLastErrorDetail();
+    return $detail !== '' ? t('drone.ingress_failed') . ' (' . $detail . ')' : t('drone.ingress_failed');
+}
+
+/**
  * Provisions a brand-new drone: inserts the row, then calls LiveKit once to
  * create its permanent Ingress and stores the returned URL/key. If the
  * Ingress call fails, the drone row is deleted again rather than left with
@@ -57,7 +69,7 @@ function createDrone(string $name, ?string $model, int $createdBy): array {
     $ingress = livekitCreateIngress(livekitDroneRoomName($id), 'drone' . $id, $name);
     if ($ingress === null) {
         dbExecute("DELETE FROM drones WHERE id = ?", [$id]);
-        return ['ok' => false, 'error' => t('drone.ingress_failed')];
+        return ['ok' => false, 'error' => droneIngressErrorMessage()];
     }
 
     dbExecute(
@@ -85,7 +97,7 @@ function rotateDroneKey(int $id): array {
     }
     $ingress = livekitCreateIngress(livekitDroneRoomName($id), 'drone' . $id, $drone['name']);
     if ($ingress === null) {
-        return ['ok' => false, 'error' => t('drone.ingress_failed')];
+        return ['ok' => false, 'error' => droneIngressErrorMessage()];
     }
     dbExecute(
         "UPDATE drones SET livekit_ingress_id = ?, livekit_rtmp_url = ?, livekit_stream_key = ? WHERE id = ?",
