@@ -4086,6 +4086,51 @@ function captainBadgeHtml(?int $userId, bool $compact = false, ?string $lang = n
 }
 
 /**
+ * [userId => 'pilot'|'assistant'] for this mission only — unlike
+ * k9Handlers()/teamCaptains(), this is NOT an org-wide standing property: it
+ * is re-picked every mission on mission_teams.drone_pilot_id/
+ * drone_assistant_id (same lifecycle as leader_id). Request-scoped cache
+ * keyed by mission id, since a single request only ever renders one mission.
+ */
+function missionDroneRoles(int $missionId): array {
+    static $cache = [];
+    if (!isset($cache[$missionId])) {
+        $roles = [];
+        try {
+            $rows = dbFetchAll("SELECT drone_pilot_id, drone_assistant_id FROM mission_teams WHERE mission_id = ?", [$missionId]);
+            foreach ($rows as $row) {
+                if (!empty($row['drone_pilot_id'])) { $roles[(int) $row['drone_pilot_id']] = 'pilot'; }
+                if (!empty($row['drone_assistant_id'])) { $roles[(int) $row['drone_assistant_id']] = 'assistant'; }
+            }
+        } catch (Throwable $e) {
+            $roles = [];
+        }
+        $cache[$missionId] = $roles;
+    }
+    return $cache[$missionId];
+}
+
+/** 🚁 badge for this mission's drone pilot. Mirrors k9BadgeHtml()'s signature so it slots into the same call sites. */
+function dronePilotBadgeHtml(?int $userId, bool $compact = false, ?string $lang = null): string {
+    global $missionId; // every call site that already renders k9BadgeHtml() has $missionId in scope
+    if (!$userId || (missionDroneRoles((int) $missionId)[$userId] ?? null) !== 'pilot') {
+        return '';
+    }
+    $tooltip = t('drone.pilot_badge_tooltip', [], $lang);
+    return '<span class="drone-pilot-badge" title="' . h($tooltip) . '">🚁' . ($compact ? '' : ' ' . h(t('drone.pilot_label', [], $lang))) . '</span>';
+}
+
+/** 🧰 badge for this mission's drone assistant. */
+function droneAssistantBadgeHtml(?int $userId, bool $compact = false, ?string $lang = null): string {
+    global $missionId;
+    if (!$userId || (missionDroneRoles((int) $missionId)[$userId] ?? null) !== 'assistant') {
+        return '';
+    }
+    $tooltip = t('drone.assistant_badge_tooltip', [], $lang);
+    return '<span class="drone-assistant-badge" title="' . h($tooltip) . '">🧰' . ($compact ? '' : ' ' . h(t('drone.assistant_label', [], $lang))) . '</span>';
+}
+
+/**
  * Standalone, larger home-team flag+label badge — bigger/bolder sibling of
  * guestNameHtml()'s inline badge, for a spot (e.g. war-room.php's Ομάδες
  * Αποστολής leader line) that wants more visual weight. Deliberately still

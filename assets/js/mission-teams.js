@@ -195,6 +195,16 @@
             + (leader ? '' : `<option value="">${esc(t('teamsp.edit_leader_choose'))}</option>`)
             + members.map((person) => `<option value="${person.id}"${person.id === team.leader_id ? ' selected' : ''}>${esc(person.name)}</option>`).join('')
             + `</select></div>`
+            + `<div class="col-6 mt-2"><label class="form-label small fw-semibold mb-1" for="mtEditDronePilot${team.id}"><i class="bi bi-cpu text-primary me-1"></i>${esc(t('teamsp.edit_drone_pilot_label'))}</label>`
+            + `<select class="form-select form-select-sm" id="mtEditDronePilot${team.id}" name="drone_pilot_id">`
+            + `<option value="0">${esc(t('teamsp.edit_drone_pilot_choose'))}</option>`
+            + members.map((person) => `<option value="${person.id}"${person.id === team.drone_pilot_id ? ' selected' : ''}>${esc(person.name)}</option>`).join('')
+            + `</select></div>`
+            + `<div class="col-6 mt-2"><label class="form-label small fw-semibold mb-1" for="mtEditDroneAssistant${team.id}"><i class="bi bi-cpu me-1"></i>${esc(t('teamsp.edit_drone_assistant_label'))}</label>`
+            + `<select class="form-select form-select-sm" id="mtEditDroneAssistant${team.id}" name="drone_assistant_id">`
+            + `<option value="0">${esc(t('teamsp.edit_drone_assistant_choose'))}</option>`
+            + members.map((person) => `<option value="${person.id}"${person.id === team.drone_assistant_id ? ' selected' : ''}>${esc(person.name)}</option>`).join('')
+            + `</select></div>`
             + `<div class="col-7"><label class="form-label small fw-semibold mb-1" for="mtEditName${team.id}">${esc(t('teamsp.edit_name_label'))}</label>`
             + `<input type="text" class="form-control form-control-sm" id="mtEditName${team.id}" name="name" maxlength="20" value="${esc(team.codename)}" placeholder="${esc(t('teamsp.rename_placeholder'))}"></div>`
             + `<div class="col-5"><label class="form-label small fw-semibold mb-1" for="mtEditTransport${team.id}">${esc(t('teamsp.edit_transport_label'))}</label>`
@@ -506,6 +516,8 @@
                 name: form.elements.name.value,
                 leader_id: form.elements.leader_id.value || '0',
                 transport: form.elements.transport.value,
+                drone_pilot_id: form.elements.drone_pilot_id.value || '0',
+                drone_assistant_id: form.elements.drone_assistant_id.value || '0',
             });
             if (data && data.ok) editingTeamId = null;
         } else if (kind === 'new-team') {

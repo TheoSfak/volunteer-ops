@@ -5153,7 +5153,7 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
                             <?php endif; ?>
                             <div class="small mt-2">
                                 <?php foreach ($team['members'] as $member): ?>
-                                <span class="badge bg-light text-dark border me-1 mb-1<?= (int) $member['user_id'] === (int) $user['id'] ? ' wr-me-chip' : '' ?><?= empty($member['takes_part']) ? ' wr-no-gps-chip' : '' ?>"><?= empty($member['takes_part']) ? '' : '<i class="bi bi-geo-alt-fill text-primary me-1" title="' . h(t('gps_participant.tick_title')) . '"></i>' ?><?= guestNameHtml($member['name'], $member['is_external'], $member['home_team_name'], $member['home_team_color'], $member['guest_country_code']) ?><?= k9BadgeHtml((int) $member['user_id'], true) ?><?= captainBadgeHtml((int) $member['user_id'], true) ?><?= $member['user_id'] === $team['leader_id'] ? ' ⭐' : '' ?></span>
+                                <span class="badge bg-light text-dark border me-1 mb-1<?= (int) $member['user_id'] === (int) $user['id'] ? ' wr-me-chip' : '' ?><?= empty($member['takes_part']) ? ' wr-no-gps-chip' : '' ?>"><?= empty($member['takes_part']) ? '' : '<i class="bi bi-geo-alt-fill text-primary me-1" title="' . h(t('gps_participant.tick_title')) . '"></i>' ?><?= guestNameHtml($member['name'], $member['is_external'], $member['home_team_name'], $member['home_team_color'], $member['guest_country_code']) ?><?= k9BadgeHtml((int) $member['user_id'], true) ?><?= captainBadgeHtml((int) $member['user_id'], true) ?><?= dronePilotBadgeHtml((int) $member['user_id'], true) ?><?= droneAssistantBadgeHtml((int) $member['user_id'], true) ?><?= $member['user_id'] === $team['leader_id'] ? ' ⭐' : '' ?></span>
                                 <?php endforeach; ?>
                             </div>
                         </div>
@@ -5216,7 +5216,7 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
                 $isOnlineNow = in_array((int)$participant['volunteer_id'], $onlinePresenceIds, true) || $hasFreshPing;
                 ?>
                 <div class="list-group-item participant-row <?= $status === 'needs_help' ? 'needs-help' : '' ?><?= $takesPart ? '' : ' participant-no-gps' ?> d-flex justify-content-between align-items-center gap-2 flex-wrap" id="participant-row-<?= (int)$participant['volunteer_id'] ?>">
-                    <div><span id="presence-<?= (int)$participant['volunteer_id'] ?>" class="presence-dot <?= $isOnlineNow ? 'presence-online' : 'presence-offline' ?>" title="<?= $isOnlineNow ? t('common.online') : t('common.offline') ?>"></span><strong><?= guestNameHtml($participant['name'], (bool)$participant['is_external'], $participant['home_team_name'], $participant['home_team_color'], $participant['guest_country_code']) ?><?= k9BadgeHtml((int) $participant['volunteer_id']) ?><?= captainBadgeHtml((int) $participant['volunteer_id']) ?></strong><?= $maySeeVitals ? vitalsBadgeHtml($participantVitals, null, (int)$participant['volunteer_id']) : '' ?><?= ($maySeeVitals && $takesPart) ? '<span id="floor-badge-' . (int)$participant['volunteer_id'] . '" class="floor-chip d-none"></span>' : '' ?><?php if (isset($teamLabelByUserId[(int)$participant['volunteer_id']])): [$pBg, $pFg] = teamBadgeColors($teamColorByUserId[(int)$participant['volunteer_id']] ?? null); ?> <span class="badge roster-team-badge" style="background:<?= h($pBg) ?>;color:<?= h($pFg) ?>;"><?= h($teamLabelByUserId[(int)$participant['volunteer_id']]) ?></span><?php endif; ?><?php if (!empty($participant['phone']) && ($canManageWarRoom || ($myTeamId && ($teamIdByUserId[(int)$participant['volunteer_id']] ?? null) === $myTeamId))): ?><br><a href="tel:<?= h($participant['phone']) ?>" class="text-decoration-none"><i class="bi bi-telephone me-1"></i><?= h($participant['phone']) ?></a><?php endif; ?><br><small class="text-muted"><?= formatDateTime($participant['start_time']) ?> – <?= date('H:i', strtotime($participant['end_time'])) ?><span id="ping-time-<?= (int)$participant['volunteer_id'] ?>"><?= !$takesPart ? '' : ($participant['last_ping_at'] ? t('participants.last_ping_label', ['time' => formatDateTime($participant['last_ping_at'], 'H:i d/m/Y')]) : t('participants.no_ping')) ?></span><span id="ping-stale-<?= (int)$participant['volunteer_id'] ?>" class="text-warning <?= ($takesPart && !empty($participant['last_ping_at']) && $pingIsStaleByVolunteerId[(int)$participant['volunteer_id']]) ? '' : 'd-none' ?>" title="<?= t('participants.stale_ping_title') ?>"><i class="bi bi-exclamation-triangle-fill"></i><?= t('participants.stale_ping_suffix') ?></span> <span id="fatigue-badge-<?= (int)$participant['volunteer_id'] ?>" class="<?= $isCriticalFatigue ? 'text-danger' : 'text-warning' ?> <?= ($isFatigued && $takesPart) ? '' : 'd-none' ?>" title="<?= t('fatigue.tooltip') ?>"><i class="bi bi-clock-history"></i> <?= t('fatigue.badge_label', ['h' => $fatigueH, 'm' => $fatigueM]) ?></span><span id="gps-error-<?= (int)$participant['volunteer_id'] ?>" class="text-danger fw-bold <?= ($takesPart && !empty($participant['last_gps_error'])) ? '' : 'd-none' ?>"> · <i class="bi bi-slash-circle-fill"></i> <span class="gps-error-text"><?= ($takesPart && !empty($participant['last_gps_error'])) ? h(t('gps_error.row_' . $participant['last_gps_error']) . ($participant['last_gps_error_at'] ? ' ' . formatDateTime($participant['last_gps_error_at'], 'H:i') : '')) : '' ?></span></span><span id="no-gps-note-<?= (int)$participant['volunteer_id'] ?>" class="<?= $takesPart ? 'd-none' : '' ?>"> · <i class="bi bi-geo-alt-slash"></i> <?= t('gps_participant.row_off') ?></span></small></div>
+                    <div><span id="presence-<?= (int)$participant['volunteer_id'] ?>" class="presence-dot <?= $isOnlineNow ? 'presence-online' : 'presence-offline' ?>" title="<?= $isOnlineNow ? t('common.online') : t('common.offline') ?>"></span><strong><?= guestNameHtml($participant['name'], (bool)$participant['is_external'], $participant['home_team_name'], $participant['home_team_color'], $participant['guest_country_code']) ?><?= k9BadgeHtml((int) $participant['volunteer_id']) ?><?= captainBadgeHtml((int) $participant['volunteer_id']) ?><?= dronePilotBadgeHtml((int) $participant['volunteer_id']) ?><?= droneAssistantBadgeHtml((int) $participant['volunteer_id']) ?></strong><?= $maySeeVitals ? vitalsBadgeHtml($participantVitals, null, (int)$participant['volunteer_id']) : '' ?><?= ($maySeeVitals && $takesPart) ? '<span id="floor-badge-' . (int)$participant['volunteer_id'] . '" class="floor-chip d-none"></span>' : '' ?><?php if (isset($teamLabelByUserId[(int)$participant['volunteer_id']])): [$pBg, $pFg] = teamBadgeColors($teamColorByUserId[(int)$participant['volunteer_id']] ?? null); ?> <span class="badge roster-team-badge" style="background:<?= h($pBg) ?>;color:<?= h($pFg) ?>;"><?= h($teamLabelByUserId[(int)$participant['volunteer_id']]) ?></span><?php endif; ?><?php if (!empty($participant['phone']) && ($canManageWarRoom || ($myTeamId && ($teamIdByUserId[(int)$participant['volunteer_id']] ?? null) === $myTeamId))): ?><br><a href="tel:<?= h($participant['phone']) ?>" class="text-decoration-none"><i class="bi bi-telephone me-1"></i><?= h($participant['phone']) ?></a><?php endif; ?><br><small class="text-muted"><?= formatDateTime($participant['start_time']) ?> – <?= date('H:i', strtotime($participant['end_time'])) ?><span id="ping-time-<?= (int)$participant['volunteer_id'] ?>"><?= !$takesPart ? '' : ($participant['last_ping_at'] ? t('participants.last_ping_label', ['time' => formatDateTime($participant['last_ping_at'], 'H:i d/m/Y')]) : t('participants.no_ping')) ?></span><span id="ping-stale-<?= (int)$participant['volunteer_id'] ?>" class="text-warning <?= ($takesPart && !empty($participant['last_ping_at']) && $pingIsStaleByVolunteerId[(int)$participant['volunteer_id']]) ? '' : 'd-none' ?>" title="<?= t('participants.stale_ping_title') ?>"><i class="bi bi-exclamation-triangle-fill"></i><?= t('participants.stale_ping_suffix') ?></span> <span id="fatigue-badge-<?= (int)$participant['volunteer_id'] ?>" class="<?= $isCriticalFatigue ? 'text-danger' : 'text-warning' ?> <?= ($isFatigued && $takesPart) ? '' : 'd-none' ?>" title="<?= t('fatigue.tooltip') ?>"><i class="bi bi-clock-history"></i> <?= t('fatigue.badge_label', ['h' => $fatigueH, 'm' => $fatigueM]) ?></span><span id="gps-error-<?= (int)$participant['volunteer_id'] ?>" class="text-danger fw-bold <?= ($takesPart && !empty($participant['last_gps_error'])) ? '' : 'd-none' ?>"> · <i class="bi bi-slash-circle-fill"></i> <span class="gps-error-text"><?= ($takesPart && !empty($participant['last_gps_error'])) ? h(t('gps_error.row_' . $participant['last_gps_error']) . ($participant['last_gps_error_at'] ? ' ' . formatDateTime($participant['last_gps_error_at'], 'H:i') : '')) : '' ?></span></span><span id="no-gps-note-<?= (int)$participant['volunteer_id'] ?>" class="<?= $takesPart ? 'd-none' : '' ?>"> · <i class="bi bi-geo-alt-slash"></i> <?= t('gps_participant.row_off') ?></span></small></div>
                     <span class="badge <?= $status === 'needs_help' ? 'bg-danger' : ($status === 'on_site' ? 'bg-success' : ($status === 'on_way' ? 'bg-warning text-dark' : 'bg-secondary')) ?>" id="status-badge-<?= (int)$participant['volunteer_id'] ?>">
                         <?= $status === 'needs_help' ? t('status.badge_needs_help') : ($status === 'on_site' ? t('status.badge_on_site') : ($status === 'on_way' ? t('status.badge_on_way') : t('status.badge_none'))) ?>
                     </span>
@@ -7184,6 +7184,7 @@ const WR_BOOT = {
     pins: <?= json_encode($pins) ?>,
     k9Handlers: <?= json_encode(k9Handlers(), JSON_UNESCAPED_UNICODE) ?>,
     teamCaptains: <?= json_encode(teamCaptains(), JSON_UNESCAPED_UNICODE) ?>,
+    droneRoles: <?= json_encode(missionDroneRoles($missionId)) ?>,
     dispatches: <?= json_encode($dispatches) ?>,
     annotations: <?= json_encode($annotations) ?>,
     areas: <?= json_encode($areas) ?>,
@@ -7473,6 +7474,10 @@ let k9Handlers = WR_BOOT.k9Handlers;
 // polled-refresh shape as k9Handlers above. Deliberately unrelated to
 // team.leader_id (the existing per-mission Ομάδες Αποστολής leader star).
 let teamCaptains = WR_BOOT.teamCaptains;
+// This mission's drone pilot/assistant map, keyed by user id — unlike
+// k9Handlers/teamCaptains above this is per-mission, not org-wide, so it is
+// shipped once here and never refreshed from the poll.
+let droneRoles = WR_BOOT.droneRoles;
 let dispatches = WR_BOOT.dispatches;
 let annotations = WR_BOOT.annotations;
 let areas = WR_BOOT.areas;
@@ -9456,6 +9461,23 @@ function captainBadgeHtml(userId, compact) {
         : t('captain.badge_tooltip_no_team');
     return `<span class="captain-badge" title="${escapeHtml(tooltip)}"><i class="bi bi-star-fill"></i>${compact ? '' : ' ' + escapeHtml(t('captain.label'))}</span>`;
 }
+// Mirrors dronePilotBadgeHtml()/droneAssistantBadgeHtml() in
+// includes/functions-warroom.php. Reads the droneRoles map above, which —
+// unlike k9Handlers/teamCaptains — is per-mission (not org-wide), picked
+// fresh for this one mission's mission_teams.drone_pilot_id/
+// drone_assistant_id, the same lifecycle as leader_id (also boot-once here).
+function dronePilotBadgeHtml(userId, compact) {
+    if (userId === null || userId === undefined) return '';
+    if (droneRoles[String(userId)] !== 'pilot') return '';
+    const tooltip = t('drone.pilot_badge_tooltip');
+    return `<span class="drone-pilot-badge" title="${escapeHtml(tooltip)}">🚁${compact ? '' : ' ' + escapeHtml(t('drone.pilot_label'))}</span>`;
+}
+function droneAssistantBadgeHtml(userId, compact) {
+    if (userId === null || userId === undefined) return '';
+    if (droneRoles[String(userId)] !== 'assistant') return '';
+    const tooltip = t('drone.assistant_badge_tooltip');
+    return `<span class="drone-assistant-badge" title="${escapeHtml(tooltip)}">🧰${compact ? '' : ' ' + escapeHtml(t('drone.assistant_label'))}</span>`;
+}
 // Who is publishing live video right now, keyed by user id. Same
 // registry-refreshed-from-the-poll shape as k9Handlers/teamCaptains above,
 // and the reason is the same: the map popup is built in pure JS, so it needs
@@ -9527,7 +9549,7 @@ function teamRosterHtml(team) {
         // server-rendered version had would vanish five seconds later.
         const gpsClass = m.takes_part ? '' : ' wr-no-gps-chip';
         const gpsPin = m.takes_part ? `<i class="bi bi-geo-alt-fill text-primary me-1" title="${escapeHtml(t('gps_participant.tick_title'))}"></i>` : '';
-        return `<span class="badge bg-light text-dark border me-1 mb-1${meClass}${gpsClass}">${gpsPin}${guestNameHtml(m.name, m.is_external, m.home_team_name, mBg, mFg, m.guest_country_code)}${k9BadgeHtml(m.user_id, true)}${captainBadgeHtml(m.user_id, true)}${m.user_id === team.leader_id ? ' ⭐' : ''}</span>`;
+        return `<span class="badge bg-light text-dark border me-1 mb-1${meClass}${gpsClass}">${gpsPin}${guestNameHtml(m.name, m.is_external, m.home_team_name, mBg, mFg, m.guest_country_code)}${k9BadgeHtml(m.user_id, true)}${captainBadgeHtml(m.user_id, true)}${dronePilotBadgeHtml(m.user_id, true)}${droneAssistantBadgeHtml(m.user_id, true)}${m.user_id === team.leader_id ? ' ⭐' : ''}</span>`;
     }).join('') + '</div>';
     return html;
 }
@@ -9734,7 +9756,7 @@ function renderDispatches(items) {
         const donePhase = wrDonePhase(item.completed_ts, item.team_id, 'dispatch');
         if (donePhase === 'hidden') return;
         const acksHtml = item.acks.length
-            ? '<div class="small text-success mt-1">' + item.acks.map(a => `✅ ${a.team_label !== '—' ? escapeHtml(a.team_label) + ' — ' : ''}${guestNameHtml(a.user_name, a.is_external, a.home_team_name, a.home_team_color_bg, a.home_team_color_fg, a.guest_country_code)}${k9BadgeHtml(a.user_id, true)}${captainBadgeHtml(a.user_id, true)} (${a.time})`).join('<br>') + '</div>'
+            ? '<div class="small text-success mt-1">' + item.acks.map(a => `✅ ${a.team_label !== '—' ? escapeHtml(a.team_label) + ' — ' : ''}${guestNameHtml(a.user_name, a.is_external, a.home_team_name, a.home_team_color_bg, a.home_team_color_fg, a.guest_country_code)}${k9BadgeHtml(a.user_id, true)}${captainBadgeHtml(a.user_id, true)}${dronePilotBadgeHtml(a.user_id, true)}${droneAssistantBadgeHtml(a.user_id, true)} (${a.time})`).join('<br>') + '</div>'
             : '';
         const receiveHtml = item.can_receive
             ? `<br><button type="button" class="btn btn-sm btn-warning mt-1 dispatch-receive-btn" data-id="${item.id}"><i class="bi bi-flag me-1"></i>${t('banner.ack_btn')}</button>`
@@ -11309,7 +11331,7 @@ function renderRestrictedAreaBreachesList(items) {
             </div>`;
         return `
         <div class="border ${resolved ? 'border-secondary' : 'border-danger'} rounded p-2 mb-2${resolved ? ' opacity-75' : ''}">
-            <div><strong>${resolved ? '✅' : '⚠️'} ${b.team_label}</strong> — ${guestNameHtml(b.user_name, b.is_external, b.home_team_name, b.home_team_color_bg, b.home_team_color_fg, b.guest_country_code)}${k9BadgeHtml(b.user_id, true)}${captainBadgeHtml(b.user_id, true)}</div>
+            <div><strong>${resolved ? '✅' : '⚠️'} ${b.team_label}</strong> — ${guestNameHtml(b.user_name, b.is_external, b.home_team_name, b.home_team_color_bg, b.home_team_color_fg, b.guest_country_code)}${k9BadgeHtml(b.user_id, true)}${captainBadgeHtml(b.user_id, true)}${dronePilotBadgeHtml(b.user_id, true)}${droneAssistantBadgeHtml(b.user_id, true)}</div>
             <div class="small">${escapeHtml(b.area_label)}</div>
             <div class="text-muted" style="font-size:.75rem;">${b.created_at}${b.exited_at ? t('restricted_area.exited_at_prefix', {time: b.exited_at}) : t('restricted_area.still_inside')}${b.acknowledged_at ? t('sos.ack_at_prefix', {time: b.acknowledged_at}) : ''}</div>
             ${statusOrActions}
@@ -14679,7 +14701,7 @@ function buildPinMarker(pin, interactive = true) {
     // (depends on which render*() happened to run last that poll tick). A
     // volunteer's own live position should never be the one that silently
     // disappears underneath another marker.
-    const marker = L.marker([pin.lat, pin.lng], {icon, zIndexOffset: 1000}).bindPopup(`<strong>${guestNameHtml(pin.name, pin.is_external, pin.home_team_name, pin.home_team_color_bg, pin.home_team_color_fg, pin.guest_country_code)}${k9BadgeHtml(pin.user_id)}${captainBadgeHtml(pin.user_id)}${liveBadgeHtml(pin.user_id)}</strong>${teamLine}${teamEquipLine}${heartRateBlock}<br>${pin.time}${accuracyLine}${floorLine}${trackingLine}${statusLine ? '<br>' + statusLine : ''}${extraLine}${batteryLine}${fatigueLine}${navLine}`);
+    const marker = L.marker([pin.lat, pin.lng], {icon, zIndexOffset: 1000}).bindPopup(`<strong>${guestNameHtml(pin.name, pin.is_external, pin.home_team_name, pin.home_team_color_bg, pin.home_team_color_fg, pin.guest_country_code)}${k9BadgeHtml(pin.user_id)}${captainBadgeHtml(pin.user_id)}${dronePilotBadgeHtml(pin.user_id)}${droneAssistantBadgeHtml(pin.user_id)}${liveBadgeHtml(pin.user_id)}</strong>${teamLine}${teamEquipLine}${heartRateBlock}<br>${pin.time}${accuracyLine}${floorLine}${trackingLine}${statusLine ? '<br>' + statusLine : ''}${extraLine}${batteryLine}${fatigueLine}${navLine}`);
     // The team's name above the dot, so which team a position belongs to reads
     // off the map without a click. Not on the read-only Route Order composer
     // map (interactive=false), and a volunteer with no team has no name to
@@ -15567,8 +15589,8 @@ function renderMedia(items) {
         // than being the only identity shown. Teamless senders keep the old
         // single-line look, just their name, since there's no team to lead with.
         const whoBlock = m.team_label
-            ? `<div style="font-size:.85rem;font-weight:700;line-height:1.2;">${icon}${escapeHtml(m.team_label)}</div><div class="text-muted" style="font-size:.7rem;">${guestNameHtml(m.user_name, m.is_external, m.home_team_name, m.home_team_color_bg, m.home_team_color_fg, m.guest_country_code)}${k9BadgeHtml(m.user_id, true)}${captainBadgeHtml(m.user_id, true)}</div>`
-            : `<div class="fw-bold" style="font-size:.8rem;">${icon}${guestNameHtml(m.user_name, m.is_external, m.home_team_name, m.home_team_color_bg, m.home_team_color_fg, m.guest_country_code)}${k9BadgeHtml(m.user_id, true)}${captainBadgeHtml(m.user_id, true)}</div>`;
+            ? `<div style="font-size:.85rem;font-weight:700;line-height:1.2;">${icon}${escapeHtml(m.team_label)}</div><div class="text-muted" style="font-size:.7rem;">${guestNameHtml(m.user_name, m.is_external, m.home_team_name, m.home_team_color_bg, m.home_team_color_fg, m.guest_country_code)}${k9BadgeHtml(m.user_id, true)}${captainBadgeHtml(m.user_id, true)}${dronePilotBadgeHtml(m.user_id, true)}${droneAssistantBadgeHtml(m.user_id, true)}</div>`
+            : `<div class="fw-bold" style="font-size:.8rem;">${icon}${guestNameHtml(m.user_name, m.is_external, m.home_team_name, m.home_team_color_bg, m.home_team_color_fg, m.guest_country_code)}${k9BadgeHtml(m.user_id, true)}${captainBadgeHtml(m.user_id, true)}${dronePilotBadgeHtml(m.user_id, true)}${droneAssistantBadgeHtml(m.user_id, true)}</div>`;
         // Two-column grid (#mediaList below) leaves each card roughly half as
         // wide as before, so the footer stacks name-block over a
         // time+buttons row instead of the old side-by-side split, which
@@ -19563,7 +19585,7 @@ function renderShortageReports(items) {
         <div class="border rounded p-2 mb-2">
             <div><span class="badge bg-${sevColor[r.severity] || 'secondary'}">${r.severity_label}</span> <strong>${r.type_label}</strong> — ${escapeHtml(r.title)}</div>
             <div class="small mt-1">${escapeHtml(r.description)}</div>
-            <div class="text-muted" style="font-size:.75rem;">${guestNameHtml(r.reporter_name, r.is_external, r.home_team_name, r.home_team_color_bg, r.home_team_color_fg, r.guest_country_code)}${k9BadgeHtml(r.user_id, true)}${captainBadgeHtml(r.user_id, true)} (${escapeHtml(r.team_label)}) · ${r.created_at}${r.acknowledged_at ? t('shortage.seen_at_prefix', {time: r.acknowledged_at}) : ''}</div>
+            <div class="text-muted" style="font-size:.75rem;">${guestNameHtml(r.reporter_name, r.is_external, r.home_team_name, r.home_team_color_bg, r.home_team_color_fg, r.guest_country_code)}${k9BadgeHtml(r.user_id, true)}${captainBadgeHtml(r.user_id, true)}${dronePilotBadgeHtml(r.user_id, true)}${droneAssistantBadgeHtml(r.user_id, true)} (${escapeHtml(r.team_label)}) · ${r.created_at}${r.acknowledged_at ? t('shortage.seen_at_prefix', {time: r.acknowledged_at}) : ''}</div>
             ${r.acknowledged_at ? `<textarea class="form-control form-control-sm mt-1 shortage-note-input" data-report-id="${r.id}" rows="1" placeholder="${t('shortage.note_placeholder')}"></textarea>` : ''}
             <div class="mt-1 d-flex gap-1">${r.acknowledged_at
                 ? `<button type="button" class="btn btn-sm btn-success flex-fill shortage-resolve-btn" data-report-id="${r.id}">${t('shortage.resolve_btn')}</button>
@@ -19654,7 +19676,7 @@ function renderMissionIncidents(items) {
             <div><span class="badge bg-${sevColor[r.severity] || 'secondary'}">${r.severity_label}</span> <strong>${r.type_label}</strong> — ${escapeHtml(who)}</div>
             ${details ? `<div class="small mt-1">${escapeHtml(details)}</div>` : ''}
             ${r.notes ? `<div class="small fst-italic mt-1">"${escapeHtml(r.notes)}"</div>` : ''}
-            <div class="text-muted" style="font-size:.75rem;">${guestNameHtml(r.reporter_name, r.is_external, r.home_team_name, r.home_team_color_bg, r.home_team_color_fg, r.guest_country_code)}${k9BadgeHtml(r.user_id, true)}${captainBadgeHtml(r.user_id, true)} (${escapeHtml(r.team_label)}) · ${r.created_at}${r.acknowledged_at ? t('shortage.seen_at_prefix', {time: r.acknowledged_at}) : ''}</div>
+            <div class="text-muted" style="font-size:.75rem;">${guestNameHtml(r.reporter_name, r.is_external, r.home_team_name, r.home_team_color_bg, r.home_team_color_fg, r.guest_country_code)}${k9BadgeHtml(r.user_id, true)}${captainBadgeHtml(r.user_id, true)}${dronePilotBadgeHtml(r.user_id, true)}${droneAssistantBadgeHtml(r.user_id, true)} (${escapeHtml(r.team_label)}) · ${r.created_at}${r.acknowledged_at ? t('shortage.seen_at_prefix', {time: r.acknowledged_at}) : ''}</div>
             ${incidentRespondersHtml(r)}
             ${canManageIncidents && r.lat !== null && document.getElementById('dispatchMapModal')
                 ? `<button type="button" class="btn btn-sm btn-danger w-100 mt-1 incident-dispatch-btn" data-incident-id="${r.id}"><i class="bi bi-send-fill me-1"></i>${escapeHtml(t((r.responders || []).length ? 'incident.dispatch_another_btn' : 'incident.dispatch_btn'))}</button>`
@@ -21556,7 +21578,7 @@ function renderSosAlerts(items) {
     // this is a display-correctness note, not a security one.
     list.innerHTML = items.map(a => `
         <div class="border border-danger rounded p-2 mb-2">
-            <div><strong>🆘 ${a.team_label}</strong> — ${guestNameHtml(a.user_name, a.is_external, a.home_team_name, a.home_team_color_bg, a.home_team_color_fg, a.guest_country_code)}${k9BadgeHtml(a.user_id, true)}${captainBadgeHtml(a.user_id, true)}</div>
+            <div><strong>🆘 ${a.team_label}</strong> — ${guestNameHtml(a.user_name, a.is_external, a.home_team_name, a.home_team_color_bg, a.home_team_color_fg, a.guest_country_code)}${k9BadgeHtml(a.user_id, true)}${captainBadgeHtml(a.user_id, true)}${dronePilotBadgeHtml(a.user_id, true)}${droneAssistantBadgeHtml(a.user_id, true)}</div>
             <div class="text-muted" style="font-size:.75rem;">${a.created_at}${a.lat !== null ? ` · <a href="#" class="sos-locate-link" data-lat="${a.lat}" data-lng="${a.lng}">${t('sos.view_on_map')}</a>${accuracyInlineHtml(a.accuracy_m)}` : t('sos.no_gps')}${a.acknowledged_at ? t('sos.ack_at_prefix', {time: a.acknowledged_at}) : ''}</div>
             ${navigationBtnHtml(a.lat, a.lng, {block: true})}
             <div class="mt-1">${a.acknowledged_at
@@ -22592,7 +22614,7 @@ function renderVoiceMessages(items) {
     // team_label arrives already escaped server-side, same as the SOS list.
     list.innerHTML = items.map(v => `
         <div class="border border-danger rounded p-2 mb-2">
-            <div><strong>🔊 ${v.team_label}</strong> — ${guestNameHtml(v.user_name, v.is_external, v.home_team_name, v.home_team_color_bg, v.home_team_color_fg, v.guest_country_code)}${k9BadgeHtml(v.user_id, true)}${captainBadgeHtml(v.user_id, true)}</div>
+            <div><strong>🔊 ${v.team_label}</strong> — ${guestNameHtml(v.user_name, v.is_external, v.home_team_name, v.home_team_color_bg, v.home_team_color_fg, v.guest_country_code)}${k9BadgeHtml(v.user_id, true)}${captainBadgeHtml(v.user_id, true)}${dronePilotBadgeHtml(v.user_id, true)}${droneAssistantBadgeHtml(v.user_id, true)}</div>
             <div class="text-muted" style="font-size:.75rem;">${v.created_at}${v.duration_s ? ' · ' + t('voice.duration_s', {n: v.duration_s}) : ''}</div>
             <audio class="w-100 mt-1" style="height:36px;" controls preload="none" src="mission-voice-play.php?id=${v.id}"></audio>
             ${navigationBtnHtml(v.lat, v.lng, {block: true})}
@@ -28976,7 +28998,7 @@ window.addEventListener('online', () => { if (!document.hidden) restartPoll(); }
         const meta = document.createElement('div');
         meta.className = 'small d-flex align-items-center gap-1 ' + (msg.mine ? 'text-white-50' : 'text-muted');
         const metaText = document.createElement('span');
-        metaText.innerHTML = guestNameHtml(msg.name, msg.is_external, msg.home_team_name, msg.home_team_color_bg, msg.home_team_color_fg, msg.guest_country_code) + k9BadgeHtml(msg.user_id, true) + captainBadgeHtml(msg.user_id, true) + ' · ' + escapeHtml(msg.time);
+        metaText.innerHTML = guestNameHtml(msg.name, msg.is_external, msg.home_team_name, msg.home_team_color_bg, msg.home_team_color_fg, msg.guest_country_code) + k9BadgeHtml(msg.user_id, true) + captainBadgeHtml(msg.user_id, true) + dronePilotBadgeHtml(msg.user_id, true) + droneAssistantBadgeHtml(msg.user_id, true) + ' · ' + escapeHtml(msg.time);
         meta.appendChild(metaText);
         if (msg.can_delete) {
             const del = document.createElement('button');
