@@ -163,7 +163,9 @@ final class DashboardWidgetsSourceTest extends TestCase
     {
         $s = self::src();
         $start = strpos($s, '$subscriptionsExpiring = dbFetchAll(');
-        $end = strpos($s, '$stats = [', $start);
+        // Stop at the Πίσω στα Προαπαιτούμενα block (added after the subscriptions queries)
+        // so the slice covers only the subscriptions queries.
+        $end = strpos($s, '$currentYear = (int) date(\'Y\');', $start);
         $this->assertNotFalse($start);
         $this->assertNotFalse($end);
         $block = substr($s, $start, $end - $start);
@@ -187,5 +189,55 @@ final class DashboardWidgetsSourceTest extends TestCase
             $s,
             'badge must be bg-danger for <= 7 days and bg-warning otherwise'
         );
+    }
+
+    public function test_prereq_laggards_widget_exists_and_guards_the_tep_hours_sum(): void
+    {
+        $s = self::src();
+        $this->assertStringContainsString('data-widget-id="prereq-laggards"', $s);
+        $this->assertStringContainsString('HAVING attended <', $s);
+        $this->assertStringContainsString(
+            'CASE WHEN m.mission_type_id = ? THEN pr.actual_hours ELSE 0 END',
+            $s,
+            'the Τ.Ε.Π. hours SUM must be guarded by CASE, not filtered in the missions JOIN ON clause'
+        );
+    }
+
+    public function test_prereq_laggards_widget_sits_inside_the_is_admin_gate(): void
+    {
+        $s = self::src();
+        $gate = '<?php if (isAdmin()): ?>';
+
+        $containerPos = strpos($s, 'id="draggableWidgets"');
+        $this->assertNotFalse($containerPos);
+        $gateOpen = strrpos(substr($s, 0, $containerPos), $gate);
+        $this->assertNotFalse($gateOpen, '#draggableWidgets must be preceded by an isAdmin() gate');
+        $gateClose = self::matchingEndPos($s, $gateOpen);
+        $this->assertNotFalse($gateClose, 'the isAdmin() gate must have a matching endif');
+        $this->assertGreaterThan($containerPos, $gateClose, 'the isAdmin() gate must enclose #draggableWidgets');
+
+        $widgetPos = strpos($s, 'data-widget-id="prereq-laggards"');
+        $this->assertNotFalse($widgetPos);
+        $this->assertGreaterThan($gateOpen, $widgetPos, 'prereq widget must be inside the isAdmin() gate');
+        $this->assertLessThan($gateClose, $widgetPos, 'prereq widget must be inside the isAdmin() gate');
+    }
+
+    public function test_prereq_customize_checkbox_is_wrapped_in_its_own_is_admin_gate(): void
+    {
+        $s = self::src();
+        $gate = '<?php if (isAdmin()): ?>';
+
+        $checkboxPos = strpos($s, 'data-widget="prereq-laggards"');
+        $this->assertNotFalse($checkboxPos, 'customize-modal checkbox must exist');
+
+        $gateOpen = strrpos(substr($s, 0, $checkboxPos), $gate);
+        $this->assertNotFalse($gateOpen, 'customize-modal checkbox must be preceded by an isAdmin() gate');
+        $gateClose = self::matchingEndPos($s, $gateOpen);
+        $this->assertNotFalse($gateClose);
+        $this->assertGreaterThan($checkboxPos, $gateClose, 'checkbox must be inside its isAdmin() gate');
+
+        $gated = substr($s, $gateOpen, $gateClose - $gateOpen);
+        $this->assertStringNotContainsString('data-widget="monthly-trends"', $gated, 'the gate must wrap only the prereq checkbox, not the shared list');
+        $this->assertStringContainsString('</label>', $gated);
     }
 }

@@ -285,6 +285,53 @@ if (isAdmin()) {
         $userDeptParams
     );
 
+    // Πίσω στα Προαπαιτούμενα: who is below this year's attendance goal, and
+    // which trainee rescuers are below the Τ.Ε.Π. hours goal. Same settings
+    // and bucket thresholds the per-volunteer progress bars already use
+    // further down this file (volunteer branch) — this is their admin rollup.
+    $currentYear = (int) date('Y');
+    $attendanceGoal = (int) getSetting('prereq_attendance_goal', '10');
+    $tepGoal = (int) getSetting('prereq_tep_hours_goal', '40');
+
+    $prereqAttendanceLaggards = [];
+    if ($attendanceGoal > 0) {
+        $attTypeIds = getAttendanceMissionTypeIds();
+        $attPlaceholders = implode(',', array_fill(0, count($attTypeIds), '?'));
+        $prereqAttendanceLaggards = dbFetchAll(
+            "SELECT u.id, u.name, COUNT(DISTINCT m.id) AS attended
+             FROM users u
+             LEFT JOIN participation_requests pr ON pr.volunteer_id = u.id AND pr.attended = 1 AND pr.is_training = 0
+             LEFT JOIN shifts s ON s.id = pr.shift_id
+             LEFT JOIN missions m ON m.id = s.mission_id AND YEAR(m.start_datetime) = ? AND m.mission_type_id IN ($attPlaceholders)
+             WHERE u.role = ? AND u.is_active = 1 AND u.deleted_at IS NULL AND u.is_external = 0
+               $userDeptFilter
+             GROUP BY u.id, u.name
+             HAVING attended < ?
+             ORDER BY attended ASC
+             LIMIT 8",
+            array_merge([$currentYear], $attTypeIds, [ROLE_VOLUNTEER], $userDeptParams, [$attendanceGoal])
+        );
+    }
+
+    $prereqTepLaggards = [];
+    if ($tepGoal > 0) {
+        $prereqTepLaggards = dbFetchAll(
+            "SELECT u.id, u.name,
+                    COALESCE(SUM(CASE WHEN m.mission_type_id = ? THEN pr.actual_hours ELSE 0 END), 0) AS hours
+             FROM users u
+             LEFT JOIN participation_requests pr ON pr.volunteer_id = u.id AND pr.status = ? AND pr.attended = 1 AND pr.is_training = 0
+             LEFT JOIN shifts s ON s.id = pr.shift_id
+             LEFT JOIN missions m ON m.id = s.mission_id
+             WHERE u.role = ? AND u.volunteer_type = ? AND u.is_active = 1 AND u.deleted_at IS NULL AND u.is_external = 0
+               $userDeptFilter
+             GROUP BY u.id, u.name
+             HAVING hours < ?
+             ORDER BY hours ASC
+             LIMIT 8",
+            array_merge([getTepMissionTypeId(), PARTICIPATION_APPROVED, ROLE_VOLUNTEER, VTYPE_TRAINEE], $userDeptParams, [$tepGoal])
+        );
+    }
+
     $stats = [
         'missions_total' => dbFetchValue(
             "SELECT COUNT(*) FROM missions m WHERE start_datetime >= ? AND start_datetime < ? AND m.deleted_at IS NULL AND m.status != ? $departmentFilter",
@@ -2126,6 +2173,67 @@ $swapAwaitingMe = isAdmin()
             </div>
         </div>
     </div>
+
+    <!-- Πίσω στα Προαπαιτούμενα -->
+    <div class="widget-item mb-4" data-widget-id="prereq-laggards">
+        <div class="card ds-widget accent-amber h-100 draggable-card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5><i class="bi bi-flag-fill me-2" style="color:#d97706"></i>Πίσω στα Προαπαιτούμενα</h5>
+                <button class="btn btn-sm btn-link widget-toggle" onclick="toggleWidget(this)">
+                    <i class="bi bi-eye-slash"></i>
+                </button>
+            </div>
+            <div class="card-body">
+                <h6 class="text-muted small text-uppercase mb-2">Παρουσίες <?= $currentYear ?></h6>
+                <?php if ($attendanceGoal <= 0): ?>
+                    <p class="text-muted small mb-3">Ο στόχος παρουσιών είναι απενεργοποιημένος.</p>
+                <?php elseif (empty($prereqAttendanceLaggards)): ?>
+                    <p class="text-success small mb-3"><i class="bi bi-check-circle me-1"></i>Όλοι καλύπτουν τον στόχο.</p>
+                <?php else: ?>
+                    <div class="mb-3">
+                        <?php foreach ($prereqAttendanceLaggards as $lag):
+                            $lagAttended = (int) $lag['attended'];
+                            $lagPct = min(100, round(($lagAttended / $attendanceGoal) * 100));
+                            $lagColor = $lagAttended >= 7 ? 'info' : ($lagAttended >= 4 ? 'warning' : 'danger');
+                        ?>
+                            <a href="volunteer-view.php?id=<?= (int) $lag['id'] ?>" class="d-block text-decoration-none text-reset mb-2">
+                                <div class="d-flex justify-content-between small mb-1">
+                                    <span><?= h($lag['name']) ?></span>
+                                    <span class="text-muted"><?= $lagAttended ?> / <?= $attendanceGoal ?></span>
+                                </div>
+                                <div class="progress" style="height:6px">
+                                    <div class="progress-bar bg-<?= $lagColor ?>" style="width:<?= $lagPct ?>%"></div>
+                                </div>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+
+                <h6 class="text-muted small text-uppercase mb-2">Ώρες Τ.Ε.Π.</h6>
+                <?php if ($tepGoal <= 0): ?>
+                    <p class="text-muted small mb-0">Ο στόχος ωρών Τ.Ε.Π. είναι απενεργοποιημένος.</p>
+                <?php elseif (empty($prereqTepLaggards)): ?>
+                    <p class="text-success small mb-0"><i class="bi bi-check-circle me-1"></i>Όλοι καλύπτουν τον στόχο.</p>
+                <?php else: ?>
+                    <?php foreach ($prereqTepLaggards as $lag):
+                        $lagHours = (float) $lag['hours'];
+                        $lagPct = min(100, round(($lagHours / $tepGoal) * 100));
+                        $lagColor = $lagHours >= 25 ? 'info' : ($lagHours >= 10 ? 'warning' : 'danger');
+                    ?>
+                        <a href="volunteer-view.php?id=<?= (int) $lag['id'] ?>" class="d-block text-decoration-none text-reset mb-2">
+                            <div class="d-flex justify-content-between small mb-1">
+                                <span><?= h($lag['name']) ?></span>
+                                <span class="text-muted"><?= number_format($lagHours, 1) ?> / <?= $tepGoal ?> ώρες</span>
+                            </div>
+                            <div class="progress" style="height:6px">
+                                <div class="progress-bar bg-<?= $lagColor ?>" style="width:<?= $lagPct ?>%"></div>
+                            </div>
+                        </a>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
 </div>
 
 <style>
@@ -2479,6 +2587,15 @@ document.addEventListener('DOMContentLoaded', function() {
                         <div>
                             <i class="bi bi-cash-coin text-danger me-2"></i>
                             <strong>Συνδρομές προς λήξη</strong>
+                        </div>
+                    </label>
+                    <?php endif; ?>
+                    <?php if (isAdmin()): ?>
+                    <label class="list-group-item d-flex align-items-center">
+                        <input type="checkbox" class="form-check-input me-3" data-widget="prereq-laggards" checked>
+                        <div>
+                            <i class="bi bi-flag-fill text-warning me-2"></i>
+                            <strong>Πίσω στα Προαπαιτούμενα</strong>
                         </div>
                     </label>
                     <?php endif; ?>
