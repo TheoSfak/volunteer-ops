@@ -150,6 +150,19 @@ if ($action === 'viewer_token') {
         echo json_encode(['ok' => false, 'error' => t('live.no_view_permission')]);
         exit;
     }
+
+    $droneId = (int) post('drone_id');
+    if ($droneId > 0) {
+        $me = getCurrentUser();
+        $result = livekitDroneViewerToken($droneId, (string) ($me['name'] ?? 'command'));
+        if ($result === null) {
+            echo json_encode(['ok' => false, 'error' => t('live.not_configured')]);
+            exit;
+        }
+        echo json_encode(['ok' => true, 'url' => $result['url'], 'token' => $result['token'], 'room' => $result['room']]);
+        exit;
+    }
+
     if (!livekitConfigured()) {
         echo json_encode(['ok' => false, 'error' => t('live.not_configured')]);
         exit;
@@ -191,6 +204,30 @@ if ($action === 'release') {
 }
 
 if ($action === 'stop') {
+    $droneId = (int) post('drone_id');
+    if ($droneId > 0) {
+        if (!$canManageWarRoom) {
+            echo json_encode(['ok' => false, 'error' => t('live.no_stop_permission')]);
+            exit;
+        }
+        $session = dbFetchOne(
+            "SELECT id, status FROM drone_live_sessions WHERE drone_id = ? AND status <> 'ended' ORDER BY id DESC LIMIT 1",
+            [$droneId]
+        );
+        $kicked = true;
+        if ($session && $session['status'] === 'live') {
+            $kicked = livekitRemoveParticipantFromRoom(livekitDroneRoomName($droneId), 'drone' . $droneId);
+        }
+        if ($session) {
+            dbExecute(
+                "UPDATE drone_live_sessions SET status = 'ended', ended_at = NOW(), end_reason = 'command' WHERE id = ? AND status <> 'ended'",
+                [$session['id']]
+            );
+        }
+        echo json_encode($kicked ? ['ok' => true] : ['ok' => true, 'warning' => t('live.stop_unconfirmed')]);
+        exit;
+    }
+
     $streamId = (int) post('stream_id');
     $stream = dbFetchOne(
         "SELECT id, user_id, status FROM mission_live_streams WHERE id = ? AND mission_id = ?",

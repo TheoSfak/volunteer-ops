@@ -243,6 +243,21 @@ function livekitToken(
     );
 }
 
+/** Viewer-only token for a drone's own permanent room — command staff only, checked by the caller. */
+function livekitDroneViewerToken(int $droneId, string $displayName): ?array {
+    $creds = livekitCreds();
+    if ($creds === null) {
+        return null;
+    }
+    $room = livekitDroneRoomName($droneId);
+    $token = livekitBuildToken(
+        $creds['key'], $creds['secret'], 'cdrone' . $droneId, $displayName,
+        ['room' => $room, 'roomJoin' => true, 'canPublish' => false, 'canSubscribe' => true, 'canPublishData' => false],
+        3600
+    );
+    return ['url' => $creds['host'], 'token' => $token, 'room' => $room];
+}
+
 /**
  * The three publish profiles offered in settings.php.
  *
@@ -498,6 +513,31 @@ function livekitRemoveParticipant(int $missionId, string $identity): bool {
 
     if ($code !== 200) {
         error_log('livekitRemoveParticipant failed (' . $code . '): ' . ($err ?: $body));
+        return false;
+    }
+    return true;
+}
+
+/** Same as livekitRemoveParticipant() but for an arbitrary room name — used for a drone's own room. */
+function livekitRemoveParticipantFromRoom(string $room, string $identity): bool {
+    $creds = livekitCreds();
+    if ($creds === null) {
+        return false;
+    }
+    $token = livekitBuildToken($creds['key'], $creds['secret'], 'server', 'server', ['room' => $room, 'roomAdmin' => true], 60);
+    $ch = curl_init(livekitApiBase($creds['host']) . '/twirp/livekit.RoomService/RemoveParticipant');
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 5,
+        CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $token, 'Content-Type: application/json'],
+        CURLOPT_POSTFIELDS     => json_encode(['room' => $room, 'identity' => $identity]),
+    ]);
+    $body = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($code !== 200) {
+        error_log('livekitRemoveParticipantFromRoom failed (' . $code . '): ' . $body);
         return false;
     }
     return true;
