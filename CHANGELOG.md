@@ -2,7 +2,11 @@
 
 All notable changes to VolunteerOps.
 
-### v3.544.1 - 2026-12-17 (Latest)
+### v3.544.2 - 2026-12-17 (Latest)
+- Fix: drone Ingress creation kept failing after v3.544.1 and silently leaked real LiveKit Ingress objects (consuming the project's concurrent-Ingress quota) — the code only recognised camelCase response fields (`ingressId`/`streamKey`); now accepts either casing and best-effort deletes an Ingress it fails to recognise
+- Admin-only flash message now shows the real HTTP code/curl error/response body on an Ingress failure, instead of only a generic message
+
+### v3.544.1 - 2026-12-17
 - Fix: drone Ingress creation (Settings → Ζωντανή Μετάδοση) always failed against a real LiveKit Cloud project — the code called the wrong Twirp service name (`IngressService` instead of `Ingress`)
 
 ### v3.544.0 - 2026-12-17

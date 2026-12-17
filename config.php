@@ -11,7 +11,7 @@ if (!defined('VOLUNTEEROPS')) {
 
 // Application
 define('APP_NAME', 'VolunteerOps');
-define('APP_VERSION', '3.544.1');
+define('APP_VERSION', '3.544.2');
 define('DB_SCHEMA_VERSION', 232);
 
 // Android APK versionName, matching mobile-app/android/app/build.gradle.
