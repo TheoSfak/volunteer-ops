@@ -101,4 +101,91 @@ final class DashboardWidgetsSourceTest extends TestCase
         $this->assertStringContainsString('is_external = 0 AND u.is_mission_visitor = 0', $s);
         $this->assertStringContainsString("DATE_ADD(CURDATE(), INTERVAL 30 DAY)", $s);
     }
+
+    /** Byte offset of the <?php endif/endforeach/endwhile that closes the block opened at $openPos
+     *  (depth-aware, so nested blocks are skipped). Returns false when unmatched. */
+    private static function matchingEndPos(string $s, int $openPos): int|false
+    {
+        preg_match_all('/<\?php\s+(if\s*\(|foreach\s*\(|while\s*\(|end(?:if|foreach|while)\b)/', $s, $m, PREG_OFFSET_CAPTURE, $openPos);
+        $depth = 0;
+        foreach ($m[1] as [$token, $pos]) {
+            if (str_starts_with($token, 'end')) {
+                $depth--;
+                if ($depth === 0) {
+                    return $pos;
+                }
+            } else {
+                $depth++;
+            }
+        }
+        return false;
+    }
+
+    public function test_subscriptions_widget_markup_sits_inside_the_is_admin_gate(): void
+    {
+        $s = self::src();
+        $gate = '<?php if (isAdmin()): ?>';
+
+        $containerPos = strpos($s, 'id="draggableWidgets"');
+        $this->assertNotFalse($containerPos, '#draggableWidgets container must exist');
+        $gateOpen = strrpos(substr($s, 0, $containerPos), $gate);
+        $this->assertNotFalse($gateOpen, '#draggableWidgets must be preceded by an isAdmin() gate');
+        $gateClose = self::matchingEndPos($s, $gateOpen);
+        $this->assertNotFalse($gateClose, 'the isAdmin() gate must have a matching endif');
+        $this->assertGreaterThan($containerPos, $gateClose, 'the isAdmin() gate must enclose #draggableWidgets');
+
+        $widgetPos = strpos($s, 'data-widget-id="subscriptions-expiring"');
+        $this->assertNotFalse($widgetPos);
+        $this->assertGreaterThan($gateOpen, $widgetPos, 'subscriptions widget must be inside the isAdmin() gate');
+        $this->assertLessThan($gateClose, $widgetPos, 'subscriptions widget must be inside the isAdmin() gate');
+    }
+
+    public function test_subscriptions_customize_checkbox_is_wrapped_in_its_own_is_admin_gate(): void
+    {
+        $s = self::src();
+        $gate = '<?php if (isAdmin()): ?>';
+
+        $checkboxPos = strpos($s, 'data-widget="subscriptions-expiring"');
+        $this->assertNotFalse($checkboxPos, 'customize-modal checkbox must exist');
+
+        $gateOpen = strrpos(substr($s, 0, $checkboxPos), $gate);
+        $this->assertNotFalse($gateOpen, 'customize-modal checkbox must be preceded by an isAdmin() gate');
+        $gateClose = self::matchingEndPos($s, $gateOpen);
+        $this->assertNotFalse($gateClose);
+        $this->assertGreaterThan($checkboxPos, $gateClose, 'checkbox must be inside its isAdmin() gate');
+
+        $gated = substr($s, $gateOpen, $gateClose - $gateOpen);
+        $this->assertStringNotContainsString('data-widget="monthly-trends"', $gated, 'the gate must wrap only the subscriptions checkbox, not the shared list');
+        $this->assertStringContainsString('</label>', $gated);
+    }
+
+    public function test_subscriptions_queries_use_latest_subscription_correlated_subquery_and_dept_filter(): void
+    {
+        $s = self::src();
+        $start = strpos($s, '$subscriptionsExpiring = dbFetchAll(');
+        $end = strpos($s, '$stats = [', $start);
+        $this->assertNotFalse($start);
+        $this->assertNotFalse($end);
+        $block = substr($s, $start, $end - $start);
+
+        $this->assertSame(
+            2,
+            substr_count($block, 'ORDER BY vs2.expiry_date DESC, vs2.id DESC LIMIT 1'),
+            'both list and count queries must pick each user\'s latest subscription via the correlated subquery'
+        );
+        $this->assertStringNotContainsString('GROUP BY', $block, 'latest-subscription lookup must not use GROUP BY + MAX');
+        $this->assertStringNotContainsString('MAX(', $block, 'latest-subscription lookup must not use GROUP BY + MAX');
+        $this->assertSame(2, substr_count($block, '$userDeptFilter'), 'department filter must be applied in both queries');
+        $this->assertSame(2, substr_count($block, '$userDeptParams'), 'department params must be passed to both queries');
+    }
+
+    public function test_subscriptions_badge_buckets_seven_days_or_less_as_danger(): void
+    {
+        $s = self::src();
+        $this->assertStringContainsString(
+            "\$subBadgeClass = \$subDays <= 7 ? 'bg-danger' : 'bg-warning text-dark';",
+            $s,
+            'badge must be bg-danger for <= 7 days and bg-warning otherwise'
+        );
+    }
 }

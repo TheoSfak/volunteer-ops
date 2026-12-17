@@ -2473,6 +2473,7 @@ document.addEventListener('DOMContentLoaded', function() {
                         </div>
                     </label>
                     <?php endif; ?>
+                    <?php if (isAdmin()): ?>
                     <label class="list-group-item d-flex align-items-center">
                         <input type="checkbox" class="form-check-input me-3" data-widget="subscriptions-expiring" checked>
                         <div>
@@ -2480,6 +2481,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             <strong>Συνδρομές προς λήξη</strong>
                         </div>
                     </label>
+                    <?php endif; ?>
                 </div>
 
                 <h6 class="mb-3">Ρυθμίσεις</h6>
