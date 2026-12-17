@@ -335,6 +335,34 @@ if (isAdmin()) {
         );
     }
 
+    // Νέα Μέλη & Onboarding — two literal day-window constants (no new
+    // setting, per the design spec): 30 days = "recent", 14 days = "still
+    // settling in, not yet worth a follow-up".
+    $newMembersThreshold = date('Y-m-d H:i:s', strtotime('-30 days'));
+    $stuckThreshold = date('Y-m-d H:i:s', strtotime('-14 days'));
+    $newMembersRows = dbFetchAll(
+        "SELECT u.id, u.name, u.created_at,
+                EXISTS(SELECT 1 FROM participation_requests pr WHERE pr.volunteer_id = u.id AND pr.attended = 1) AS has_attended
+         FROM users u
+         WHERE u.role = ? AND u.deleted_at IS NULL AND u.is_external = 0
+           AND (u.created_at >= ? OR u.created_at < ?)
+           $userDeptFilter
+         ORDER BY u.created_at DESC",
+        array_merge([ROLE_VOLUNTEER, $newMembersThreshold, $stuckThreshold], $userDeptParams)
+    );
+    $recentMembers = [];
+    $stuckMembers = [];
+    foreach ($newMembersRows as $newMemberRow) {
+        if ($newMemberRow['created_at'] >= $newMembersThreshold) {
+            $recentMembers[] = $newMemberRow;
+        }
+        if ($newMemberRow['created_at'] < $stuckThreshold && !$newMemberRow['has_attended']) {
+            $stuckMembers[] = $newMemberRow;
+        }
+    }
+    $recentMembers = array_slice($recentMembers, 0, 8);
+    $stuckMembers = array_slice($stuckMembers, 0, 8);
+
     $stats = [
         'missions_total' => dbFetchValue(
             "SELECT COUNT(*) FROM missions m WHERE start_datetime >= ? AND start_datetime < ? AND m.deleted_at IS NULL AND m.status != ? $departmentFilter",
@@ -2239,6 +2267,57 @@ $swapAwaitingMe = isAdmin()
             </div>
         </div>
     </div>
+
+    <!-- Νέα Μέλη & Onboarding -->
+    <div class="widget-item mb-4" data-widget-id="new-members">
+        <div class="card ds-widget accent-teal h-100 draggable-card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5><i class="bi bi-person-plus-fill me-2" style="color:#14b8a6"></i>Νέα Μέλη &amp; Onboarding</h5>
+                <button class="btn btn-sm btn-link widget-toggle" onclick="toggleWidget(this)">
+                    <i class="bi bi-eye-slash"></i>
+                </button>
+            </div>
+            <div class="card-body">
+                <h6 class="text-muted small text-uppercase mb-2">Πρόσφατες εγγραφές</h6>
+                <?php if (empty($recentMembers)): ?>
+                    <p class="text-muted small mb-3">Καμία πρόσφατη εγγραφή.</p>
+                <?php else: ?>
+                    <div class="list-group list-group-flush mb-3">
+                        <?php foreach ($recentMembers as $member): ?>
+                            <a href="volunteer-view.php?id=<?= (int) $member['id'] ?>" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center px-2 py-2">
+                                <div>
+                                    <strong style="font-size:.88rem"><?= h($member['name']) ?></strong>
+                                    <br><small class="text-muted"><?= formatDate($member['created_at']) ?></small>
+                                </div>
+                                <?php if ($member['has_attended']): ?>
+                                    <span class="badge bg-success">✓ έκανε βάρδια</span>
+                                <?php else: ?>
+                                    <span class="badge bg-secondary">καμία βάρδια ακόμα</span>
+                                <?php endif; ?>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+
+                <h6 class="text-muted small text-uppercase mb-2">Χρειάζονται προσοχή</h6>
+                <?php if (empty($stuckMembers)): ?>
+                    <p class="text-success small mb-0"><i class="bi bi-check-circle me-1"></i>Κανείς δεν χρειάζεται προσοχή.</p>
+                <?php else: ?>
+                    <div class="list-group list-group-flush">
+                        <?php foreach ($stuckMembers as $member): ?>
+                            <a href="volunteer-view.php?id=<?= (int) $member['id'] ?>" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center px-2 py-2">
+                                <div>
+                                    <strong style="font-size:.88rem"><?= h($member['name']) ?></strong>
+                                    <br><small class="text-muted">Εγγραφή: <?= formatDate($member['created_at']) ?></small>
+                                </div>
+                                <span class="badge bg-warning text-dark">καμία βάρδια ακόμα</span>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
 </div>
 
 <style>
@@ -2601,6 +2680,15 @@ document.addEventListener('DOMContentLoaded', function() {
                         <div>
                             <i class="bi bi-flag-fill text-warning me-2"></i>
                             <strong>Πίσω στα Προαπαιτούμενα</strong>
+                        </div>
+                    </label>
+                    <?php endif; ?>
+                    <?php if (isAdmin()): ?>
+                    <label class="list-group-item d-flex align-items-center">
+                        <input type="checkbox" class="form-check-input me-3" data-widget="new-members" checked>
+                        <div>
+                            <i class="bi bi-person-plus-fill text-info me-2"></i>
+                            <strong>Νέα Μέλη &amp; Onboarding</strong>
                         </div>
                     </label>
                     <?php endif; ?>

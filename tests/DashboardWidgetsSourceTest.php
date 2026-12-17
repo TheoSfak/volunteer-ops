@@ -282,4 +282,57 @@ final class DashboardWidgetsSourceTest extends TestCase
         $this->assertStringNotContainsString('data-widget="monthly-trends"', $gated, 'the gate must wrap only the prereq checkbox, not the shared list');
         $this->assertStringContainsString('</label>', $gated);
     }
+
+    public function test_new_members_widget_exists_and_the_two_groups_overlap_intentionally(): void
+    {
+        $s = self::src();
+        $this->assertStringContainsString('data-widget-id="new-members"', $s);
+        $this->assertStringContainsString('$recentMembers', $s);
+        $this->assertStringContainsString('$stuckMembers', $s);
+        $this->assertStringContainsString("has_attended", $s);
+
+        // Overlap is intentional (15-30 day-old members can be in both lists): the
+        // two group checks must be independent ifs, never an elseif/else that would dedupe.
+        $this->assertStringContainsString("if (\$newMemberRow['created_at'] >= \$newMembersThreshold) {", $s);
+        $this->assertStringContainsString("if (\$newMemberRow['created_at'] < \$stuckThreshold && !\$newMemberRow['has_attended']) {", $s);
+        $this->assertStringNotContainsString("} elseif (\$newMemberRow['created_at'] < \$stuckThreshold", $s);
+    }
+
+    public function test_new_members_widget_sits_inside_the_is_admin_gate(): void
+    {
+        $s = self::src();
+        $gate = '<?php if (isAdmin()): ?>';
+
+        $containerPos = strpos($s, 'id="draggableWidgets"');
+        $this->assertNotFalse($containerPos);
+        $gateOpen = strrpos(substr($s, 0, $containerPos), $gate);
+        $this->assertNotFalse($gateOpen, '#draggableWidgets must be preceded by an isAdmin() gate');
+        $gateClose = self::matchingEndPos($s, $gateOpen);
+        $this->assertNotFalse($gateClose, 'the isAdmin() gate must have a matching endif');
+        $this->assertGreaterThan($containerPos, $gateClose, 'the isAdmin() gate must enclose #draggableWidgets');
+
+        $widgetPos = strpos($s, 'data-widget-id="new-members"');
+        $this->assertNotFalse($widgetPos);
+        $this->assertGreaterThan($gateOpen, $widgetPos, 'new-members widget must be inside the isAdmin() gate');
+        $this->assertLessThan($gateClose, $widgetPos, 'new-members widget must be inside the isAdmin() gate');
+    }
+
+    public function test_new_members_customize_checkbox_is_wrapped_in_its_own_is_admin_gate(): void
+    {
+        $s = self::src();
+        $gate = '<?php if (isAdmin()): ?>';
+
+        $checkboxPos = strpos($s, 'data-widget="new-members"');
+        $this->assertNotFalse($checkboxPos, 'customize-modal checkbox must exist');
+
+        $gateOpen = strrpos(substr($s, 0, $checkboxPos), $gate);
+        $this->assertNotFalse($gateOpen, 'customize-modal checkbox must be preceded by an isAdmin() gate');
+        $gateClose = self::matchingEndPos($s, $gateOpen);
+        $this->assertNotFalse($gateClose);
+        $this->assertGreaterThan($checkboxPos, $gateClose, 'checkbox must be inside its isAdmin() gate');
+
+        $gated = substr($s, $gateOpen, $gateClose - $gateOpen);
+        $this->assertStringNotContainsString('data-widget="prereq-laggards"', $gated, 'the gate must wrap only the new-members checkbox');
+        $this->assertStringContainsString('</label>', $gated);
+    }
 }
