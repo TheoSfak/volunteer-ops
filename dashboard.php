@@ -2211,8 +2211,9 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     });
 
-    // Department Breakdown bar chart (SYSTEM_ADMIN only — the canvas simply
-    // doesn't exist in the DOM for anyone else, so this safely no-ops for them).
+    // Department Breakdown bar chart (SYSTEM_ADMIN only). $departmentBreakdown is
+    // only assigned for SYSTEM_ADMIN, so the PHP reads below must be gated too.
+    <?php if ($user['role'] === ROLE_SYSTEM_ADMIN): ?>
     const deptCtx = document.getElementById('departmentBreakdownChart');
     if (deptCtx) {
         new Chart(deptCtx, {
@@ -2238,6 +2239,7 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
+    <?php endif; ?>
 
     // Initialize Sortable.js for draggable widgets
     const draggableContainer = document.getElementById('draggableWidgets');

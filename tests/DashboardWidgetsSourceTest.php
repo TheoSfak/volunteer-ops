@@ -65,4 +65,32 @@ final class DashboardWidgetsSourceTest extends TestCase
             'the hours SUM must be guarded by CASE, not filtered in the shifts JOIN ON clause (that would drop zero-hour departments)'
         );
     }
+
+    public function test_department_chart_script_reads_are_inside_the_system_admin_gate(): void
+    {
+        $s = self::src();
+        $gate = "<?php if (\$user['role'] === ROLE_SYSTEM_ADMIN): ?>";
+        $endif = '<?php endif; ?>';
+
+        $chartPos = strpos($s, "getElementById('departmentBreakdownChart')");
+        $this->assertNotFalse($chartPos, 'departmentBreakdownChart chart-init must exist');
+
+        $gateOpen = strrpos(substr($s, 0, $chartPos), $gate);
+        $this->assertNotFalse($gateOpen, 'chart-init must be preceded by a SYSTEM_ADMIN gate');
+
+        $gateClose = strpos($s, $endif, $chartPos);
+        $this->assertNotFalse($gateClose, 'chart-init must be followed by an endif closing its gate');
+
+        // No endif may close some other block between the gate opener and the chart init,
+        // otherwise the gate does not actually wrap the chart script.
+        $this->assertSame(
+            0,
+            substr_count(substr($s, $gateOpen, $chartPos - $gateOpen), $endif),
+            'the SYSTEM_ADMIN gate must not be closed before the department chart script'
+        );
+
+        $gated = substr($s, $gateOpen, $gateClose - $gateOpen);
+        $this->assertStringContainsString("array_column(\$departmentBreakdown, 'name')", $gated, 'labels read must be gated');
+        $this->assertStringContainsString("array_column(\$departmentBreakdown, 'hours')", $gated, 'data read must be gated');
+    }
 }
