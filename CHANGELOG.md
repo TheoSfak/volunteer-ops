@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.544.0 - 2026-12-17 (Latest)
+### v3.544.1 - 2026-12-17 (Latest)
+- Fix: drone Ingress creation (Settings → Ζωντανή Μετάδοση) always failed against a real LiveKit Cloud project — the code called the wrong Twirp service name (`IngressService` instead of `Ingress`)
+
+### v3.544.0 - 2026-12-17
 - Add live video from the Phantom 4 Advanced drone in the Action Room (RTMP via DJI GO 4), with on-demand request to the pilot and auto-detection without tracking takeoff
 - Add per-mission drone pilot and drone assistant team roles with badges in the Action Room and team edit
 
