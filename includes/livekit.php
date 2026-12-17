@@ -69,17 +69,19 @@ function livekitCreateIngress(string $roomName, string $identity, string $name):
         return null;
     }
     // Same admin-token shape livekitRemoveParticipant() already uses for
-    // RoomService; IngressService is a sibling Twirp service under the same
-    // project, signed the same way. Verify ingressAdmin is the grant
-    // IngressService actually checks against the LiveKit version in use
-    // before relying on this in production — confirm against
-    // https://docs.livekit.io/home/server/managing-ingress/ during this task.
+    // RoomService; Ingress is a sibling Twirp service under the same
+    // project, signed the same way. The service's proto name is "Ingress",
+    // not "IngressService" (confirmed against livekit/protocol's
+    // livekit_ingress.proto: `service Ingress { rpc CreateIngress(...) }`),
+    // so the Twirp path is /twirp/livekit.Ingress/..., unlike RoomService's
+    // own path below. Grant confirmed too: ingressAdmin is a boolean field
+    // of the video grant (see https://docs.livekit.io/frontends/reference/tokens-grants.md).
     $token = livekitBuildToken(
         $creds['key'], $creds['secret'], 'server', 'server',
         ['roomAdmin' => true, 'room' => $roomName, 'ingressAdmin' => true],
         60
     );
-    $ch = curl_init(livekitApiBase($creds['host']) . '/twirp/livekit.IngressService/CreateIngress');
+    $ch = curl_init(livekitApiBase($creds['host']) . '/twirp/livekit.Ingress/CreateIngress');
     curl_setopt_array($ch, [
         CURLOPT_POST           => true,
         CURLOPT_RETURNTRANSFER => true,
@@ -120,7 +122,7 @@ function livekitDeleteIngress(string $ingressId): bool {
         return false;
     }
     $token = livekitBuildToken($creds['key'], $creds['secret'], 'server', 'server', ['ingressAdmin' => true], 60);
-    $ch = curl_init(livekitApiBase($creds['host']) . '/twirp/livekit.IngressService/DeleteIngress');
+    $ch = curl_init(livekitApiBase($creds['host']) . '/twirp/livekit.Ingress/DeleteIngress');
     curl_setopt_array($ch, [
         CURLOPT_POST           => true,
         CURLOPT_RETURNTRANSFER => true,
