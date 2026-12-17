@@ -86,6 +86,8 @@ if ($action === 'update_team') {
         'name'      => (string) post('name'),
         'leader_id' => (int) post('leader_id'),
         'transport' => (string) post('transport'),
+        'drone_pilot_id'     => (int) post('drone_pilot_id'),
+        'drone_assistant_id' => (int) post('drone_assistant_id'),
     ]);
     if ($error !== null) {
         echo $fail($error);

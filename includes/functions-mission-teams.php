@@ -592,14 +592,17 @@ function missionTeamAnnounce(array $mission, array $team, ?array $onlyNotifyIds 
 }
 
 /**
- * The page's «Επεξεργασία» of a team (v3.465.0): its name, its leader and how it moves, in one save.
+ * The page's «Επεξεργασία» of a team (v3.465.0): its name, its leader, how it moves, and its drone pilot/assistant,
+ * in one save.
  *
  * $input holds only what is to change: 'name' (typed as it is, twenty characters at most; a new name takes the
  * team's number away, a blank or unchanged one changes nothing), 'leader_id' (one of the team's members; 0 or absent
- * leaves the leader alone) and 'transport' (foot, motorbike or car). Everything is checked before anything is
- * written, so a save that is refused - a name another team reads as, a leader who is not on the team - has changed
- * nothing. The team is told once, in the words a new team is announced with, when its name or its leader changed.
- * Returns the words of the refusal, or null.
+ * leaves the leader alone), 'transport' (foot, motorbike or car), and 'drone_pilot_id'/'drone_assistant_id' (one of
+ * the team's members; absent leaves the role alone, but unlike leader_id, 0 CLEARS it — a team can go from having a
+ * drone pilot back to having none). Everything is checked before anything is written, so a save that is refused - a
+ * name another team reads as, a leader or drone role who is not on the team - has changed nothing. The team is told
+ * once, in the words a new team is announced with, when its name or its leader changed. Returns the words of the
+ * refusal, or null.
  */
 function updateMissionTeam(array $mission, int $teamId, array $input): ?string {
     $missionId = (int) $mission['id'];
@@ -627,6 +630,27 @@ function updateMissionTeam(array $mission, int $teamId, array $input): ?string {
         }
         if ((int) ($team['leader_id'] ?? 0) !== $leaderId) {
             $set['leader_id'] = $leaderId;
+        }
+    }
+    foreach (['drone_pilot_id' => 'team.drone_pilot_must_be_member', 'drone_assistant_id' => 'team.drone_assistant_must_be_member'] as $field => $errorKey) {
+        if (!array_key_exists($field, $input)) {
+            continue;
+        }
+        // Unlike leader_id, these are clearable: 0/empty means "remove the
+        // role", not "leave it alone" — a team can go from having a pilot
+        // back to having none, which the leader never can.
+        $value = (int) $input[$field];
+        if ($value === 0) {
+            if (($team[$field] ?? null) !== null) {
+                $set[$field] = null;
+            }
+            continue;
+        }
+        if (!in_array($value, $team['member_ids'], true)) {
+            return t($errorKey);
+        }
+        if ((int) ($team[$field] ?? 0) !== $value) {
+            $set[$field] = $value;
         }
     }
     if (array_key_exists('transport', $input)) {
@@ -853,18 +877,20 @@ function missionTeamsPageState(int $missionId): array {
     $equipmentByTeam = missionTeamsEquipmentByTeam($missionId);
     $teams = [];
     foreach (dbFetchAll(
-        "SELECT id, codename, team_number, color, transport, leader_id FROM mission_teams WHERE mission_id = ? ORDER BY created_at, id",
+        "SELECT id, codename, team_number, color, transport, leader_id, drone_pilot_id, drone_assistant_id FROM mission_teams WHERE mission_id = ? ORDER BY created_at, id",
         [$missionId]
     ) as $row) {
         $teams[(int) $row['id']] = [
-            'id'         => (int) $row['id'],
-            'label'      => teamLabel($row['codename'], $row['team_number']),
-            'codename'   => (string) $row['codename'],
-            'colors'     => teamBadgeColors($row['color']),
-            'transport'  => normalizeTeamTransport($row['transport']),
-            'leader_id'  => $row['leader_id'] !== null ? (int) $row['leader_id'] : null,
-            'member_ids' => [],
-            'equipment'  => $equipmentByTeam[(int) $row['id']] ?? [],
+            'id'                 => (int) $row['id'],
+            'label'              => teamLabel($row['codename'], $row['team_number']),
+            'codename'           => (string) $row['codename'],
+            'colors'             => teamBadgeColors($row['color']),
+            'transport'          => normalizeTeamTransport($row['transport']),
+            'leader_id'          => $row['leader_id'] !== null ? (int) $row['leader_id'] : null,
+            'drone_pilot_id'     => $row['drone_pilot_id'] !== null ? (int) $row['drone_pilot_id'] : null,
+            'drone_assistant_id' => $row['drone_assistant_id'] !== null ? (int) $row['drone_assistant_id'] : null,
+            'member_ids'         => [],
+            'equipment'          => $equipmentByTeam[(int) $row['id']] ?? [],
         ];
     }
     $people = [];
