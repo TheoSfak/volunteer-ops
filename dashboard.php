@@ -294,6 +294,7 @@ if (isAdmin()) {
     $tepGoal = (int) getSetting('prereq_tep_hours_goal', '40');
 
     $prereqAttendanceLaggards = [];
+    $prereqAttendanceTotal = 0;
     $attTypeIds = $attendanceGoal > 0 ? getAttendanceMissionTypeIds() : [];
     // Goal is on but no mission types are configured: nobody was checked, so the widget must not claim "everyone meets the goal".
     $attendanceMisconfigured = $attendanceGoal > 0 && empty($attTypeIds);
@@ -310,13 +311,16 @@ if (isAdmin()) {
                $userDeptFilter
              GROUP BY u.id, u.name
              HAVING attended < ?
-             ORDER BY attended ASC
-             LIMIT 8",
+             ORDER BY attended ASC, u.name ASC",
             array_merge([$currentYear], $attTypeIds, [ROLE_VOLUNTEER], $userDeptParams, [$attendanceGoal])
         );
+        // Full count for the header badge ("N behind"); only the first 8 rows are rendered.
+        $prereqAttendanceTotal = count($prereqAttendanceLaggards);
+        $prereqAttendanceLaggards = array_slice($prereqAttendanceLaggards, 0, 8);
     }
 
     $prereqTepLaggards = [];
+    $prereqTepTotal = 0;
     if ($tepGoal > 0) {
         $prereqTepLaggards = dbFetchAll(
             "SELECT u.id, u.name,
@@ -329,39 +333,42 @@ if (isAdmin()) {
                $userDeptFilter
              GROUP BY u.id, u.name
              HAVING hours < ?
-             ORDER BY hours ASC
-             LIMIT 8",
+             ORDER BY hours ASC, u.name ASC",
             array_merge([getTepMissionTypeId(), PARTICIPATION_APPROVED, ROLE_VOLUNTEER, VTYPE_TRAINEE], $userDeptParams, [$tepGoal])
         );
+        $prereqTepTotal = count($prereqTepLaggards);
+        $prereqTepLaggards = array_slice($prereqTepLaggards, 0, 8);
     }
 
     // Νέα Μέλη & Onboarding — two literal day-window constants (no new
     // setting, per the design spec): 30 days = "recent", 14 days = "still
-    // settling in, not yet worth a follow-up".
+    // settling in, not yet worth a follow-up". The two lists are independent
+    // queries on purpose: a member registered 15-30 days ago with no
+    // attendance can appear in both (intentional overlap, no dedupe).
     $newMembersThreshold = date('Y-m-d H:i:s', strtotime('-30 days'));
     $stuckThreshold = date('Y-m-d H:i:s', strtotime('-14 days'));
-    $newMembersRows = dbFetchAll(
+    $recentMembers = dbFetchAll(
         "SELECT u.id, u.name, u.created_at,
                 EXISTS(SELECT 1 FROM participation_requests pr WHERE pr.volunteer_id = u.id AND pr.attended = 1) AS has_attended
          FROM users u
          WHERE u.role = ? AND u.deleted_at IS NULL AND u.is_external = 0
-           AND (u.created_at >= ? OR u.created_at < ?)
+           AND u.created_at >= ?
            $userDeptFilter
-         ORDER BY u.created_at DESC",
-        array_merge([ROLE_VOLUNTEER, $newMembersThreshold, $stuckThreshold], $userDeptParams)
+         ORDER BY u.created_at DESC
+         LIMIT 8",
+        array_merge([ROLE_VOLUNTEER, $newMembersThreshold], $userDeptParams)
     );
-    $recentMembers = [];
-    $stuckMembers = [];
-    foreach ($newMembersRows as $newMemberRow) {
-        if ($newMemberRow['created_at'] >= $newMembersThreshold) {
-            $recentMembers[] = $newMemberRow;
-        }
-        if ($newMemberRow['created_at'] < $stuckThreshold && !$newMemberRow['has_attended']) {
-            $stuckMembers[] = $newMemberRow;
-        }
-    }
-    $recentMembers = array_slice($recentMembers, 0, 8);
-    $stuckMembers = array_slice($stuckMembers, 0, 8);
+    $stuckMembers = dbFetchAll(
+        "SELECT u.id, u.name, u.created_at
+         FROM users u
+         WHERE u.role = ? AND u.deleted_at IS NULL AND u.is_external = 0
+           AND u.created_at < ?
+           AND NOT EXISTS(SELECT 1 FROM participation_requests pr WHERE pr.volunteer_id = u.id AND pr.attended = 1)
+           $userDeptFilter
+         ORDER BY u.created_at DESC
+         LIMIT 8",
+        array_merge([ROLE_VOLUNTEER, $stuckThreshold], $userDeptParams)
+    );
 
     $stats = [
         'missions_total' => dbFetchValue(
@@ -942,6 +949,8 @@ $liveExams = dbFetchAll("
     #draggableWidgets .widget-item:nth-child(6) > .ds-widget { animation-delay: .24s; }
     #draggableWidgets .widget-item:nth-child(7) > .ds-widget { animation-delay: .28s; }
     #draggableWidgets .widget-item:nth-child(8) > .ds-widget { animation-delay: .32s; }
+    #draggableWidgets .widget-item:nth-child(9) > .ds-widget { animation-delay: .36s; }
+    #draggableWidgets .widget-item:nth-child(10) > .ds-widget { animation-delay: .40s; }
 }
 </style>
 
@@ -2215,7 +2224,15 @@ $swapAwaitingMe = isAdmin()
                 </button>
             </div>
             <div class="card-body">
-                <h6 class="text-muted small text-uppercase mb-2">Παρουσίες <?= $currentYear ?></h6>
+                <h6 class="text-muted small text-uppercase mb-2">
+                    Παρουσίες <?= $currentYear ?>
+                    <?php if ($prereqAttendanceTotal > 0): ?>
+                        <span class="badge rounded-pill bg-warning text-dark ms-1"><?= $prereqAttendanceTotal ?></span>
+                        <?php if ($prereqAttendanceTotal > count($prereqAttendanceLaggards)): ?>
+                            <span class="fw-normal text-lowercase">(εμφανίζονται <?= count($prereqAttendanceLaggards) ?> από <?= $prereqAttendanceTotal ?>)</span>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                </h6>
                 <?php if ($attendanceGoal <= 0): ?>
                     <p class="text-muted small mb-3">Ο στόχος παρουσιών είναι απενεργοποιημένος.</p>
                 <?php elseif ($attendanceMisconfigured): ?>
@@ -2242,7 +2259,15 @@ $swapAwaitingMe = isAdmin()
                     </div>
                 <?php endif; ?>
 
-                <h6 class="text-muted small text-uppercase mb-2">Ώρες Τ.Ε.Π.</h6>
+                <h6 class="text-muted small text-uppercase mb-2">
+                    Ώρες Τ.Ε.Π.
+                    <?php if ($prereqTepTotal > 0): ?>
+                        <span class="badge rounded-pill bg-warning text-dark ms-1"><?= $prereqTepTotal ?></span>
+                        <?php if ($prereqTepTotal > count($prereqTepLaggards)): ?>
+                            <span class="fw-normal text-lowercase">(εμφανίζονται <?= count($prereqTepLaggards) ?> από <?= $prereqTepTotal ?>)</span>
+                        <?php endif; ?>
+                    <?php endif; ?>
+                </h6>
                 <?php if ($tepGoal <= 0): ?>
                     <p class="text-muted small mb-0">Ο στόχος ωρών Τ.Ε.Π. είναι απενεργοποιημένος.</p>
                 <?php elseif (empty($prereqTepLaggards)): ?>

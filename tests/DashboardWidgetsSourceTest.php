@@ -292,10 +292,60 @@ final class DashboardWidgetsSourceTest extends TestCase
         $this->assertStringContainsString("has_attended", $s);
 
         // Overlap is intentional (15-30 day-old members can be in both lists): the
-        // two group checks must be independent ifs, never an elseif/else that would dedupe.
-        $this->assertStringContainsString("if (\$newMemberRow['created_at'] >= \$newMembersThreshold) {", $s);
-        $this->assertStringContainsString("if (\$newMemberRow['created_at'] < \$stuckThreshold && !\$newMemberRow['has_attended']) {", $s);
-        $this->assertStringNotContainsString("} elseif (\$newMemberRow['created_at'] < \$stuckThreshold", $s);
+        // two lists are independent queries, never one query split/deduped in PHP.
+        $this->assertStringNotContainsString('$newMembersRows', $s, 'the combined tautological query must be gone');
+        $this->assertStringNotContainsString('(u.created_at >= ? OR u.created_at < ?)', $s);
+    }
+
+    public function test_new_members_queries_are_bounded_and_independent(): void
+    {
+        $s = self::src();
+
+        $recentPos = strpos($s, '$recentMembers = dbFetchAll(');
+        $stuckPos = strpos($s, '$stuckMembers = dbFetchAll(');
+        $this->assertNotFalse($recentPos);
+        $this->assertNotFalse($stuckPos);
+
+        $statsPos = strpos($s, '$stats = [', $stuckPos);
+        $this->assertNotFalse($statsPos);
+        $recentSql = substr($s, $recentPos, $stuckPos - $recentPos);
+        $stuckSql = substr($s, $stuckPos, $statsPos - $stuckPos);
+
+        // Recent: only the 30-day lower bound, bounded by SQL LIMIT.
+        $this->assertStringContainsString('AND u.created_at >= ?', $recentSql);
+        $this->assertStringNotContainsString('u.created_at < ?', $recentSql);
+        $this->assertStringContainsString('ORDER BY u.created_at DESC', $recentSql);
+        $this->assertStringContainsString('LIMIT 8', $recentSql);
+
+        // Stuck: only the 14-day upper bound plus never-attended, bounded by SQL LIMIT.
+        $this->assertStringContainsString('AND u.created_at < ?', $stuckSql);
+        $this->assertStringContainsString('NOT EXISTS(SELECT 1 FROM participation_requests pr', $stuckSql);
+        $this->assertStringNotContainsString('u.created_at >= ?', $stuckSql);
+        $this->assertStringContainsString('LIMIT 8', $stuckSql);
+
+        // Both reuse the department filter with matching params.
+        $this->assertStringContainsString('array_merge([ROLE_VOLUNTEER, $stuckThreshold], $userDeptParams)', $s);
+        $this->assertStringContainsString('array_merge([ROLE_VOLUNTEER, $newMembersThreshold], $userDeptParams)', $s);
+    }
+
+    public function test_prereq_laggards_have_tie_breaker_and_total_count_badges(): void
+    {
+        $s = self::src();
+        $this->assertStringContainsString('ORDER BY attended ASC, u.name ASC', $s);
+        $this->assertStringContainsString('ORDER BY hours ASC, u.name ASC', $s);
+        $this->assertStringContainsString('$prereqAttendanceTotal = count($prereqAttendanceLaggards);', $s);
+        $this->assertStringContainsString('$prereqTepTotal = count($prereqTepLaggards);', $s);
+        $this->assertStringContainsString('array_slice($prereqAttendanceLaggards, 0, 8)', $s);
+        $this->assertStringContainsString('array_slice($prereqTepLaggards, 0, 8)', $s);
+        $this->assertStringContainsString('$prereqAttendanceTotal', $s);
+        $this->assertStringContainsString('$prereqTepTotal', $s);
+    }
+
+    public function test_entrance_stagger_covers_ten_draggable_widgets(): void
+    {
+        $s = self::src();
+        $this->assertStringContainsString('#draggableWidgets .widget-item:nth-child(9) > .ds-widget { animation-delay: .36s; }', $s);
+        $this->assertStringContainsString('#draggableWidgets .widget-item:nth-child(10) > .ds-widget { animation-delay: .40s; }', $s);
     }
 
     public function test_new_members_widget_sits_inside_the_is_admin_gate(): void
