@@ -1159,6 +1159,28 @@ if (isPost()) {
         setFlash($res['ok'] ? 'success' : 'error', $res['message']);
         redirect('settings.php?tab=livekit');
 
+    } elseif ($action === 'add_drone') {
+        $result = createDrone(post('drone_name'), post('drone_model') ?: null, (int) getCurrentUserId());
+        setFlash($result['ok'] ? 'success' : 'error', $result['ok'] ? t('drone.added_flash') : $result['error']);
+        redirect('settings.php?tab=livekit');
+
+    } elseif ($action === 'rotate_drone_key') {
+        $result = rotateDroneKey((int) post('drone_id'));
+        setFlash($result['ok'] ? 'success' : 'error', $result['ok'] ? t('drone.rotated_flash') : $result['error']);
+        redirect('settings.php?tab=livekit');
+
+    } elseif ($action === 'deactivate_drone') {
+        deactivateDrone((int) post('drone_id'));
+        logAudit('deactivate_drone', 'drones', (int) post('drone_id'));
+        setFlash('success', t('drone.deactivated_flash'));
+        redirect('settings.php?tab=livekit');
+
+    } elseif ($action === 'reactivate_drone') {
+        reactivateDrone((int) post('drone_id'));
+        logAudit('reactivate_drone', 'drones', (int) post('drone_id'));
+        setFlash('success', t('drone.reactivated_flash'));
+        redirect('settings.php?tab=livekit');
+
     } elseif ($action === 'save_notifications') {
         // Save notification settings
         foreach ($_POST['notifications'] ?? [] as $code => $enabled) {
@@ -3766,6 +3788,54 @@ $lkSiteKey    = trim((string) getSetting('livekit_site_key', ''));
                         <i class="bi bi-plug me-1"></i>Δοκιμή σύνδεσης
                     </button>
                     <span class="form-text ms-2">Επαληθεύει URL, key και secret μαζί.</span>
+                </form>
+                <?php endif; ?>
+
+                <?php if ($lkConfigured): ?>
+                <hr>
+                <h6 class="mt-4"><i class="bi bi-cpu me-1"></i>Drones</h6>
+                <p class="text-muted small">
+                    Κάθε drone παίρνει ΜΙΑ φορά ένα δικό του RTMP URL/Key. Ρύθμισέ το στο
+                    DJI GO 4 (Live Broadcast → Custom RTMP) ή στο DJI Pilot και μην το ξαναλλάξεις ανά αποστολή.
+                </p>
+                <?php foreach (allDrones() as $drone): ?>
+                <div class="border rounded p-2 mb-2<?= $drone['is_active'] ? '' : ' opacity-50' ?>">
+                    <div class="d-flex justify-content-between align-items-center">
+                        <strong><?= h($drone['name']) ?></strong>
+                        <span class="text-muted small"><?= h($drone['model'] ?? '') ?></span>
+                    </div>
+                    <?php if (!empty($drone['livekit_rtmp_url'])): ?>
+                    <div class="small mt-1">
+                        <div>URL: <code><?= h($drone['livekit_rtmp_url']) ?></code></div>
+                        <div>Key: <code><?= h($drone['livekit_stream_key']) ?></code></div>
+                    </div>
+                    <?php endif; ?>
+                    <div class="mt-2 d-flex gap-2">
+                        <form method="post" class="mb-0" onsubmit="return confirm('<?= h(t('drone.rotate_confirm')) ?>');">
+                            <?= csrfField() ?>
+                            <input type="hidden" name="action" value="rotate_drone_key">
+                            <input type="hidden" name="drone_id" value="<?= (int) $drone['id'] ?>">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-repeat me-1"></i>Νέο κλειδί</button>
+                        </form>
+                        <form method="post" class="mb-0">
+                            <?= csrfField() ?>
+                            <input type="hidden" name="action" value="<?= $drone['is_active'] ? 'deactivate_drone' : 'reactivate_drone' ?>">
+                            <input type="hidden" name="drone_id" value="<?= (int) $drone['id'] ?>">
+                            <button type="submit" class="btn btn-sm btn-outline-<?= $drone['is_active'] ? 'danger' : 'success' ?>">
+                                <?= $drone['is_active'] ? 'Απενεργοποίηση' : 'Επανενεργοποίηση' ?>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                <?php endforeach; ?>
+                <form method="post" class="mt-3">
+                    <?= csrfField() ?>
+                    <input type="hidden" name="action" value="add_drone">
+                    <div class="row g-2">
+                        <div class="col-6"><input type="text" class="form-control form-control-sm" name="drone_name" placeholder="Όνομα (π.χ. Phantom 4 Advanced)" required></div>
+                        <div class="col-4"><input type="text" class="form-control form-control-sm" name="drone_model" placeholder="Μοντέλο (προαιρετικό)"></div>
+                        <div class="col-2"><button type="submit" class="btn btn-sm btn-primary w-100">Προσθήκη</button></div>
+                    </div>
                 </form>
                 <?php endif; ?>
             </div>

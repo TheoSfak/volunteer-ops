@@ -8866,6 +8866,106 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
             },
         ],
 
+        [
+            'version'     => 232,
+            'description' => 'Drone live video in the Action Room (Phantom 4 Advanced, RTMP via DJI GO 4). A drones registry with one fixed LiveKit Ingress per drone (settings.php), drone_live_sessions for request/live/ended history, order_type "live_drone", and a per-mission drone pilot/assistant role on mission_teams (same shape as leader_id — re-picked every mission, not a standing profile property). Spec: docs/superpowers/specs/2026-12-17-drone-live-video-design.md',
+            'up' => function () {
+                // Keeps 'speak', which an earlier migration added: the plan's ENUM list
+                // omitted it, which would have silently dropped existing speak orders.
+                dbExecute("ALTER TABLE mission_orders MODIFY COLUMN order_type ENUM('location','photo','video','task','message','return_to_base','route','charge_phone','live','speak','live_drone') NOT NULL");
+
+                dbExecute("CREATE TABLE IF NOT EXISTS drones (
+                    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    name VARCHAR(100) NOT NULL,
+                    model VARCHAR(100) NULL,
+                    livekit_ingress_id VARCHAR(100) NULL,
+                    livekit_rtmp_url VARCHAR(255) NULL,
+                    livekit_stream_key VARCHAR(255) NULL,
+                    is_active TINYINT(1) NOT NULL DEFAULT 1,
+                    created_by INT UNSIGNED NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+                dbExecute("CREATE TABLE IF NOT EXISTS drone_live_sessions (
+                    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                    drone_id INT UNSIGNED NOT NULL,
+                    requested_for_mission_id INT UNSIGNED NULL,
+                    pilot_user_id INT UNSIGNED NULL,
+                    order_id INT UNSIGNED NULL,
+                    status ENUM('requested','live','ended') NOT NULL DEFAULT 'requested',
+                    started_at TIMESTAMP NULL,
+                    ended_at TIMESTAMP NULL,
+                    end_reason VARCHAR(30) NULL,
+                    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (drone_id) REFERENCES drones(id) ON DELETE CASCADE,
+                    FOREIGN KEY (requested_for_mission_id) REFERENCES missions(id) ON DELETE SET NULL,
+                    FOREIGN KEY (pilot_user_id) REFERENCES users(id) ON DELETE SET NULL,
+                    FOREIGN KEY (order_id) REFERENCES mission_orders(id) ON DELETE SET NULL,
+                    INDEX idx_drone_status (drone_id, status)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+                $hasPilotCol = dbFetchOne(
+                    "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mission_teams' AND COLUMN_NAME = 'drone_pilot_id'"
+                );
+                if (!$hasPilotCol) {
+                    // Separate statements: MariaDB rejects ADD COLUMN + ADD FOREIGN KEY on
+                    // that column in one ALTER (errno 1823), see v127/v128 above.
+                    dbExecute("ALTER TABLE mission_teams
+                        ADD COLUMN drone_pilot_id INT UNSIGNED NULL AFTER leader_id,
+                        ADD COLUMN drone_assistant_id INT UNSIGNED NULL AFTER drone_pilot_id");
+                }
+
+                // Each FK gets its own independent existence check (rather than being
+                // nested inside the column-add guard above) so that a retry after a
+                // partial failure — columns added but one or both FK statements never
+                // ran, e.g. a dropped connection mid-migration, a documented failure
+                // mode on this project's Hostinger host — can still add whatever FK is
+                // still missing, instead of silently skipping the whole block forever
+                // because $hasPilotCol is already true. Checked broadly against
+                // KEY_COLUMN_USAGE for ANY foreign key on the column (not only the
+                // named constraint, unlike the v181 fk_dispatch_map_point check above):
+                // an earlier draft of this migration added these FKs unnamed, so MySQL
+                // assigned them auto-generated names (mission_teams_ibfk_N) on any
+                // environment that already ran that draft. Checking only the named
+                // constraint there would find nothing, try to add a second FK on the
+                // same column, and fail with a duplicate-key/column error. v181's own
+                // column (map_point_id) never had an unnamed-FK predecessor, so its
+                // named-only check is safe there.
+                $pilotFk = dbFetchOne(
+                    "SELECT CONSTRAINT_NAME FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mission_teams'
+                       AND COLUMN_NAME = 'drone_pilot_id' AND REFERENCED_TABLE_NAME IS NOT NULL"
+                );
+                if (!$pilotFk) {
+                    dbExecute("ALTER TABLE mission_teams ADD CONSTRAINT fk_mt_drone_pilot FOREIGN KEY (drone_pilot_id) REFERENCES users(id) ON DELETE SET NULL");
+                }
+
+                $assistantFk = dbFetchOne(
+                    "SELECT CONSTRAINT_NAME FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mission_teams'
+                       AND COLUMN_NAME = 'drone_assistant_id' AND REFERENCED_TABLE_NAME IS NOT NULL"
+                );
+                if (!$assistantFk) {
+                    dbExecute("ALTER TABLE mission_teams ADD CONSTRAINT fk_mt_drone_assistant FOREIGN KEY (drone_assistant_id) REFERENCES users(id) ON DELETE SET NULL");
+                }
+
+                $ns = dbFetchOne("SELECT id FROM notification_settings WHERE code = 'mission_live_drone_request'");
+                if (!$ns) {
+                    dbInsert(
+                        "INSERT INTO notification_settings (code, name, description, email_enabled, email_template_id)
+                         VALUES (?, ?, ?, 1, NULL)",
+                        [
+                            'mission_live_drone_request',
+                            'Ζήτηση Ζωντανής Εικόνας Drone',
+                            'Το επιχειρησιακό σας ζητά να ξεκινήσετε ζωντανή εικόνα από το drone (μόνο push/εντός εφαρμογής, όχι email)',
+                        ]
+                    );
+                }
+            },
+        ],
+
     ];
     // ────────────────────────────────────────────────────────────────────────
 

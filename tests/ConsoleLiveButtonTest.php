@@ -28,7 +28,7 @@ final class ConsoleLiveButtonTest extends TestCase
 
         // The server draws the card with these hooks ...
         $this->assertStringContainsString('id="liveStreamsBody"', $page);
-        $this->assertStringContainsString('live-stream-item" data-stream-id="<?= (int)$ls[\'id\'] ?>"', $page);
+        $this->assertStringContainsString('live-stream-item" data-stream-id="<?= h((string) $ls[\'id\']) ?>"', $page);
         $this->assertStringContainsString('data-status="<?= h($ls[\'status\']) ?>"', $page);
         // ... and the poll keeps the same two attributes current when a stream changes state.
         $this->assertStringContainsString('item.dataset.streamId = r.id;', $page);

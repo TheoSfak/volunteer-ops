@@ -484,12 +484,14 @@ final class MissionTeamsPageTest extends TestCase
     public function testTheEditFormOffersEveryMemberAsLeaderAndSavesThroughOneAction(): void
     {
         $js = $this->source('assets/js/mission-teams.js');
-        $form = substr($js, strpos($js, 'const editForm = () =>'), 2600);
+        $form = substr($js, strpos($js, 'const editForm = () =>'), 3200);
         $this->assertStringContainsString('data-mt-form="edit"', $form);
         $this->assertStringContainsString('name="leader_id"', $form);
         $this->assertStringContainsString('members.map((person) => `<option value="${person.id}"${person.id === team.leader_id ? \' selected\' : \'\'}>', $form);
         $this->assertStringContainsString('name="name"', $form);
         $this->assertStringContainsString('name="transport"', $form);
+        $this->assertStringContainsString('name="drone_pilot_id"', $form);
+        $this->assertStringContainsString('name="drone_assistant_id"', $form);
         // One request for the three, and the card says who leads without opening anything.
         $this->assertSame(1, substr_count($js, "call('update_team', {"));
         $this->assertStringContainsString("t('teamsp.leader_line', {name: leader.name})", $js);

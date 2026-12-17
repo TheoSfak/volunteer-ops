@@ -42,6 +42,103 @@ function livekitRoomName(int $missionId): string {
 }
 
 /**
+ * A drone's own, permanent LiveKit room — never one per mission. The whole
+ * point is a stable RTMP destination the pilot configures once in DJI GO 4
+ * and never touches again; see the design doc §2's accepted trade-off.
+ */
+function livekitDroneRoomName(int $droneId): string {
+    $siteKey = trim((string) getSetting('livekit_site_key', ''));
+    if ($siteKey === '') {
+        $siteKey = substr(sha1(defined('BASE_URL') ? BASE_URL : 'volunteerops'), 0, 10);
+    }
+    return $siteKey . '-drone-' . $droneId;
+}
+
+/**
+ * Creates a permanent RTMP Ingress bound to one drone's room. Called once,
+ * from settings.php, when a drone is added — never per-mission, never per
+ * live session. Returns null on any failure (unconfigured LiveKit, or the
+ * API call itself failing) so the caller can show a flash error instead of
+ * storing half-written credentials.
+ *
+ * @return array{ingressId:string,url:string,streamKey:string}|null
+ */
+function livekitCreateIngress(string $roomName, string $identity, string $name): ?array {
+    $creds = livekitCreds();
+    if ($creds === null) {
+        return null;
+    }
+    // Same admin-token shape livekitRemoveParticipant() already uses for
+    // RoomService; IngressService is a sibling Twirp service under the same
+    // project, signed the same way. Verify ingressAdmin is the grant
+    // IngressService actually checks against the LiveKit version in use
+    // before relying on this in production — confirm against
+    // https://docs.livekit.io/home/server/managing-ingress/ during this task.
+    $token = livekitBuildToken(
+        $creds['key'], $creds['secret'], 'server', 'server',
+        ['roomAdmin' => true, 'room' => $roomName, 'ingressAdmin' => true],
+        60
+    );
+    $ch = curl_init(livekitApiBase($creds['host']) . '/twirp/livekit.IngressService/CreateIngress');
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 10,
+        CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $token, 'Content-Type: application/json'],
+        CURLOPT_POSTFIELDS     => json_encode([
+            'input_type'          => 'RTMP_INPUT',
+            'name'                => $name,
+            'room_name'           => $roomName,
+            'participant_identity' => $identity,
+            'participant_name'    => $name,
+        ]),
+    ]);
+    $body = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($code !== 200) {
+        error_log('livekitCreateIngress failed (' . $code . '): ' . $body);
+        return null;
+    }
+    $decoded = json_decode((string) $body, true);
+    if (!is_array($decoded) || empty($decoded['ingressId']) || empty($decoded['url']) || empty($decoded['streamKey'])) {
+        error_log('livekitCreateIngress: unexpected response shape: ' . $body);
+        return null;
+    }
+    return [
+        'ingressId' => (string) $decoded['ingressId'],
+        'url'       => (string) $decoded['url'],
+        'streamKey' => (string) $decoded['streamKey'],
+    ];
+}
+
+/** Deletes a drone's Ingress — only ever called from the "Νέο κλειδί" settings action, never on ordinary stop. */
+function livekitDeleteIngress(string $ingressId): bool {
+    $creds = livekitCreds();
+    if ($creds === null) {
+        return false;
+    }
+    $token = livekitBuildToken($creds['key'], $creds['secret'], 'server', 'server', ['ingressAdmin' => true], 60);
+    $ch = curl_init(livekitApiBase($creds['host']) . '/twirp/livekit.IngressService/DeleteIngress');
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 5,
+        CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $token, 'Content-Type: application/json'],
+        CURLOPT_POSTFIELDS     => json_encode(['ingress_id' => $ingressId]),
+    ]);
+    $body = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($code !== 200) {
+        error_log('livekitDeleteIngress failed (' . $code . '): ' . $body);
+        return false;
+    }
+    return true;
+}
+
+/**
  * Participant identity. The role prefix is not decoration — it is what lets
  * the viewer side tell a publishing volunteer from another watching admin
  * without a second lookup, and it keeps a user who is somehow both from
@@ -144,6 +241,35 @@ function livekitToken(
         ],
         $ttlSeconds
     );
+}
+
+/**
+ * Viewer-only token for a drone's own permanent room — command staff only,
+ * checked by the caller.
+ *
+ * The identity carries $userId (mirroring livekitIdentity()'s per-user 'c' .
+ * $userId convention for mission rooms) rather than a single constant shared
+ * by every viewer. LiveKit does not allow two live connections under the same
+ * identity — it evicts the older one, firing participant_left for it — so a
+ * shared 'cdrone' . $droneId identity meant a second command-staff viewer
+ * opening the Action Room (or even the first one merely reloading the page)
+ * would evict the "other" connection under that identity and fire
+ * participant_left, which handleDroneLiveWebhookEvent() would misread as the
+ * drone itself going offline. Each viewer now gets their own identity, so
+ * their connections never collide with one another.
+ */
+function livekitDroneViewerToken(int $droneId, int $userId, string $displayName): ?array {
+    $creds = livekitCreds();
+    if ($creds === null) {
+        return null;
+    }
+    $room = livekitDroneRoomName($droneId);
+    $token = livekitBuildToken(
+        $creds['key'], $creds['secret'], 'cdrone' . $droneId . '_' . $userId, $displayName,
+        ['room' => $room, 'roomJoin' => true, 'canPublish' => false, 'canSubscribe' => true, 'canPublishData' => false],
+        3600
+    );
+    return ['url' => $creds['host'], 'token' => $token, 'room' => $room];
 }
 
 /**
@@ -287,6 +413,104 @@ function livekitTestConnection(): array {
     return ['ok' => false, 'message' => 'Σφάλμα ' . $code . ': ' . substr((string) $body, 0, 200)];
 }
 
+/**
+ * The drone side of the LiveKit webhook: no "requested -> live" transition is
+ * ever driven by anything our own code did (there is no browser accept step
+ * for a drone — see mission-live.php's request_drone_video flow), so this is
+ * the ONLY place a drone session ever becomes 'live'. An unsolicited stream
+ * (the pilot started Live Broadcast without being asked) still creates a
+ * 'live' row — the feed is never hidden for want of a request, matching the
+ * rest of this app's field-truth-first philosophy (see the Μαζικό Συμβάν
+ * triage comment in mission-triage.php).
+ *
+ * Lives here (rather than in mission-live-webhook.php, which is a top-level
+ * script that executes and exits on load) so it is reachable both from that
+ * script and from tests, which require this file through the app's ordinary
+ * bootstrap chain without triggering the webhook script's own side effects.
+ *
+ * Returns true if $roomName was recognised as a drone room (whether or not
+ * the specific $event type triggered any state change), so the caller knows
+ * to stop processing rather than fall through to mission-room handling.
+ */
+function handleDroneLiveWebhookEvent(array $event, string $roomName): bool {
+    $siteKey = trim((string) getSetting('livekit_site_key', ''));
+    if ($siteKey === '' || !preg_match('/^' . preg_quote($siteKey, '/') . '-drone-(\d+)$/', $roomName, $m)) {
+        return false;
+    }
+    $droneId = (int) $m[1];
+    $type = (string) ($event['event'] ?? '');
+
+    if ($type === 'track_published') {
+        $open = dbFetchOne(
+            "SELECT id FROM drone_live_sessions WHERE drone_id = ? AND status = 'requested' ORDER BY id DESC LIMIT 1",
+            [$droneId]
+        );
+        if ($open) {
+            dbExecute("UPDATE drone_live_sessions SET status = 'live', started_at = NOW() WHERE id = ?", [$open['id']]);
+            $orderId = dbFetchValue("SELECT order_id FROM drone_live_sessions WHERE id = ?", [$open['id']]);
+            if ($orderId) {
+                dbExecute(
+                    "UPDATE mission_order_recipients
+                     SET acknowledged_at = COALESCE(acknowledged_at, NOW()), fulfilled_at = COALESCE(fulfilled_at, NOW())
+                     WHERE order_id = ?",
+                    [$orderId]
+                );
+            }
+        } else {
+            // No 'requested' row to flip. RTMP Ingress fires track_published once per
+            // track (audio + video), so a single ordinary connection can trigger this
+            // twice in quick succession - if a 'live' row already exists for this
+            // drone, the first track_published already handled it; treat the second
+            // as a no-op rather than inserting a duplicate 'live' row (two simultaneous
+            // 'live' rows would break the one-live-session-per-drone invariant the
+            // Action Room tile / stop action rely on).
+            $alreadyLive = dbFetchOne(
+                "SELECT id FROM drone_live_sessions WHERE drone_id = ? AND status = 'live' ORDER BY id DESC LIMIT 1",
+                [$droneId]
+            );
+            if ($alreadyLive) {
+                return true;
+            }
+            // Nobody asked - still goes live.
+            dbInsert(
+                "INSERT INTO drone_live_sessions (drone_id, status, started_at, created_at) VALUES (?, 'live', NOW(), NOW())",
+                [$droneId]
+            );
+        }
+        logAudit('drone_live_started', 'drone_live_sessions', null, null, ['drone_id' => $droneId]);
+        return true;
+    }
+
+    if (in_array($type, ['participant_left', 'track_unpublished'], true)) {
+        // Mirror mission-live-webhook.php's endStreamByIdentity(): a viewer
+        // (identity 'cdrone<id>_<userId>', from livekitDroneViewerToken())
+        // leaving or losing a track is entirely normal — a second command
+        // staff member joining evicts the first viewer's identity, and a
+        // viewer simply closing the tab fires the same events — and means
+        // nothing here. Only the PUBLISHER's own identity ('drone' . $droneId,
+        // the one livekitCreateIngress() was given in createDrone()) leaving
+        // means the RTMP feed itself actually stopped.
+        $identity = (string) ($event['participant']['identity'] ?? '');
+        if ($identity !== 'drone' . $droneId) {
+            return true;
+        }
+    } elseif ($type !== 'room_finished') {
+        return true; // recognised as a drone room, event just isn't one we act on
+    }
+
+    // room_finished means the whole room closed — unambiguous regardless of
+    // which identity (if any) triggered it, same as the mission-room equivalent.
+    $affected = dbExecute(
+        "UPDATE drone_live_sessions SET status = 'ended', ended_at = NOW(), end_reason = 'disconnect'
+         WHERE drone_id = ? AND status <> 'ended'",
+        [$droneId]
+    );
+    if ($affected) {
+        logAudit('drone_live_ended', 'drone_live_sessions', null, null, ['drone_id' => $droneId]);
+    }
+    return true;
+}
+
 function livekitRemoveParticipant(int $missionId, string $identity): bool {
     $creds = livekitCreds();
     if ($creds === null) {
@@ -318,6 +542,31 @@ function livekitRemoveParticipant(int $missionId, string $identity): bool {
 
     if ($code !== 200) {
         error_log('livekitRemoveParticipant failed (' . $code . '): ' . ($err ?: $body));
+        return false;
+    }
+    return true;
+}
+
+/** Same as livekitRemoveParticipant() but for an arbitrary room name — used for a drone's own room. */
+function livekitRemoveParticipantFromRoom(string $room, string $identity): bool {
+    $creds = livekitCreds();
+    if ($creds === null) {
+        return false;
+    }
+    $token = livekitBuildToken($creds['key'], $creds['secret'], 'server', 'server', ['room' => $room, 'roomAdmin' => true], 60);
+    $ch = curl_init(livekitApiBase($creds['host']) . '/twirp/livekit.RoomService/RemoveParticipant');
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 5,
+        CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $token, 'Content-Type: application/json'],
+        CURLOPT_POSTFIELDS     => json_encode(['room' => $room, 'identity' => $identity]),
+    ]);
+    $body = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($code !== 200) {
+        error_log('livekitRemoveParticipantFromRoom failed (' . $code . '): ' . $body);
         return false;
     }
     return true;

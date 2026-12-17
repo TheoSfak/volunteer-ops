@@ -2950,6 +2950,61 @@ function loadActiveLiveStreamsForMission(int $missionId): array {
 }
 
 /**
+ * loadActiveLiveStreamsForMission() plus one synthetic row per drone that is
+ * currently live or requested, REGARDLESS of mission_id — a drone's video is
+ * not mission-scoped (design doc §2's accepted trade-off: one physical drone
+ * is in one place, so whichever mission is open sees it). The synthetic row
+ * is shaped to match renderLiveStreams()'s JS expectations for the fields it
+ * actually reads (id, status, name, started_at, seconds_left), plus
+ * is_drone/drone_id for the two fields the JS needs to route differently.
+ */
+function loadActiveLiveStreamsForMissionWithDrones(int $missionId): array {
+    $rows = loadActiveLiveStreamsForMission($missionId);
+
+    // A drone's 'requested' row shows as a "waiting for pilot" tile in EVERY
+    // open mission's Action Room (it isn't mission-scoped), but
+    // expireStaleLiveStreams() only ever expires one within the context of
+    // the ONE mission that made the request. If that mission closes, is
+    // deleted (requested_for_mission_id -> NULL), or is simply never polled
+    // again, the row would otherwise sit forever as a tile in every OTHER
+    // open mission. Expiring it HERE instead — deliberately NOT scoped to
+    // $missionId — means it expires the moment ANY mission's Action Room
+    // polls, within the same MISSION_LIVE_REQUEST_EXPIRY_SECONDS window, using
+    // the same 'timeout' end_reason expireStaleLiveStreams() already uses.
+    dbExecute(
+        "UPDATE drone_live_sessions SET status = 'ended', ended_at = NOW(), end_reason = 'timeout'
+         WHERE status = 'requested'
+           AND created_at < DATE_SUB(NOW(), INTERVAL ? SECOND)",
+        [MISSION_LIVE_REQUEST_EXPIRY_SECONDS]
+    );
+
+    $droneRows = dbFetchAll(
+        "SELECT dls.id, dls.drone_id, dls.status, dls.started_at, d.name
+         FROM drone_live_sessions dls
+         JOIN drones d ON d.id = dls.drone_id
+         WHERE dls.status <> 'ended'
+         ORDER BY dls.id ASC"
+    );
+    foreach ($droneRows as $row) {
+        $rows[] = [
+            'id'           => 'drone-' . $row['id'],
+            'user_id'      => 'drone' . $row['drone_id'],
+            'drone_id'     => (int) $row['drone_id'],
+            'is_drone'     => true,
+            'status'       => $row['status'],
+            'started_at'   => $row['started_at'],
+            'name'         => $row['name'],
+            'is_external'  => 0,
+            'guest_country_code' => null,
+            'home_team_name'  => null,
+            'home_team_color' => null,
+            'seconds_left' => null, // a drone's feed has no MISSION_LIVE_MAX_SECONDS cap
+        ];
+    }
+    return $rows;
+}
+
+/**
  * The caller's own live stream row for this mission, if one is open. Drives
  * the volunteer-facing card: a pending request they can accept, or a session
  * already running (after a page reload, say).
@@ -2997,6 +3052,18 @@ function expireStaleLiveStreams(int $missionId): void {
     dbExecute(
         "UPDATE mission_live_streams SET status = 'ended', ended_at = NOW(), end_reason = 'timeout'
          WHERE mission_id = ? AND status = 'requested'
+           AND created_at < DATE_SUB(NOW(), INTERVAL ? SECOND)",
+        [$missionId, MISSION_LIVE_REQUEST_EXPIRY_SECONDS]
+    );
+
+    // Same "asked but never answered" rule, for a drone request made from
+    // this mission. A drone session that went LIVE is never touched here —
+    // only mission-live-webhook.php (or an explicit stop) ends a live one,
+    // since this function has no way to know whether the feed is still
+    // flowing and must not guess.
+    dbExecute(
+        "UPDATE drone_live_sessions SET status = 'ended', ended_at = NOW(), end_reason = 'timeout'
+         WHERE requested_for_mission_id = ? AND status = 'requested'
            AND created_at < DATE_SUB(NOW(), INTERVAL ? SECOND)",
         [$missionId, MISSION_LIVE_REQUEST_EXPIRY_SECONDS]
     );
@@ -4034,6 +4101,51 @@ function captainBadgeHtml(?int $userId, bool $compact = false, ?string $lang = n
 
     return '<span class="captain-badge" title="' . h($tooltip) . '"><i class="bi bi-star-fill"></i>'
         . ($compact ? '' : ' ' . h(t('captain.label', [], $lang))) . '</span>';
+}
+
+/**
+ * [userId => 'pilot'|'assistant'] for this mission only — unlike
+ * k9Handlers()/teamCaptains(), this is NOT an org-wide standing property: it
+ * is re-picked every mission on mission_teams.drone_pilot_id/
+ * drone_assistant_id (same lifecycle as leader_id). Request-scoped cache
+ * keyed by mission id, since a single request only ever renders one mission.
+ */
+function missionDroneRoles(int $missionId): array {
+    static $cache = [];
+    if (!isset($cache[$missionId])) {
+        $roles = [];
+        try {
+            $rows = dbFetchAll("SELECT drone_pilot_id, drone_assistant_id FROM mission_teams WHERE mission_id = ?", [$missionId]);
+            foreach ($rows as $row) {
+                if (!empty($row['drone_pilot_id'])) { $roles[(int) $row['drone_pilot_id']] = 'pilot'; }
+                if (!empty($row['drone_assistant_id'])) { $roles[(int) $row['drone_assistant_id']] = 'assistant'; }
+            }
+        } catch (Throwable $e) {
+            $roles = [];
+        }
+        $cache[$missionId] = $roles;
+    }
+    return $cache[$missionId];
+}
+
+/** 🚁 badge for this mission's drone pilot. Mirrors k9BadgeHtml()'s signature so it slots into the same call sites. */
+function dronePilotBadgeHtml(?int $userId, bool $compact = false, ?string $lang = null): string {
+    global $missionId; // every call site that already renders k9BadgeHtml() has $missionId in scope
+    if (!$userId || (missionDroneRoles((int) $missionId)[$userId] ?? null) !== 'pilot') {
+        return '';
+    }
+    $tooltip = t('drone.pilot_badge_tooltip', [], $lang);
+    return '<span class="drone-pilot-badge" title="' . h($tooltip) . '">🚁' . ($compact ? '' : ' ' . h(t('drone.pilot_label', [], $lang))) . '</span>';
+}
+
+/** 🧰 badge for this mission's drone assistant. */
+function droneAssistantBadgeHtml(?int $userId, bool $compact = false, ?string $lang = null): string {
+    global $missionId;
+    if (!$userId || (missionDroneRoles((int) $missionId)[$userId] ?? null) !== 'assistant') {
+        return '';
+    }
+    $tooltip = t('drone.assistant_badge_tooltip', [], $lang);
+    return '<span class="drone-assistant-badge" title="' . h($tooltip) . '">🧰' . ($compact ? '' : ' ' . h(t('drone.assistant_label', [], $lang))) . '</span>';
 }
 
 /**
@@ -8609,6 +8721,7 @@ function createMissionOrderAndNotify(
         'charge_phone'   => 'order.charge_phone.admin_fyi',
         'live'           => 'order.live.admin_fyi',
         'speak'          => 'order.speak.admin_fyi',
+        'live_drone'     => 'order.live_drone.admin_fyi',
     ];
     $fyiKey = $adminFyiKeys[$orderType] ?? null;
     $adminBystanderIds = $fyiKey ? array_values(array_diff(getSystemAdminIds($createdBy), $recipientIds)) : [];
@@ -8665,6 +8778,74 @@ function createMissionOrderAndNotify(
     }
 
     return (int) $orderId;
+}
+
+/** user ids currently tagged drone_pilot_id on any team of this mission — the request card's pre-filter. */
+function missionDroneTeamPilotIds(int $missionId): array {
+    return array_map('intval', array_column(
+        dbFetchAll("SELECT DISTINCT drone_pilot_id FROM mission_teams WHERE mission_id = ? AND drone_pilot_id IS NOT NULL", [$missionId]),
+        'drone_pilot_id'
+    ));
+}
+
+/**
+ * Pings a pilot to start a drone's live feed. There is no "accept" for a
+ * drone the way there is for a phone — the pilot's only action is physical
+ * (fly, open DJI GO 4, toggle Live Broadcast) — so this only creates the
+ * order + a 'requested' row; mission-live-webhook.php's
+ * handleDroneLiveWebhookEvent() is the only thing that ever moves it to
+ * 'live'. Closes any prior non-ended session for the SAME drone first,
+ * mirroring the "only one live session" rule war-room.php already applies
+ * to phone requests (see its request_live action) — but ONLY when that prior
+ * session is still 'requested' (a stale, never-answered request). Unlike the
+ * phone flow, a drone's RTMP feed that is already 'live' keeps streaming with
+ * no accept step and no new track_published ever firing again, so ending it
+ * here would drop the Action Room tile back to "waiting for pilot" while
+ * video is still actually flowing — and nothing would ever flip it back to
+ * 'live' short of the pilot manually restarting DJI GO 4's Live Broadcast.
+ * A drone that is already live has nothing new to request.
+ *
+ * @return array{ok:bool,error?:string,already_live?:bool}
+ */
+function createDroneLiveRequest(array $mission, int $byUserId, int $droneId, int $pilotUserId): array {
+    $missionId = (int) $mission['id'];
+
+    $existing = dbFetchOne(
+        "SELECT id, status FROM drone_live_sessions WHERE drone_id = ? AND status <> 'ended' ORDER BY id DESC LIMIT 1",
+        [$droneId]
+    );
+    if ($existing && $existing['status'] === 'live') {
+        return ['ok' => true, 'already_live' => true];
+    }
+
+    $isActiveParticipant = (bool) dbFetchValue(
+        "SELECT COUNT(*) FROM participation_requests pr
+         JOIN shifts s ON s.id = pr.shift_id
+         WHERE s.mission_id = ? AND pr.volunteer_id = ? AND pr.status = ?
+           AND s.start_time <= NOW() AND s.end_time > NOW()",
+        [$missionId, $pilotUserId, PARTICIPATION_APPROVED]
+    );
+    if (!$isActiveParticipant) {
+        return ['ok' => false, 'error' => t('live.not_active_participant')];
+    }
+
+    $orderId = createMissionOrderAndNotify(
+        $missionId, (string) $mission['title'], 'live_drone', $byUserId, [$pilotUserId],
+        'order.live_drone.title', [], null, 'order.live_drone.message', ['mission' => (string) $mission['title']]
+    );
+
+    dbExecute(
+        "UPDATE drone_live_sessions SET status = 'ended', ended_at = NOW(), end_reason = 'command'
+         WHERE drone_id = ? AND status <> 'ended'",
+        [$droneId]
+    );
+    dbInsert(
+        "INSERT INTO drone_live_sessions (drone_id, requested_for_mission_id, pilot_user_id, order_id, status, created_at)
+         VALUES (?, ?, ?, ?, 'requested', NOW())",
+        [$droneId, $missionId, $pilotUserId, $orderId]
+    );
+    logAudit('request_drone_live', 'drones', $droneId, null, ['mission_id' => $missionId, 'pilot_user_id' => $pilotUserId]);
+    return ['ok' => true];
 }
 
 /** The longest text a task, a spoken announcement or a broadcast message may carry (about forty seconds of Greek read aloud). */
