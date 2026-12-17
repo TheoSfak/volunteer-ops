@@ -2850,7 +2850,7 @@ document.getElementById('clearPreferencesBtn')?.addEventListener('click', functi
                     <div class="d-flex align-items-center gap-2">
                         <span class="badge bg-<?= $attendanceColor ?> fs-6"><?= $missionAttendance ?> / <?= $attendanceGoal ?></span>
                         <?php if ($volunteerStreak > 0): ?>
-                            <span class="badge bg-dark fs-6" title="Συνεχόμενοι μήνες με τουλάχιστον 1 παρουσία">🔥 <?= $volunteerStreak ?> <?= $volunteerStreak === 1 ? 'μήνας' : 'μήνες' ?></span>
+                            <span class="badge bg-dark fs-6" title="Σερί <?= $volunteerStreak ?> συνεχόμεν<?= $volunteerStreak === 1 ? 'ου μήνα' : 'ων μηνών' ?> με τουλάχιστον 1 παρουσία τον καθένα" data-bs-toggle="tooltip">🔥 <?= $volunteerStreak ?> <?= $volunteerStreak === 1 ? 'μήνας' : 'μήνες' ?></span>
                         <?php endif; ?>
                         <?php if ($missionAttendance >= $attendanceGoal): ?>
                             <i class="bi bi-check-circle-fill text-success" title="Πληροίτε τον στόχο!"></i>
