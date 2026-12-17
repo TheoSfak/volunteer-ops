@@ -1,0 +1,32 @@
+<?php
+
+declare(strict_types=1);
+
+use PHPUnit\Framework\TestCase;
+
+/** Source-level checks for dashboard.php additions — this file has no isolated,
+ *  testable functions of its own (it requires a logged-in session), so these
+ *  tests assert on its PHP/HTML/JS source the same way tests/FinancePagesSourceTest.php
+ *  checks finance pages. */
+final class DashboardWidgetsSourceTest extends TestCase
+{
+    private static function src(): string
+    {
+        return (string) file_get_contents(dirname(__DIR__) . '/dashboard.php');
+    }
+
+    public function test_monthly_trends_chart_reads_the_month_key_that_actually_exists(): void
+    {
+        $s = self::src();
+        $this->assertStringContainsString(
+            "array_column(\$monthlyStats, 'month')",
+            $s,
+            'the chart must read the "month" key $monthlyStats actually has'
+        );
+        $this->assertStringNotContainsString(
+            "array_column(\$monthlyStats, 'month_label')",
+            $s,
+            '"month_label" does not exist in $monthlyStats and must not be referenced'
+        );
+    }
+}

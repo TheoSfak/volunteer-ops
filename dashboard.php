@@ -1990,7 +1990,7 @@ document.addEventListener('DOMContentLoaded', function() {
         new Chart(monthlyTrendsCtx, {
             type: 'line',
             data: {
-                labels: <?= json_encode(array_column($monthlyStats, 'month_label')) ?>,
+                labels: <?= json_encode(array_column($monthlyStats, 'month')) ?>,
                 datasets: [
                     {
                         label: 'Αποστολές',
