@@ -226,7 +226,37 @@ if (isAdmin()) {
         $departmentFilter = 'AND m.branch_id = ? AND m.is_training = 0';
         $params = [$user['warehouse_id']];
     }
-    
+
+    // User-level department/branch scoping for the new admin widgets below —
+    // same column convention volunteers.php uses for u.department_id / u.warehouse_id.
+    $userDeptFilter = '';
+    $userDeptParams = [];
+    if ($user['role'] === ROLE_DEPARTMENT_ADMIN && $user['department_id']) {
+        $userDeptFilter = ' AND u.department_id = ?';
+        $userDeptParams = [$user['department_id']];
+    } elseif ($user['role'] === ROLE_BRANCH_ADMIN && $user['warehouse_id']) {
+        $userDeptFilter = ' AND u.warehouse_id = ?';
+        $userDeptParams = [$user['warehouse_id']];
+    }
+
+    // Department breakdown (Ανά Τμήμα widget) — SYSTEM_ADMIN only; department/
+    // branch admins already see only their own department everywhere else.
+    $departmentBreakdown = [];
+    if ($user['role'] === ROLE_SYSTEM_ADMIN) {
+        $departmentBreakdown = dbFetchAll(
+            "SELECT d.name,
+                    COALESCE(SUM(CASE WHEN s.start_time >= ? AND s.start_time < ? THEN pr.actual_hours ELSE 0 END), 0) AS hours
+             FROM departments d
+             LEFT JOIN users u ON u.department_id = d.id AND u.deleted_at IS NULL
+             LEFT JOIN participation_requests pr ON pr.volunteer_id = u.id AND pr.attended = 1 AND pr.is_training = 0
+             LEFT JOIN shifts s ON s.id = pr.shift_id
+             WHERE d.is_active = 1
+             GROUP BY d.id, d.name
+             ORDER BY hours DESC",
+            [$yearStart, $yearEnd]
+        );
+    }
+
     $stats = [
         'missions_total' => dbFetchValue(
             "SELECT COUNT(*) FROM missions m WHERE start_datetime >= ? AND start_datetime < ? AND m.deleted_at IS NULL AND m.status != ? $departmentFilter",
@@ -2004,6 +2034,29 @@ $swapAwaitingMe = isAdmin()
             </div>
         </div>
     </div>
+
+    <?php if ($user['role'] === ROLE_SYSTEM_ADMIN): ?>
+    <!-- Department Breakdown Chart (SYSTEM_ADMIN only) -->
+    <div class="widget-item mb-4" data-widget-id="department-breakdown">
+        <div class="card ds-widget accent-indigo h-100 draggable-card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5>
+                    <i class="bi bi-diagram-3 me-2" style="color:#6366f1"></i>Ανά Τμήμα
+                </h5>
+                <button class="btn btn-sm btn-link widget-toggle" onclick="toggleWidget(this)">
+                    <i class="bi bi-eye-slash"></i>
+                </button>
+            </div>
+            <div class="card-body">
+                <?php if (empty($departmentBreakdown)): ?>
+                    <p class="text-muted text-center py-4">Δεν υπάρχουν δεδομένα.</p>
+                <?php else: ?>
+                    <canvas id="departmentBreakdownChart" height="<?= max(120, count($departmentBreakdown) * 36) ?>"></canvas>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+    <?php endif; ?>
 </div>
 
 <style>
@@ -2157,6 +2210,34 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     });
+
+    // Department Breakdown bar chart (SYSTEM_ADMIN only — the canvas simply
+    // doesn't exist in the DOM for anyone else, so this safely no-ops for them).
+    const deptCtx = document.getElementById('departmentBreakdownChart');
+    if (deptCtx) {
+        new Chart(deptCtx, {
+            type: 'bar',
+            data: {
+                labels: <?= json_encode(array_column($departmentBreakdown, 'name')) ?>,
+                datasets: [{
+                    label: 'Ώρες',
+                    data: <?= json_encode(array_map('floatval', array_column($departmentBreakdown, 'hours'))) ?>,
+                    backgroundColor: '#6366f1',
+                    borderRadius: 4
+                }]
+            },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { label: function (c) { return c.parsed.x.toFixed(1) + ' ώρες'; } } }
+                },
+                scales: { x: { beginAtZero: true } }
+            }
+        });
+    }
 
     // Initialize Sortable.js for draggable widgets
     const draggableContainer = document.getElementById('draggableWidgets');
@@ -2312,8 +2393,17 @@ document.addEventListener('DOMContentLoaded', function() {
                             <strong>Εκκρεμείς Αιτήσεις</strong>
                         </div>
                     </label>
+                    <?php if ($user['role'] === ROLE_SYSTEM_ADMIN): ?>
+                    <label class="list-group-item d-flex align-items-center">
+                        <input type="checkbox" class="form-check-input me-3" data-widget="department-breakdown" checked>
+                        <div>
+                            <i class="bi bi-diagram-3 text-primary me-2"></i>
+                            <strong>Ανά Τμήμα</strong>
+                        </div>
+                    </label>
+                    <?php endif; ?>
                 </div>
-                
+
                 <h6 class="mb-3">Ρυθμίσεις</h6>
                 <button class="btn btn-outline-secondary w-100 mb-2" id="resetLayoutBtn">
                     <i class="bi bi-arrow-counterclockwise me-2"></i>Επαναφορά Διάταξης

@@ -53,4 +53,16 @@ final class DashboardWidgetsSourceTest extends TestCase
             $this->assertStringContainsString($needle, $s, $needle);
         }
     }
+
+    public function test_department_breakdown_widget_exists_and_sums_hours_with_a_case_guard(): void
+    {
+        $s = self::src();
+        $this->assertStringContainsString('data-widget-id="department-breakdown"', $s);
+        $this->assertStringContainsString("ROLE_SYSTEM_ADMIN", $s);
+        $this->assertStringContainsString(
+            'CASE WHEN s.start_time >= ? AND s.start_time < ? THEN pr.actual_hours ELSE 0 END',
+            $s,
+            'the hours SUM must be guarded by CASE, not filtered in the shifts JOIN ON clause (that would drop zero-hour departments)'
+        );
+    }
 }
