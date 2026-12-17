@@ -60,7 +60,7 @@ final class DashboardWidgetsSourceTest extends TestCase
         $this->assertStringContainsString('data-widget-id="department-breakdown"', $s);
         $this->assertStringContainsString("ROLE_SYSTEM_ADMIN", $s);
         $this->assertStringContainsString(
-            'CASE WHEN s.start_time >= ? AND s.start_time < ? THEN pr.actual_hours ELSE 0 END',
+            'CASE WHEN m.id IS NOT NULL AND s.start_time >= ? AND s.start_time < ? THEN pr.actual_hours ELSE 0 END',
             $s,
             'the hours SUM must be guarded by CASE, not filtered in the shifts JOIN ON clause (that would drop zero-hour departments)'
         );
@@ -197,7 +197,7 @@ final class DashboardWidgetsSourceTest extends TestCase
         $this->assertStringContainsString('data-widget-id="prereq-laggards"', $s);
         $this->assertStringContainsString('HAVING attended <', $s);
         $this->assertStringContainsString(
-            'CASE WHEN m.mission_type_id = ? THEN pr.actual_hours ELSE 0 END',
+            'CASE WHEN COALESCE(pr.override_mission_type_id, m.mission_type_id) = ? THEN COALESCE(pr.actual_hours, TIMESTAMPDIFF(HOUR, s.start_time, s.end_time)) ELSE 0 END',
             $s,
             'the Τ.Ε.Π. hours SUM must be guarded by CASE, not filtered in the missions JOIN ON clause'
         );
@@ -384,5 +384,62 @@ final class DashboardWidgetsSourceTest extends TestCase
         $gated = substr($s, $gateOpen, $gateClose - $gateOpen);
         $this->assertStringNotContainsString('data-widget="prereq-laggards"', $gated, 'the gate must wrap only the new-members checkbox');
         $this->assertStringContainsString('</label>', $gated);
+    }
+
+    public function test_prereq_laggards_respect_the_per_participation_mission_type_override(): void
+    {
+        $s = self::src();
+
+        // Attendance laggards: the attendance-type filter uses the effective (override-aware) type.
+        $attPos = strpos($s, '$prereqAttendanceLaggards = dbFetchAll(');
+        $tepPos = strpos($s, '$prereqTepLaggards = dbFetchAll(');
+        $this->assertNotFalse($attPos);
+        $this->assertNotFalse($tepPos);
+        $attSql = substr($s, $attPos, $tepPos - $attPos);
+        $this->assertStringContainsString('COALESCE(pr.override_mission_type_id, m.mission_type_id) IN ($attPlaceholders)', $attSql);
+        $this->assertStringNotContainsString('m.mission_type_id IN ($attPlaceholders)', $attSql);
+
+        // Τ.Ε.Π. laggards: type guard and hours both align with the volunteer profile page.
+        $tepEnd = strpos($s, '$prereqTepTotal = count($prereqTepLaggards);', $tepPos);
+        $this->assertNotFalse($tepEnd);
+        $tepSql = substr($s, $tepPos, $tepEnd - $tepPos);
+        $this->assertStringContainsString(
+            'CASE WHEN COALESCE(pr.override_mission_type_id, m.mission_type_id) = ? THEN COALESCE(pr.actual_hours, TIMESTAMPDIFF(HOUR, s.start_time, s.end_time)) ELSE 0 END',
+            $tepSql
+        );
+        $this->assertStringNotContainsString('CASE WHEN m.mission_type_id = ?', $tepSql);
+    }
+
+    public function test_stuck_members_list_excludes_deactivated_accounts_but_recent_list_does_not(): void
+    {
+        $s = self::src();
+
+        $recentPos = strpos($s, '$recentMembers = dbFetchAll(');
+        $stuckPos = strpos($s, '$stuckMembers = dbFetchAll(');
+        $this->assertNotFalse($recentPos);
+        $this->assertNotFalse($stuckPos);
+        $statsPos = strpos($s, '$stats = [', $stuckPos);
+        $this->assertNotFalse($statsPos);
+        $recentSql = substr($s, $recentPos, $stuckPos - $recentPos);
+        $stuckSql = substr($s, $stuckPos, $statsPos - $stuckPos);
+
+        // Stuck: deactivated accounts are excluded.
+        $this->assertStringContainsString('AND u.is_active = 1', $stuckSql);
+        // Recent: must keep surfacing pending (is_active = 0) new registrations.
+        $this->assertStringNotContainsString('is_active', $recentSql);
+    }
+
+    public function test_department_breakdown_excludes_soft_deleted_missions(): void
+    {
+        $s = self::src();
+
+        $start = strpos($s, '$departmentBreakdown = dbFetchAll(');
+        $this->assertNotFalse($start);
+        $end = strpos($s, '// Subscriptions expiring', $start);
+        $this->assertNotFalse($end);
+        $deptSql = substr($s, $start, $end - $start);
+
+        $this->assertStringContainsString('LEFT JOIN missions m ON m.id = s.mission_id AND m.deleted_at IS NULL', $deptSql);
+        $this->assertStringContainsString('CASE WHEN m.id IS NOT NULL AND s.start_time >= ?', $deptSql);
     }
 }

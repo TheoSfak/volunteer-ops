@@ -245,11 +245,12 @@ if (isAdmin()) {
     if ($user['role'] === ROLE_SYSTEM_ADMIN) {
         $departmentBreakdown = dbFetchAll(
             "SELECT d.name,
-                    COALESCE(SUM(CASE WHEN s.start_time >= ? AND s.start_time < ? THEN pr.actual_hours ELSE 0 END), 0) AS hours
+                    COALESCE(SUM(CASE WHEN m.id IS NOT NULL AND s.start_time >= ? AND s.start_time < ? THEN pr.actual_hours ELSE 0 END), 0) AS hours
              FROM departments d
              LEFT JOIN users u ON u.department_id = d.id AND u.deleted_at IS NULL
              LEFT JOIN participation_requests pr ON pr.volunteer_id = u.id AND pr.attended = 1 AND pr.is_training = 0
              LEFT JOIN shifts s ON s.id = pr.shift_id
+             LEFT JOIN missions m ON m.id = s.mission_id AND m.deleted_at IS NULL
              WHERE d.is_active = 1
              GROUP BY d.id, d.name
              ORDER BY hours DESC",
@@ -306,7 +307,7 @@ if (isAdmin()) {
              FROM users u
              LEFT JOIN participation_requests pr ON pr.volunteer_id = u.id AND pr.attended = 1 AND pr.is_training = 0
              LEFT JOIN shifts s ON s.id = pr.shift_id
-             LEFT JOIN missions m ON m.id = s.mission_id AND YEAR(m.start_datetime) = ? AND m.mission_type_id IN ($attPlaceholders)
+             LEFT JOIN missions m ON m.id = s.mission_id AND YEAR(m.start_datetime) = ? AND COALESCE(pr.override_mission_type_id, m.mission_type_id) IN ($attPlaceholders)
              WHERE u.role = ? AND u.is_active = 1 AND u.deleted_at IS NULL AND u.is_external = 0
                $userDeptFilter
              GROUP BY u.id, u.name
@@ -324,7 +325,7 @@ if (isAdmin()) {
     if ($tepGoal > 0) {
         $prereqTepLaggards = dbFetchAll(
             "SELECT u.id, u.name,
-                    COALESCE(SUM(CASE WHEN m.mission_type_id = ? THEN pr.actual_hours ELSE 0 END), 0) AS hours
+                    COALESCE(SUM(CASE WHEN COALESCE(pr.override_mission_type_id, m.mission_type_id) = ? THEN COALESCE(pr.actual_hours, TIMESTAMPDIFF(HOUR, s.start_time, s.end_time)) ELSE 0 END), 0) AS hours
              FROM users u
              LEFT JOIN participation_requests pr ON pr.volunteer_id = u.id AND pr.status = ? AND pr.attended = 1 AND pr.is_training = 0
              LEFT JOIN shifts s ON s.id = pr.shift_id
@@ -361,7 +362,7 @@ if (isAdmin()) {
     $stuckMembers = dbFetchAll(
         "SELECT u.id, u.name, u.created_at
          FROM users u
-         WHERE u.role = ? AND u.deleted_at IS NULL AND u.is_external = 0
+         WHERE u.role = ? AND u.deleted_at IS NULL AND u.is_external = 0 AND u.is_active = 1
            AND u.created_at < ?
            AND NOT EXISTS(SELECT 1 FROM participation_requests pr WHERE pr.volunteer_id = u.id AND pr.attended = 1)
            $userDeptFilter
