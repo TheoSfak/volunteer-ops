@@ -2950,6 +2950,43 @@ function loadActiveLiveStreamsForMission(int $missionId): array {
 }
 
 /**
+ * loadActiveLiveStreamsForMission() plus one synthetic row per drone that is
+ * currently live or requested, REGARDLESS of mission_id — a drone's video is
+ * not mission-scoped (design doc §2's accepted trade-off: one physical drone
+ * is in one place, so whichever mission is open sees it). The synthetic row
+ * is shaped to match renderLiveStreams()'s JS expectations for the fields it
+ * actually reads (id, status, name, started_at, seconds_left), plus
+ * is_drone/drone_id for the two fields the JS needs to route differently.
+ */
+function loadActiveLiveStreamsForMissionWithDrones(int $missionId): array {
+    $rows = loadActiveLiveStreamsForMission($missionId);
+    $droneRows = dbFetchAll(
+        "SELECT dls.id, dls.drone_id, dls.status, dls.started_at, d.name
+         FROM drone_live_sessions dls
+         JOIN drones d ON d.id = dls.drone_id
+         WHERE dls.status <> 'ended'
+         ORDER BY dls.id ASC"
+    );
+    foreach ($droneRows as $row) {
+        $rows[] = [
+            'id'           => 'drone-' . $row['id'],
+            'user_id'      => 'drone' . $row['drone_id'],
+            'drone_id'     => (int) $row['drone_id'],
+            'is_drone'     => true,
+            'status'       => $row['status'],
+            'started_at'   => $row['started_at'],
+            'name'         => $row['name'],
+            'is_external'  => 0,
+            'guest_country_code' => null,
+            'home_team_name'  => null,
+            'home_team_color' => null,
+            'seconds_left' => null, // a drone's feed has no MISSION_LIVE_MAX_SECONDS cap
+        ];
+    }
+    return $rows;
+}
+
+/**
  * The caller's own live stream row for this mission, if one is open. Drives
  * the volunteer-facing card: a pending request they can accept, or a session
  * already running (after a page reload, say).

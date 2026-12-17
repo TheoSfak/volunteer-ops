@@ -1365,7 +1365,7 @@ if (get('ajax') === '1') {
     // read back: the browser countdown is decoration, this is the real cap.
     if (livekitConfigured()) { expireStaleLiveStreams($missionId); }
     $myLive = loadMyLiveStreamForUser($missionId, (int)$user['id']);
-    $liveStreams = ($canManageWarRoom && livekitConfigured()) ? loadActiveLiveStreamsForMission($missionId) : [];
+    $liveStreams = ($canManageWarRoom && livekitConfigured()) ? loadActiveLiveStreamsForMissionWithDrones($missionId) : [];
     $routes = loadRoutesForUser($missionId, (int)$user['id'], $canManageWarRoom);
     $shortageReports = $canManageWarRoom ? loadUnresolvedShortageReportsForMission($missionId) : [];
     $incidents = ($canManageWarRoom || $isApprovedParticipant) ? loadUnresolvedIncidentsForMission($missionId, $canManageWarRoom, (int) $user['id']) : [];
@@ -1672,7 +1672,7 @@ $searchRingsOn = $isMissingPersonMission && getSetting('search_rings_enabled', '
 // Live video: the whole feature hinges on credentials existing. No keys ->
 // no cards rendered (war-room-layout.php) and request_live refused.
 $liveEnabled = livekitConfigured();
-$liveStreams = ($canManageWarRoom && $liveEnabled) ? loadActiveLiveStreamsForMission($missionId) : [];
+$liveStreams = ($canManageWarRoom && $liveEnabled) ? loadActiveLiveStreamsForMissionWithDrones($missionId) : [];
 try {
     $weather = ($weatherCompassOn || $exposureUrgencyOn) ? getWeatherForMission($mission) : null;
 } catch (Throwable $e) {
@@ -33165,6 +33165,7 @@ setInterval(function () {
                 item.className = 'border rounded mb-2 p-2 live-stream-item';
                 item.dataset.streamId = r.id;
                 item.dataset.userId = r.user_id;
+                if (r.is_drone) item.dataset.droneId = r.drone_id;
                 item.innerHTML =
                     '<div class="d-flex justify-content-between align-items-center gap-2">' +
                     '<strong></strong>' +
@@ -33290,6 +33291,52 @@ setInterval(function () {
         if (anyLive) { ensureViewer(); }
         else if (viewRoom) { try { viewRoom.disconnect(); } catch (e) {} viewRoom = null; }
         if (LIVE_DEBUG && viewRoom) viewDiagTick();
+    }, 4000);
+
+    // A drone's video lives in its OWN LiveKit room, never the mission's —
+    // viewRoom above can never receive its track. This is a second,
+    // independent viewer connection, one per drone id, following the exact
+    // same connect/subscribe/attach pattern as ensureViewer() above.
+    let droneViewRooms = {}; // drone_id -> LK.Room
+
+    function attachDroneRemote(droneId, track) {
+        const vid = document.querySelector('video[data-live-video="drone' + droneId + '"]');
+        if (vid) liveAttach(track, vid);
+        liveAttachTile(track, 'drone' + droneId);
+    }
+
+    async function ensureDroneViewer(droneId) {
+        if (droneViewRooms[droneId]) return;
+        droneViewRooms[droneId] = 'connecting';
+        try {
+            const r = await post('viewer_token', {drone_id: droneId});
+            if (!r.ok) { dbg('drone viewer_token refused: ' + (r.error || '?')); delete droneViewRooms[droneId]; return; }
+            const LK = window.LivekitClient;
+            const room = new LK.Room({adaptiveStream: true});
+            room.on(LK.RoomEvent.TrackSubscribed, (track) => attachDroneRemote(droneId, track));
+            room.on(LK.RoomEvent.Disconnected, () => { delete droneViewRooms[droneId]; });
+            await room.connect(r.url, r.token);
+            room.remoteParticipants.forEach(p => p.trackPublications.forEach(tp => { if (tp.track) attachDroneRemote(droneId, tp.track); }));
+            droneViewRooms[droneId] = room;
+        } catch (e) {
+            dbg('drone viewer connect failed: ' + (e && e.message ? e.message : e));
+            delete droneViewRooms[droneId];
+        }
+    }
+
+    setInterval(function () {
+        document.querySelectorAll('.live-stream-item[data-status="live"][data-drone-id]').forEach(item => {
+            ensureDroneViewer(item.dataset.droneId);
+        });
+        const liveDroneIds = new Set(
+            Array.from(document.querySelectorAll('.live-stream-item[data-status="live"][data-drone-id]')).map(el => el.dataset.droneId)
+        );
+        Object.keys(droneViewRooms).forEach(id => {
+            if (!liveDroneIds.has(id) && droneViewRooms[id] && droneViewRooms[id] !== 'connecting') {
+                try { droneViewRooms[id].disconnect(); } catch (e) {}
+                delete droneViewRooms[id];
+            }
+        });
     }, 4000);
 
     // The command-side counterpart of pubDiagTick: are frames arriving, and is
