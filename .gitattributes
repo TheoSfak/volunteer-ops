@@ -1,0 +1,24 @@
+# Normalize line endings to LF for everything Git treats as text, regardless of OS or local
+# autocrlf setting. Several PHP test files compare source files byte-for-byte (including
+# embedded literal newlines in string/regex literals), so a checkout with CRLF line endings
+# breaks those comparisons even though nothing in the app is actually broken. Forcing LF here
+# makes every checkout byte-identical to the repository, on any OS.
+* text=auto eol=lf
+
+# Binary files: never touch their bytes.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.mp3 binary
+*.mp4 binary
+*.jar binary
+*.apk binary
+*.zip binary
+*.gz binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.eot binary
