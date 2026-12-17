@@ -203,6 +203,16 @@ final class DashboardWidgetsSourceTest extends TestCase
         );
     }
 
+    public function test_prereq_attendance_query_is_guarded_against_empty_in_list(): void
+    {
+        $s = self::src();
+        $guardPos = strpos($s, 'if ($attendanceGoal > 0 && !empty($attTypeIds))');
+        $this->assertNotFalse($guardPos, 'attendance-laggards query must skip when the mission-type list is empty');
+        $queryPos = strpos($s, 'HAVING attended <');
+        $this->assertNotFalse($queryPos);
+        $this->assertLessThan($queryPos, $guardPos, 'the empty-list guard must come before the attendance-laggards query');
+    }
+
     public function test_prereq_laggards_widget_sits_inside_the_is_admin_gate(): void
     {
         $s = self::src();

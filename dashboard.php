@@ -294,8 +294,9 @@ if (isAdmin()) {
     $tepGoal = (int) getSetting('prereq_tep_hours_goal', '40');
 
     $prereqAttendanceLaggards = [];
-    if ($attendanceGoal > 0) {
-        $attTypeIds = getAttendanceMissionTypeIds();
+    $attTypeIds = $attendanceGoal > 0 ? getAttendanceMissionTypeIds() : [];
+    // An empty mission-type list would render `IN ()` (SQL syntax error) on every admin dashboard load, so skip the query.
+    if ($attendanceGoal > 0 && !empty($attTypeIds)) {
         $attPlaceholders = implode(',', array_fill(0, count($attTypeIds), '?'));
         $prereqAttendanceLaggards = dbFetchAll(
             "SELECT u.id, u.name, COUNT(DISTINCT m.id) AS attended
