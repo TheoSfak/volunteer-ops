@@ -257,6 +257,34 @@ if (isAdmin()) {
         );
     }
 
+    // Subscriptions expiring within 30 days or already expired (Συνδρομές widget).
+    $subscriptionsExpiring = dbFetchAll(
+        "SELECT u.id, u.name, vs.expiry_date
+         FROM users u
+         JOIN volunteer_subscriptions vs ON vs.id = (
+             SELECT vs2.id FROM volunteer_subscriptions vs2
+             WHERE vs2.user_id = u.id ORDER BY vs2.expiry_date DESC, vs2.id DESC LIMIT 1
+         )
+         WHERE u.is_active = 1 AND u.deleted_at IS NULL AND u.is_external = 0 AND u.is_mission_visitor = 0
+           AND vs.expiry_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+           $userDeptFilter
+         ORDER BY vs.expiry_date ASC
+         LIMIT 8",
+        $userDeptParams
+    );
+    $subscriptionsExpiringTotal = (int) dbFetchValue(
+        "SELECT COUNT(*)
+         FROM users u
+         JOIN volunteer_subscriptions vs ON vs.id = (
+             SELECT vs2.id FROM volunteer_subscriptions vs2
+             WHERE vs2.user_id = u.id ORDER BY vs2.expiry_date DESC, vs2.id DESC LIMIT 1
+         )
+         WHERE u.is_active = 1 AND u.deleted_at IS NULL AND u.is_external = 0 AND u.is_mission_visitor = 0
+           AND vs.expiry_date <= DATE_ADD(CURDATE(), INTERVAL 30 DAY)
+           $userDeptFilter",
+        $userDeptParams
+    );
+
     $stats = [
         'missions_total' => dbFetchValue(
             "SELECT COUNT(*) FROM missions m WHERE start_datetime >= ? AND start_datetime < ? AND m.deleted_at IS NULL AND m.status != ? $departmentFilter",
@@ -2057,6 +2085,47 @@ $swapAwaitingMe = isAdmin()
         </div>
     </div>
     <?php endif; ?>
+
+    <!-- Subscriptions expiring/expired -->
+    <div class="widget-item mb-4" data-widget-id="subscriptions-expiring">
+        <div class="card ds-widget accent-rose h-100 draggable-card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h5>
+                    <i class="bi bi-cash-coin me-2" style="color:#f43f5e"></i>Συνδρομές προς λήξη
+                    <?php if ($subscriptionsExpiringTotal > 0): ?>
+                        <span class="badge rounded-pill ms-1" style="background:#f43f5e"><?= $subscriptionsExpiringTotal ?></span>
+                    <?php endif; ?>
+                </h5>
+                <div>
+                    <a href="subscriptions.php" class="btn btn-sm btn-outline-danger me-1">Όλες</a>
+                    <button type="button" class="btn btn-sm btn-link widget-toggle" onclick="toggleWidget(this, event)">
+                        <i class="bi bi-eye-slash"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="card-body p-0">
+                <?php if (empty($subscriptionsExpiring)): ?>
+                    <p class="text-muted text-center py-4">Καμία συνδρομή προς λήξη.</p>
+                <?php else: ?>
+                    <div class="list-group list-group-flush">
+                        <?php foreach ($subscriptionsExpiring as $sub):
+                            $subDays = (int) floor((strtotime($sub['expiry_date']) - strtotime(date('Y-m-d'))) / 86400);
+                            $subBadgeClass = $subDays <= 7 ? 'bg-danger' : 'bg-warning text-dark';
+                            $subLabel = $subDays < 0 ? 'Ληγμένη' : ($subDays === 0 ? 'Λήγει σήμερα' : ('σε ' . $subDays . ' ημέρες'));
+                        ?>
+                            <a href="volunteer-view.php?id=<?= (int) $sub['id'] ?>" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center px-3 py-2">
+                                <div>
+                                    <strong style="font-size:.9rem"><?= h($sub['name']) ?></strong>
+                                    <br><small class="text-muted"><?= formatDate($sub['expiry_date']) ?></small>
+                                </div>
+                                <span class="badge <?= $subBadgeClass ?>"><?= h($subLabel) ?></span>
+                            </a>
+                        <?php endforeach; ?>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
 </div>
 
 <style>
@@ -2404,6 +2473,13 @@ document.addEventListener('DOMContentLoaded', function() {
                         </div>
                     </label>
                     <?php endif; ?>
+                    <label class="list-group-item d-flex align-items-center">
+                        <input type="checkbox" class="form-check-input me-3" data-widget="subscriptions-expiring" checked>
+                        <div>
+                            <i class="bi bi-cash-coin text-danger me-2"></i>
+                            <strong>Συνδρομές προς λήξη</strong>
+                        </div>
+                    </label>
                 </div>
 
                 <h6 class="mb-3">Ρυθμίσεις</h6>

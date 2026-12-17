@@ -93,4 +93,12 @@ final class DashboardWidgetsSourceTest extends TestCase
         $this->assertStringContainsString("array_column(\$departmentBreakdown, 'name')", $gated, 'labels read must be gated');
         $this->assertStringContainsString("array_column(\$departmentBreakdown, 'hours')", $gated, 'data read must be gated');
     }
+
+    public function test_subscriptions_expiring_widget_exists_and_excludes_guests(): void
+    {
+        $s = self::src();
+        $this->assertStringContainsString('data-widget-id="subscriptions-expiring"', $s);
+        $this->assertStringContainsString('is_external = 0 AND u.is_mission_visitor = 0', $s);
+        $this->assertStringContainsString("DATE_ADD(CURDATE(), INTERVAL 30 DAY)", $s);
+    }
 }
