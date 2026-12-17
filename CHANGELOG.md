@@ -2,7 +2,11 @@
 
 All notable changes to VolunteerOps.
 
-### v3.63.25 - 2026-04-28 (Latest)
+### v3.544.0 - 2026-12-17 (Latest)
+- Add live video from the Phantom 4 Advanced drone in the Action Room (RTMP via DJI GO 4), with on-demand request to the pilot and auto-detection without tracking takeoff
+- Add per-mission drone pilot and drone assistant team roles with badges in the Action Room and team edit
+
+### v3.63.25 - 2026-04-28
 - Harden attendance and hour counting across QR check-in, bulk attendance, and point reversal
 
 ### v3.63.24 - 2026-04-28
