@@ -384,6 +384,75 @@ function livekitTestConnection(): array {
     return ['ok' => false, 'message' => 'Σφάλμα ' . $code . ': ' . substr((string) $body, 0, 200)];
 }
 
+/**
+ * The drone side of the LiveKit webhook: no "requested -> live" transition is
+ * ever driven by anything our own code did (there is no browser accept step
+ * for a drone — see mission-live.php's request_drone_video flow), so this is
+ * the ONLY place a drone session ever becomes 'live'. An unsolicited stream
+ * (the pilot started Live Broadcast without being asked) still creates a
+ * 'live' row — the feed is never hidden for want of a request, matching the
+ * rest of this app's field-truth-first philosophy (see the Μαζικό Συμβάν
+ * triage comment in mission-triage.php).
+ *
+ * Lives here (rather than in mission-live-webhook.php, which is a top-level
+ * script that executes and exits on load) so it is reachable both from that
+ * script and from tests, which require this file through the app's ordinary
+ * bootstrap chain without triggering the webhook script's own side effects.
+ *
+ * Returns true if $roomName was recognised as a drone room (whether or not
+ * the specific $event type triggered any state change), so the caller knows
+ * to stop processing rather than fall through to mission-room handling.
+ */
+function handleDroneLiveWebhookEvent(array $event, string $roomName): bool {
+    $siteKey = trim((string) getSetting('livekit_site_key', ''));
+    if ($siteKey === '' || !preg_match('/^' . preg_quote($siteKey, '/') . '-drone-(\d+)$/', $roomName, $m)) {
+        return false;
+    }
+    $droneId = (int) $m[1];
+    $type = (string) ($event['event'] ?? '');
+
+    if ($type === 'track_published') {
+        $open = dbFetchOne(
+            "SELECT id FROM drone_live_sessions WHERE drone_id = ? AND status = 'requested' ORDER BY id DESC LIMIT 1",
+            [$droneId]
+        );
+        if ($open) {
+            dbExecute("UPDATE drone_live_sessions SET status = 'live', started_at = NOW() WHERE id = ?", [$open['id']]);
+            $orderId = dbFetchValue("SELECT order_id FROM drone_live_sessions WHERE id = ?", [$open['id']]);
+            if ($orderId) {
+                dbExecute(
+                    "UPDATE mission_order_recipients
+                     SET acknowledged_at = COALESCE(acknowledged_at, NOW()), fulfilled_at = COALESCE(fulfilled_at, NOW())
+                     WHERE order_id = ?",
+                    [$orderId]
+                );
+            }
+        } else {
+            // Nobody asked - still goes live.
+            dbInsert(
+                "INSERT INTO drone_live_sessions (drone_id, status, started_at, created_at) VALUES (?, 'live', NOW(), NOW())",
+                [$droneId]
+            );
+        }
+        logAudit('drone_live_started', 'drone_live_sessions', null, null, ['drone_id' => $droneId]);
+        return true;
+    }
+
+    if (in_array($type, ['participant_left', 'track_unpublished', 'room_finished'], true)) {
+        $affected = dbExecute(
+            "UPDATE drone_live_sessions SET status = 'ended', ended_at = NOW(), end_reason = 'disconnect'
+             WHERE drone_id = ? AND status <> 'ended'",
+            [$droneId]
+        );
+        if ($affected) {
+            logAudit('drone_live_ended', 'drone_live_sessions', null, null, ['drone_id' => $droneId]);
+        }
+        return true;
+    }
+
+    return true; // recognised as a drone room, event just isn't one we act on
+}
+
 function livekitRemoveParticipant(int $missionId, string $identity): bool {
     $creds = livekitCreds();
     if ($creds === null) {

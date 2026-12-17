@@ -48,6 +48,14 @@ $type      = (string) ($event['event'] ?? '');
 $roomName  = (string) ($event['room']['name'] ?? '');
 $identity  = (string) ($event['participant']['identity'] ?? '');
 
+// Drone rooms ("<siteKey>-drone-<id>") are a different, non-overlapping
+// suffix from mission rooms and must be handled (and short-circuited) before
+// the mission-room-only logic below, which would otherwise reject them via
+// the $missionId <= 0 check — a drone room is never a mission room.
+if (handleDroneLiveWebhookEvent($event, $roomName)) {
+    webhookDone('drone event handled');
+}
+
 // Room names are "<siteKey>-mission-<id>". Deriving the mission from the name
 // is safe only because the site key prefix is verified too: without that check
 // a second deployment sharing this LiveKit project could close our streams.
