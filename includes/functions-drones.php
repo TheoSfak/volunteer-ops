@@ -1,0 +1,96 @@
+<?php
+/**
+ * VolunteerOps - Drone registry (Action Room live video, v3.544.0)
+ *
+ * A drone's row never changes its LiveKit room: see livekitDroneRoomName()
+ * and the design doc's §2 accepted trade-off. createDrone() is the only
+ * place that calls livekitCreateIngress() — it is a one-time provisioning
+ * step, not something any live-video request path touches.
+ */
+
+if (!defined('VOLUNTEEROPS')) {
+    die('Direct access not permitted');
+}
+
+/** Every drone, active or not — for the settings.php management list. */
+function allDrones(): array {
+    return dbFetchAll("SELECT id, name, model, is_active, livekit_rtmp_url, livekit_stream_key, created_at FROM drones ORDER BY name");
+}
+
+/** Drones the request-video picker and the Action Room's poll may surface. */
+function activeDrones(): array {
+    return dbFetchAll("SELECT id, name, model FROM drones WHERE is_active = 1 ORDER BY name");
+}
+
+function deactivateDrone(int $id): void {
+    dbExecute("UPDATE drones SET is_active = 0 WHERE id = ?", [$id]);
+}
+
+function reactivateDrone(int $id): void {
+    dbExecute("UPDATE drones SET is_active = 1 WHERE id = ?", [$id]);
+}
+
+/**
+ * Provisions a brand-new drone: inserts the row, then calls LiveKit once to
+ * create its permanent Ingress and stores the returned URL/key. If the
+ * Ingress call fails, the drone row is deleted again rather than left with
+ * no RTMP destination — a drone with nothing to give the pilot is worse than
+ * no drone at all, because it would show up as a request option that can
+ * never go live.
+ *
+ * @return array{ok:bool,error?:string,id?:int}
+ */
+function createDrone(string $name, ?string $model, int $createdBy): array {
+    $name = trim($name);
+    if ($name === '') {
+        return ['ok' => false, 'error' => t('drone.name_required')];
+    }
+    if (!livekitConfigured()) {
+        return ['ok' => false, 'error' => t('live.not_configured')];
+    }
+
+    $id = (int) dbInsert(
+        "INSERT INTO drones (name, model, is_active, created_by, created_at) VALUES (?, ?, 1, ?, NOW())",
+        [$name, $model !== null ? trim($model) : null, $createdBy]
+    );
+
+    $ingress = livekitCreateIngress(livekitDroneRoomName($id), 'drone' . $id, $name);
+    if ($ingress === null) {
+        dbExecute("DELETE FROM drones WHERE id = ?", [$id]);
+        return ['ok' => false, 'error' => t('drone.ingress_failed')];
+    }
+
+    dbExecute(
+        "UPDATE drones SET livekit_ingress_id = ?, livekit_rtmp_url = ?, livekit_stream_key = ? WHERE id = ?",
+        [$ingress['ingressId'], $ingress['url'], $ingress['streamKey'], $id]
+    );
+    logAudit('create_drone', 'drones', $id, null, ['name' => $name, 'model' => $model]);
+    return ['ok' => true, 'id' => $id];
+}
+
+/**
+ * "Νέο κλειδί": deletes the old Ingress (if any — a half-provisioned drone
+ * from a prior failed createDrone() may have none) and provisions a fresh
+ * one. Only ever called by an explicit admin action, never automatically.
+ *
+ * @return array{ok:bool,error?:string}
+ */
+function rotateDroneKey(int $id): array {
+    $drone = dbFetchOne("SELECT id, name, livekit_ingress_id FROM drones WHERE id = ?", [$id]);
+    if (!$drone) {
+        return ['ok' => false, 'error' => t('drone.not_found')];
+    }
+    if (!empty($drone['livekit_ingress_id'])) {
+        livekitDeleteIngress($drone['livekit_ingress_id']);
+    }
+    $ingress = livekitCreateIngress(livekitDroneRoomName($id), 'drone' . $id, $drone['name']);
+    if ($ingress === null) {
+        return ['ok' => false, 'error' => t('drone.ingress_failed')];
+    }
+    dbExecute(
+        "UPDATE drones SET livekit_ingress_id = ?, livekit_rtmp_url = ?, livekit_stream_key = ? WHERE id = ?",
+        [$ingress['ingressId'], $ingress['url'], $ingress['streamKey'], $id]
+    );
+    logAudit('rotate_drone_key', 'drones', $id);
+    return ['ok' => true];
+}
