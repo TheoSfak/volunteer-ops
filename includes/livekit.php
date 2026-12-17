@@ -428,6 +428,20 @@ function handleDroneLiveWebhookEvent(array $event, string $roomName): bool {
                 );
             }
         } else {
+            // No 'requested' row to flip. RTMP Ingress fires track_published once per
+            // track (audio + video), so a single ordinary connection can trigger this
+            // twice in quick succession - if a 'live' row already exists for this
+            // drone, the first track_published already handled it; treat the second
+            // as a no-op rather than inserting a duplicate 'live' row (two simultaneous
+            // 'live' rows would break the one-live-session-per-drone invariant the
+            // Action Room tile / stop action rely on).
+            $alreadyLive = dbFetchOne(
+                "SELECT id FROM drone_live_sessions WHERE drone_id = ? AND status = 'live' ORDER BY id DESC LIMIT 1",
+                [$droneId]
+            );
+            if ($alreadyLive) {
+                return true;
+            }
             // Nobody asked - still goes live.
             dbInsert(
                 "INSERT INTO drone_live_sessions (drone_id, status, started_at, created_at) VALUES (?, 'live', NOW(), NOW())",

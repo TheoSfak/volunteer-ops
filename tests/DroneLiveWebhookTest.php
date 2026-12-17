@@ -102,4 +102,26 @@ final class DroneLiveWebhookTest extends TestCase
 
         $this->assertSame('ended', dbFetchValue("SELECT status FROM drone_live_sessions WHERE id = ?", [$sessionId]));
     }
+
+    #[RunInSeparateProcess]
+    public function test_a_second_unsolicited_track_published_does_not_create_a_duplicate_live_row(): void
+    {
+        // LiveKit Ingress for an RTMP source publishes separate audio and video
+        // tracks, and track_published fires once per track - so a single ordinary
+        // RTMP connection can plausibly trigger this twice in quick succession,
+        // with no 'requested' row ever existing (the unsolicited-stream path,
+        // taken twice). The first call creates the unsolicited 'live' row; the
+        // second must be a no-op, not a second 'live' row for the same drone.
+        $room = livekitDroneRoomName($this->droneId);
+        $event = ['event' => 'track_published', 'room' => ['name' => $room], 'participant' => ['identity' => 'drone' . $this->droneId]];
+
+        handleDroneLiveWebhookEvent($event, $room);
+        handleDroneLiveWebhookEvent($event, $room);
+
+        $liveCount = (int) dbFetchValue(
+            "SELECT COUNT(*) FROM drone_live_sessions WHERE drone_id = ? AND status = 'live'",
+            [$this->droneId]
+        );
+        $this->assertSame(1, $liveCount, 'exactly one live row must exist for the drone, not a duplicate');
+    }
 }
