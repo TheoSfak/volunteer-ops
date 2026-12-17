@@ -295,6 +295,8 @@ if (isAdmin()) {
 
     $prereqAttendanceLaggards = [];
     $attTypeIds = $attendanceGoal > 0 ? getAttendanceMissionTypeIds() : [];
+    // Goal is on but no mission types are configured: nobody was checked, so the widget must not claim "everyone meets the goal".
+    $attendanceMisconfigured = $attendanceGoal > 0 && empty($attTypeIds);
     // An empty mission-type list would render `IN ()` (SQL syntax error) on every admin dashboard load, so skip the query.
     if ($attendanceGoal > 0 && !empty($attTypeIds)) {
         $attPlaceholders = implode(',', array_fill(0, count($attTypeIds), '?'));
@@ -2188,6 +2190,8 @@ $swapAwaitingMe = isAdmin()
                 <h6 class="text-muted small text-uppercase mb-2">Παρουσίες <?= $currentYear ?></h6>
                 <?php if ($attendanceGoal <= 0): ?>
                     <p class="text-muted small mb-3">Ο στόχος παρουσιών είναι απενεργοποιημένος.</p>
+                <?php elseif ($attendanceMisconfigured): ?>
+                    <p class="text-warning small mb-3"><i class="bi bi-exclamation-triangle me-1"></i>Δεν έχουν οριστεί είδη αποστολών για τις παρουσίες.</p>
                 <?php elseif (empty($prereqAttendanceLaggards)): ?>
                     <p class="text-success small mb-3"><i class="bi bi-check-circle me-1"></i>Όλοι καλύπτουν τον στόχο.</p>
                 <?php else: ?>

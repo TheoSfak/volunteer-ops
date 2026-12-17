@@ -211,6 +211,38 @@ final class DashboardWidgetsSourceTest extends TestCase
         $queryPos = strpos($s, 'HAVING attended <');
         $this->assertNotFalse($queryPos);
         $this->assertLessThan($queryPos, $guardPos, 'the empty-list guard must come before the attendance-laggards query');
+
+        // The query must sit inside the guard's braces, not merely after the guard text.
+        $open = strpos($s, '{', $guardPos);
+        $depth = 0;
+        $close = false;
+        for ($i = $open; $i < strlen($s); $i++) {
+            if ($s[$i] === '{') {
+                $depth++;
+            } elseif ($s[$i] === '}' && --$depth === 0) {
+                $close = $i;
+                break;
+            }
+        }
+        $this->assertNotFalse($close, 'the guard block must have a closing brace');
+        $this->assertGreaterThan($queryPos, $close, 'the attendance-laggards query must be inside the guard block');
+    }
+
+    public function test_prereq_attendance_widget_shows_a_distinct_message_when_mission_types_are_missing(): void
+    {
+        $s = self::src();
+        $msg = 'Δεν έχουν οριστεί είδη αποστολών για τις παρουσίες.';
+        $this->assertStringContainsString('$attendanceMisconfigured = $attendanceGoal > 0 && empty($attTypeIds);', $s);
+
+        $disabledPos = strpos($s, 'Ο στόχος παρουσιών είναι απενεργοποιημένος.');
+        $msgPos = strpos($s, $msg);
+        $successPos = strpos($s, '<?php elseif (empty($prereqAttendanceLaggards)): ?>');
+        $this->assertNotFalse($disabledPos);
+        $this->assertNotFalse($msgPos, 'the misconfiguration message must be rendered');
+        $this->assertNotFalse($successPos);
+        $this->assertLessThan($msgPos, $disabledPos, 'goal-disabled branch must come before the misconfiguration branch');
+        $this->assertLessThan($successPos, $msgPos, 'misconfiguration branch must come before the success branch');
+        $this->assertStringContainsString('elseif ($attendanceMisconfigured):', $s);
     }
 
     public function test_prereq_laggards_widget_sits_inside_the_is_admin_gate(): void
