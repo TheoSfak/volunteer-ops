@@ -8910,11 +8910,13 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mission_teams' AND COLUMN_NAME = 'drone_pilot_id'"
                 );
                 if (!$hasPilotCol) {
+                    // Separate statements: MariaDB rejects ADD COLUMN + ADD FOREIGN KEY on
+                    // that column in one ALTER (errno 1823), see v127/v128 above.
                     dbExecute("ALTER TABLE mission_teams
                         ADD COLUMN drone_pilot_id INT UNSIGNED NULL AFTER leader_id,
-                        ADD COLUMN drone_assistant_id INT UNSIGNED NULL AFTER drone_pilot_id,
-                        ADD FOREIGN KEY (drone_pilot_id) REFERENCES users(id) ON DELETE SET NULL,
-                        ADD FOREIGN KEY (drone_assistant_id) REFERENCES users(id) ON DELETE SET NULL");
+                        ADD COLUMN drone_assistant_id INT UNSIGNED NULL AFTER drone_pilot_id");
+                    dbExecute("ALTER TABLE mission_teams ADD CONSTRAINT fk_mt_drone_pilot FOREIGN KEY (drone_pilot_id) REFERENCES users(id) ON DELETE SET NULL");
+                    dbExecute("ALTER TABLE mission_teams ADD CONSTRAINT fk_mt_drone_assistant FOREIGN KEY (drone_assistant_id) REFERENCES users(id) ON DELETE SET NULL");
                 }
 
                 $ns = dbFetchOne("SELECT id FROM notification_settings WHERE code = 'mission_live_drone_request'");
