@@ -42,6 +42,103 @@ function livekitRoomName(int $missionId): string {
 }
 
 /**
+ * A drone's own, permanent LiveKit room — never one per mission. The whole
+ * point is a stable RTMP destination the pilot configures once in DJI GO 4
+ * and never touches again; see the design doc §2's accepted trade-off.
+ */
+function livekitDroneRoomName(int $droneId): string {
+    $siteKey = trim((string) getSetting('livekit_site_key', ''));
+    if ($siteKey === '') {
+        $siteKey = substr(sha1(defined('BASE_URL') ? BASE_URL : 'volunteerops'), 0, 10);
+    }
+    return $siteKey . '-drone-' . $droneId;
+}
+
+/**
+ * Creates a permanent RTMP Ingress bound to one drone's room. Called once,
+ * from settings.php, when a drone is added — never per-mission, never per
+ * live session. Returns null on any failure (unconfigured LiveKit, or the
+ * API call itself failing) so the caller can show a flash error instead of
+ * storing half-written credentials.
+ *
+ * @return array{ingressId:string,url:string,streamKey:string}|null
+ */
+function livekitCreateIngress(string $roomName, string $identity, string $name): ?array {
+    $creds = livekitCreds();
+    if ($creds === null) {
+        return null;
+    }
+    // Same admin-token shape livekitRemoveParticipant() already uses for
+    // RoomService; IngressService is a sibling Twirp service under the same
+    // project, signed the same way. Verify ingressAdmin is the grant
+    // IngressService actually checks against the LiveKit version in use
+    // before relying on this in production — confirm against
+    // https://docs.livekit.io/home/server/managing-ingress/ during this task.
+    $token = livekitBuildToken(
+        $creds['key'], $creds['secret'], 'server', 'server',
+        ['roomAdmin' => true, 'room' => $roomName, 'ingressAdmin' => true],
+        60
+    );
+    $ch = curl_init(livekitApiBase($creds['host']) . '/twirp/livekit.IngressService/CreateIngress');
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 10,
+        CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $token, 'Content-Type: application/json'],
+        CURLOPT_POSTFIELDS     => json_encode([
+            'input_type'          => 'RTMP_INPUT',
+            'name'                => $name,
+            'room_name'           => $roomName,
+            'participant_identity' => $identity,
+            'participant_name'    => $name,
+        ]),
+    ]);
+    $body = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+
+    if ($code !== 200) {
+        error_log('livekitCreateIngress failed (' . $code . '): ' . $body);
+        return null;
+    }
+    $decoded = json_decode((string) $body, true);
+    if (!is_array($decoded) || empty($decoded['ingressId']) || empty($decoded['url']) || empty($decoded['streamKey'])) {
+        error_log('livekitCreateIngress: unexpected response shape: ' . $body);
+        return null;
+    }
+    return [
+        'ingressId' => (string) $decoded['ingressId'],
+        'url'       => (string) $decoded['url'],
+        'streamKey' => (string) $decoded['streamKey'],
+    ];
+}
+
+/** Deletes a drone's Ingress — only ever called from the "Νέο κλειδί" settings action, never on ordinary stop. */
+function livekitDeleteIngress(string $ingressId): bool {
+    $creds = livekitCreds();
+    if ($creds === null) {
+        return false;
+    }
+    $token = livekitBuildToken($creds['key'], $creds['secret'], 'server', 'server', ['ingressAdmin' => true], 60);
+    $ch = curl_init(livekitApiBase($creds['host']) . '/twirp/livekit.IngressService/DeleteIngress');
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 5,
+        CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $token, 'Content-Type: application/json'],
+        CURLOPT_POSTFIELDS     => json_encode(['ingress_id' => $ingressId]),
+    ]);
+    $body = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    curl_close($ch);
+    if ($code !== 200) {
+        error_log('livekitDeleteIngress failed (' . $code . '): ' . $body);
+        return false;
+    }
+    return true;
+}
+
+/**
  * Participant identity. The role prefix is not decoration — it is what lets
  * the viewer side tell a publishing volunteer from another watching admin
  * without a second lookup, and it keeps a user who is somehow both from

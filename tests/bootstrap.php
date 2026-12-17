@@ -51,6 +51,7 @@ require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/i18n.php';
 require_once __DIR__ . '/../includes/permissions.php';
 require_once __DIR__ . '/../includes/email.php';
+require_once __DIR__ . '/../includes/livekit.php';
 require_once __DIR__ . '/../includes/webpush.php';
 require_once __DIR__ . '/../includes/newsletter-functions.php';
 require_once __DIR__ . '/../includes/training-functions.php';
