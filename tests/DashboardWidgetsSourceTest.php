@@ -30,6 +30,14 @@ final class DashboardWidgetsSourceTest extends TestCase
         );
     }
 
+    public function test_three_stat_cards_have_sparkline_canvases(): void
+    {
+        $s = self::src();
+        foreach (['id="dashSparkMissions"', 'id="dashSparkVolunteers"', 'id="dashSparkHours"'] as $needle) {
+            $this->assertStringContainsString($needle, $s, $needle);
+        }
+    }
+
     public function test_new_accent_colors_and_motion_css_are_present(): void
     {
         $s = self::src();

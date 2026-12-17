@@ -1379,6 +1379,7 @@ $swapAwaitingMe = isAdmin()
                             <span class="stat-trend up">
                                 <i class="bi bi-arrow-up-short"></i><?= $stats['missions_open'] ?> ανοιχτές
                             </span>
+                            <canvas id="dashSparkMissions" class="stat-sparkline mt-2" height="28"></canvas>
                         </div>
                     </div>
                 </div>
@@ -1415,6 +1416,7 @@ $swapAwaitingMe = isAdmin()
                             <span class="stat-trend neutral">
                                 <?= $stats['volunteers_active'] ?> / <?= $stats['volunteers_total'] ?> σύνολο
                             </span>
+                            <canvas id="dashSparkVolunteers" class="stat-sparkline mt-2" height="28"></canvas>
                         </div>
                     </div>
                 </div>
@@ -1441,6 +1443,7 @@ $swapAwaitingMe = isAdmin()
                                 <i class="bi bi-arrow-<?= $hoursDiff >= 0 ? 'up' : 'down' ?>-short"></i>
                                 <?= abs($hoursPercent) ?>% vs προηγ.
                             </span>
+                            <canvas id="dashSparkHours" class="stat-sparkline mt-2" height="28"></canvas>
                         </div>
                     </div>
                 </div>
@@ -2119,7 +2122,41 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         });
     }
-    
+
+    // Sparklines for the 3 stat cards that have a matching monthly series —
+    // reuses $monthlyStats (Task 1), no extra query.
+    [
+        ['dashSparkMissions', <?= json_encode(array_column($monthlyStats, 'missions')) ?>, '#667eea'],
+        ['dashSparkVolunteers', <?= json_encode(array_column($monthlyStats, 'volunteers')) ?>, '#f59e0b'],
+        ['dashSparkHours', <?= json_encode(array_column($monthlyStats, 'hours')) ?>, '#ef4444']
+    ].forEach(function (row) {
+        var id = row[0], data = row[1], color = row[2];
+        var ctx = document.getElementById(id);
+        if (!ctx) return;
+        new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: data.map(function () { return ''; }),
+                datasets: [{
+                    data: data,
+                    borderColor: color,
+                    backgroundColor: color + '22',
+                    borderWidth: 1.5,
+                    pointRadius: 0,
+                    fill: true,
+                    tension: 0.35
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                animation: false,
+                scales: { x: { display: false }, y: { display: false } },
+                plugins: { legend: { display: false }, tooltip: { enabled: false } }
+            }
+        });
+    });
+
     // Initialize Sortable.js for draggable widgets
     const draggableContainer = document.getElementById('draggableWidgets');
     console.log('Draggable container:', draggableContainer);
