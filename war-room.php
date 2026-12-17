@@ -5426,10 +5426,11 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
                             <p class="text-muted mb-0" id="liveStreamsEmpty"><?= t('live.empty') ?></p>
                         <?php else: ?>
                             <?php foreach ($liveStreams as $ls): ?>
-                            <div class="border rounded mb-2 p-2 live-stream-item" data-stream-id="<?= (int)$ls['id'] ?>" data-user-id="<?= (int)$ls['user_id'] ?>" data-status="<?= h($ls['status']) ?>">
+                            <?php $lsIsDrone = !empty($ls['is_drone']); ?>
+                            <div class="border rounded mb-2 p-2 live-stream-item" data-stream-id="<?= h((string) $ls['id']) ?>" data-user-id="<?= h((string) $ls['user_id']) ?>" data-status="<?= h($ls['status']) ?>"<?= $lsIsDrone ? ' data-drone-id="' . (int) $ls['drone_id'] . '"' : '' ?>>
                                 <div class="d-flex justify-content-between align-items-center gap-2">
-                                    <strong><?= guestNameHtml($ls['name'], (bool)$ls['is_external'], $ls['home_team_name'], $ls['home_team_color'], $ls['guest_country_code']) ?><?= k9BadgeHtml((int) $ls['user_id']) ?></strong>
-                                    <button type="button" class="btn btn-sm btn-outline-danger live-stop-btn" data-stream-id="<?= (int)$ls['id'] ?>">
+                                    <strong><?= guestNameHtml($ls['name'], (bool)$ls['is_external'], $ls['home_team_name'], $ls['home_team_color'], $ls['guest_country_code']) ?><?= $lsIsDrone ? '' : k9BadgeHtml((int) $ls['user_id']) ?></strong>
+                                    <button type="button" class="btn btn-sm btn-outline-danger live-stop-btn" data-stream-id="<?= h((string) $ls['id']) ?>">
                                         <i class="bi bi-stop-circle me-1"></i><?= t('live.stop') ?>
                                     </button>
                                 </div>
@@ -5437,11 +5438,20 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
                                     <div class="small text-muted mt-1 live-status-text"><i class="bi bi-hourglass-split me-1"></i><?= t('live.waiting') ?></div>
                                 <?php else: ?>
                                     <div class="live-video-wrap position-relative mt-2">
-                                        <video class="w-100 rounded bg-dark" style="aspect-ratio:16/9;" autoplay playsinline data-live-video="<?= (int)$ls['user_id'] ?>"></video>
+                                        <video class="w-100 rounded bg-dark" style="aspect-ratio:16/9;" autoplay playsinline data-live-video="<?= h((string) $ls['user_id']) ?>"></video>
                                         <button type="button" class="btn btn-sm btn-dark live-fs-btn" title="<?= t('live.fullscreen') ?>"><i class="bi bi-arrows-fullscreen"></i></button>
                                     </div>
                                     <div class="small text-muted mt-1">
-                                        <span class="live-remaining live-status-text" data-seconds-left="<?= (int)$ls['seconds_left'] ?>"><?= t('live.remaining', ['time' => gmdate('i:s', (int)$ls['seconds_left'])]) ?></span>
+                                        <?php if ($lsIsDrone): ?>
+                                            <!-- A drone's feed has no MISSION_LIVE_MAX_SECONDS cap (seconds_left
+                                                 is null) — matches renderLiveStreams()'s JS exactly, which
+                                                 concatenates a null seconds_left into the literal string "null";
+                                                 the ticker's parseInt() on that yields NaN and leaves it alone,
+                                                 so this never ticks down and never shows "ended" by mistake. -->
+                                            <span class="live-remaining live-status-text" data-seconds-left="null"></span>
+                                        <?php else: ?>
+                                            <span class="live-remaining live-status-text" data-seconds-left="<?= (int)$ls['seconds_left'] ?>"><?= t('live.remaining', ['time' => gmdate('i:s', (int)$ls['seconds_left'])]) ?></span>
+                                        <?php endif; ?>
                                     </div>
                                 <?php endif; ?>
                             </div>
@@ -32343,12 +32353,19 @@ document.addEventListener('click', function (e) {
     if (!btn) return;
     if (!confirm(t('live.stop_confirm'))) return;
     btn.disabled = true;
+    const stopItem = btn.closest('.live-stream-item');
     const data = new URLSearchParams({
         csrf_token: csrfToken,
         mission_id: WR_MISSION_ID,
         action: 'stop',
         stream_id: btn.dataset.streamId
     });
+    // A drone tile's stream_id is the synthetic 'drone-<id>' string, which
+    // mission-live.php's stop action cannot look up in mission_live_streams —
+    // it only takes its drone-aware branch when drone_id is present. Both
+    // renderers tag the .live-stream-item with data-drone-id for exactly
+    // this (see renderLiveStreams() and the liveStreamsCard PHP loop).
+    if (stopItem && stopItem.dataset.droneId) data.set('drone_id', stopItem.dataset.droneId);
     // Same class of bug as the volunteer side's post(): an expired session
     // answers with the HTML login page, and r.json() then throws where the
     // only handler re-enables the button — command presses stop, nothing
