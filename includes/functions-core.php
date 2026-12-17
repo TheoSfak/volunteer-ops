@@ -1202,6 +1202,36 @@ function hoursRankTop(int $limit = 5): array {
 }
 
 /**
+ * Consecutive calendar months, counting back from the current month, with at
+ * least one attended non-training participation. An incomplete current month
+ * with zero attendance so far never breaks or starts the streak — the walk
+ * begins at the previous month instead, so a volunteer isn't penalized on the
+ * 1st of the month for not having volunteered yet today.
+ */
+function volunteerAttendanceStreak(int $userId): int {
+    $months = dbFetchAll(
+        "SELECT DISTINCT DATE_FORMAT(s.start_time, '%Y-%m') AS ym
+         FROM participation_requests pr
+         JOIN shifts s ON s.id = pr.shift_id
+         WHERE pr.volunteer_id = ? AND pr.attended = 1 AND pr.is_training = 0",
+        [$userId]
+    );
+    $attendedSet = array_flip(array_column($months, 'ym'));
+
+    $cursor = new DateTime('first day of this month');
+    if (!isset($attendedSet[$cursor->format('Y-m')])) {
+        $cursor->modify('-1 month');
+    }
+
+    $streak = 0;
+    while (isset($attendedSet[$cursor->format('Y-m')])) {
+        $streak++;
+        $cursor->modify('-1 month');
+    }
+    return $streak;
+}
+
+/**
  * The «Νέα ανακοίνωση» popup: what this user is to be shown on this page load
  * (v3.396.0).
  *

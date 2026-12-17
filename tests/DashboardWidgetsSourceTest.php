@@ -30,6 +30,13 @@ final class DashboardWidgetsSourceTest extends TestCase
         );
     }
 
+    public function test_streak_badge_is_wired_into_the_attendance_card(): void
+    {
+        $s = self::src();
+        $this->assertStringContainsString('volunteerAttendanceStreak((int) $user[\'id\'])', $s);
+        $this->assertStringContainsString('$volunteerStreak > 0', $s);
+    }
+
     public function test_three_stat_cards_have_sparkline_canvases(): void
     {
         $s = self::src();

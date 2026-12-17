@@ -496,6 +496,7 @@ if (isAdmin()) {
     // Rank by volunteering hours — the measure the municipality report ranks by.
     // Null until the user has an attended participation. See hoursRankPosition().
     $hoursPosition = hoursRankPosition((int) $user['id']);
+    $volunteerStreak = volunteerAttendanceStreak((int) $user['id']);
     $leaderboardRank = $hoursPosition['rank'] ?? 0;
     $leaderboardTotal = $hoursPosition['total'] ?? 0;
     $leaderboardHours = $hoursPosition['hours'] ?? 0.0;
@@ -2442,6 +2443,9 @@ document.getElementById('clearPreferencesBtn')?.addEventListener('click', functi
                     </div>
                     <div class="d-flex align-items-center gap-2">
                         <span class="badge bg-<?= $attendanceColor ?> fs-6"><?= $missionAttendance ?> / <?= $attendanceGoal ?></span>
+                        <?php if ($volunteerStreak > 0): ?>
+                            <span class="badge bg-dark fs-6" title="Συνεχόμενοι μήνες με τουλάχιστον 1 παρουσία">🔥 <?= $volunteerStreak ?> <?= $volunteerStreak === 1 ? 'μήνας' : 'μήνες' ?></span>
+                        <?php endif; ?>
                         <?php if ($missionAttendance >= $attendanceGoal): ?>
                             <i class="bi bi-check-circle-fill text-success" title="Πληροίτε τον στόχο!"></i>
                         <?php endif; ?>
