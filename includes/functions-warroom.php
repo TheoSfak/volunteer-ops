@@ -8796,12 +8796,28 @@ function missionDroneTeamPilotIds(int $missionId): array {
  * handleDroneLiveWebhookEvent() is the only thing that ever moves it to
  * 'live'. Closes any prior non-ended session for the SAME drone first,
  * mirroring the "only one live session" rule war-room.php already applies
- * to phone requests (see its request_live action).
+ * to phone requests (see its request_live action) — but ONLY when that prior
+ * session is still 'requested' (a stale, never-answered request). Unlike the
+ * phone flow, a drone's RTMP feed that is already 'live' keeps streaming with
+ * no accept step and no new track_published ever firing again, so ending it
+ * here would drop the Action Room tile back to "waiting for pilot" while
+ * video is still actually flowing — and nothing would ever flip it back to
+ * 'live' short of the pilot manually restarting DJI GO 4's Live Broadcast.
+ * A drone that is already live has nothing new to request.
  *
- * @return array{ok:bool,error?:string}
+ * @return array{ok:bool,error?:string,already_live?:bool}
  */
 function createDroneLiveRequest(array $mission, int $byUserId, int $droneId, int $pilotUserId): array {
     $missionId = (int) $mission['id'];
+
+    $existing = dbFetchOne(
+        "SELECT id, status FROM drone_live_sessions WHERE drone_id = ? AND status <> 'ended' ORDER BY id DESC LIMIT 1",
+        [$droneId]
+    );
+    if ($existing && $existing['status'] === 'live') {
+        return ['ok' => true, 'already_live' => true];
+    }
+
     $isActiveParticipant = (bool) dbFetchValue(
         "SELECT COUNT(*) FROM participation_requests pr
          JOIN shifts s ON s.id = pr.shift_id

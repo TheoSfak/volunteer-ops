@@ -89,6 +89,37 @@ final class DroneLiveRequestTest extends TestCase
         );
     }
 
+    /**
+     * Finding 2 (final whole-branch review): a drone's RTMP feed, once live,
+     * keeps streaming with no accept step and no new track_published ever
+     * firing again - unlike the phone flow's prior session, which always gets
+     * a fresh one because the operator has to actively start a NEW stream.
+     * Requesting an already-live drone must therefore be a no-op on its live
+     * session, not an end-and-reinsert that would drop the tile back to
+     * "waiting for pilot" while video is still actually flowing.
+     */
+    public function test_requesting_an_already_live_drone_leaves_its_session_untouched(): void
+    {
+        $mission = dbFetchOne("SELECT * FROM missions WHERE id = ?", [$this->missionId]);
+        $liveSessionId = (int) dbInsert(
+            "INSERT INTO drone_live_sessions (drone_id, status, started_at, created_at) VALUES (?, 'live', NOW(), NOW())",
+            [$this->droneId]
+        );
+
+        $result = createDroneLiveRequest($mission, $this->adminId, $this->droneId, $this->pilotId);
+
+        $this->assertTrue($result['ok']);
+        $this->assertTrue($result['already_live'] ?? false);
+        $row = dbFetchOne("SELECT id, status FROM drone_live_sessions WHERE drone_id = ? ORDER BY id DESC LIMIT 1", [$this->droneId]);
+        $this->assertSame($liveSessionId, (int) $row['id'], 'the live row must not be ended-and-reinserted');
+        $this->assertSame('live', $row['status']);
+        $this->assertSame(
+            1,
+            (int) dbFetchValue("SELECT COUNT(*) FROM drone_live_sessions WHERE drone_id = ?", [$this->droneId]),
+            'no new requested row should have been created'
+        );
+    }
+
     public function test_an_unanswered_drone_request_expires_like_a_phone_request_does(): void
     {
         $mission = dbFetchOne("SELECT * FROM missions WHERE id = ?", [$this->missionId]);

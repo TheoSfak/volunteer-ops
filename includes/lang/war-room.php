@@ -149,6 +149,7 @@ return [
         'request.drone_video.drone_label' => 'Drone',
         'request.drone_video.pilot_label' => 'Πιλότος',
         'request.drone_video.sent_flash' => 'Στάλθηκε αίτημα ζωντανής εικόνας drone.',
+        'request.drone_video.already_live_flash' => 'Το drone είναι ήδη σε ζωντανή μετάδοση — δεν χρειάζεται νέο αίτημα.',
         'request.drone_video.no_drones' => 'Δεν υπάρχει ρυθμισμένο drone. Πρόσθεσε ένα στις Ρυθμίσεις → Ζωντανή Μετάδοση.',
         // Ζωντανή μετάδοση — κάρτες Action Room
         'request.live.card_title' => 'Ζήτηση ζωντανής μετάδοσης',
@@ -4243,6 +4244,7 @@ return [
         'request.drone_video.drone_label' => 'Drone',
         'request.drone_video.pilot_label' => 'Pilot',
         'request.drone_video.sent_flash' => 'Drone live video request sent.',
+        'request.drone_video.already_live_flash' => 'The drone is already live — no new request is needed.',
         'request.drone_video.no_drones' => 'No drone is configured. Add one in Settings → Live Streaming.',
         // Live streaming — Action Room cards
         'request.live.card_title' => 'Request Live Video',

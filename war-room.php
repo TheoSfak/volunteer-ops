@@ -365,7 +365,11 @@ if (isPost()) {
             redirect('war-room.php?id=' . $missionId);
         }
         $result = createDroneLiveRequest($mission, (int) $user['id'], $droneId, $pilotId);
-        setFlash($result['ok'] ? 'success' : 'error', $result['ok'] ? t('request.drone_video.sent_flash') : $result['error']);
+        if ($result['ok'] && !empty($result['already_live'])) {
+            setFlash('info', t('request.drone_video.already_live_flash'));
+        } else {
+            setFlash($result['ok'] ? 'success' : 'error', $result['ok'] ? t('request.drone_video.sent_flash') : $result['error']);
+        }
         redirect('war-room.php?id=' . $missionId);
     } elseif (post('action') === 'request_task') {
         if (!$canManageWarRoom) {
