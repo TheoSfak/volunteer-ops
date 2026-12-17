@@ -360,12 +360,18 @@ function getTraineeCompletionStatus($userId, $user = null) {
     );
     $tepGoal = (int) getSetting('prereq_tep_hours_goal', '40');
 
+    // A category marked "Προαιρετικό" in Settings → Προαπαιτούμενα still
+    // counts and displays normally, it just stops gating completion.
+    $attendanceRequired = getSetting('prereq_attendance_required', '1') === '1';
+    $tepRequired = getSetting('prereq_tep_required', '1') === '1';
+
     return [
         'attendance' => $attendance,
         'attendance_goal' => $attendanceGoal,
         'tep_hours' => $tepHours,
         'tep_goal' => $tepGoal,
-        'meets_prereqs' => $attendance >= $attendanceGoal && $tepHours >= $tepGoal,
+        'meets_prereqs' => (!$attendanceRequired || $attendance >= $attendanceGoal)
+                         && (!$tepRequired || $tepHours >= $tepGoal),
     ];
 }
 

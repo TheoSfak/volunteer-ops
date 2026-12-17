@@ -139,16 +139,19 @@ $defaults = [
     'prereq_hours_enabled' => '0',
     'prereq_hours_goal' => '0',
     'prereq_mission_types' => '',
+    'prereq_attendance_required' => '1',
     'prereq_tep_attendance_enabled' => '0',
     'prereq_tep_attendance_goal' => '0',
     'prereq_tep_hours_enabled' => '1',
     'prereq_tep_hours_goal' => '40',
     'prereq_tep_mission_types' => '',
+    'prereq_tep_required' => '1',
     'prereq_edu_attendance_enabled' => '1',
     'prereq_edu_attendance_goal' => '2',
     'prereq_edu_hours_enabled' => '0',
     'prereq_edu_hours_goal' => '0',
     'prereq_edu_mission_types' => '',
+    'prereq_edu_required' => '1',
 ];
 
 foreach ($defaults as $key => $value) {
@@ -1391,16 +1394,16 @@ if (isPost()) {
         $prereqKeys = [
             'prereq_attendance_enabled', 'prereq_attendance_goal',
             'prereq_hours_enabled', 'prereq_hours_goal',
-            'prereq_mission_types',
+            'prereq_mission_types', 'prereq_attendance_required',
             'prereq_tep_attendance_enabled', 'prereq_tep_attendance_goal',
             'prereq_tep_hours_enabled', 'prereq_tep_hours_goal',
-            'prereq_tep_mission_types',
+            'prereq_tep_mission_types', 'prereq_tep_required',
             'prereq_edu_attendance_enabled', 'prereq_edu_attendance_goal',
             'prereq_edu_hours_enabled', 'prereq_edu_hours_goal',
-            'prereq_edu_mission_types',
+            'prereq_edu_mission_types', 'prereq_edu_required',
         ];
         foreach ($prereqKeys as $key) {
-            if (strpos($key, '_enabled') !== false) {
+            if (strpos($key, '_enabled') !== false || strpos($key, '_required') !== false) {
                 $value = isset($_POST[$key]) ? '1' : '0';
             } elseif (strpos($key, '_mission_types') !== false) {
                 $arr = $_POST[$key] ?? [];
@@ -4628,6 +4631,12 @@ unset($_SESSION['health_results'], $_SESSION['health_ran']);
     <div class="card mb-4">
         <div class="card-header"><h6 class="mb-0"><i class="bi bi-clipboard-check me-2"></i>Παρουσίες Αποστολών</h6></div>
         <div class="card-body">
+            <div class="form-check form-switch mb-3">
+                <input class="form-check-input" type="checkbox" id="prereq_attendance_required" name="prereq_attendance_required" value="1"
+                    <?= getSetting('prereq_attendance_required', '1') === '1' ? 'checked' : '' ?>>
+                <label class="form-check-label" for="prereq_attendance_required">Υποχρεωτικό</label>
+                <div class="form-text">Αν το αποεπιλέξετε, η κατηγορία συνεχίζει να μετράει και να εμφανίζεται κανονικά, αλλά δεν θα θεωρείται υποχρεωτική προϋπόθεση (π.χ. για την ολοκλήρωση δοκιμασίας).</div>
+            </div>
             <div class="row g-3">
                 <div class="col-md-3">
                     <div class="form-check form-switch mb-2">
@@ -4664,6 +4673,12 @@ unset($_SESSION['health_results'], $_SESSION['health_ran']);
     <div class="card mb-4">
         <div class="card-header"><h6 class="mb-0"><i class="bi bi-hospital me-2"></i>Τ.Ε.Π.</h6></div>
         <div class="card-body">
+            <div class="form-check form-switch mb-3">
+                <input class="form-check-input" type="checkbox" id="prereq_tep_required" name="prereq_tep_required" value="1"
+                    <?= getSetting('prereq_tep_required', '1') === '1' ? 'checked' : '' ?>>
+                <label class="form-check-label" for="prereq_tep_required">Υποχρεωτικό</label>
+                <div class="form-text">Αν το αποεπιλέξετε, το Τ.Ε.Π. συνεχίζει να μετράει και να εμφανίζεται κανονικά, αλλά δεν θα θεωρείται υποχρεωτική προϋπόθεση (π.χ. για την ολοκλήρωση δοκιμασίας).</div>
+            </div>
             <div class="row g-3">
                 <div class="col-md-3">
                     <div class="form-check form-switch mb-2">
@@ -4700,6 +4715,12 @@ unset($_SESSION['health_results'], $_SESSION['health_ran']);
     <div class="card mb-4">
         <div class="card-header"><h6 class="mb-0"><i class="bi bi-mortarboard me-2"></i>Επανεκπαίδευση Εθελοντών</h6></div>
         <div class="card-body">
+            <div class="form-check form-switch mb-3">
+                <input class="form-check-input" type="checkbox" id="prereq_edu_required" name="prereq_edu_required" value="1"
+                    <?= getSetting('prereq_edu_required', '1') === '1' ? 'checked' : '' ?>>
+                <label class="form-check-label" for="prereq_edu_required">Υποχρεωτικό</label>
+                <div class="form-text">Αν το αποεπιλέξετε, η κατηγορία συνεχίζει να μετράει και να εμφανίζεται κανονικά, αλλά δεν θα θεωρείται υποχρεωτική προϋπόθεση (π.χ. για την ολοκλήρωση δοκιμασίας).</div>
+            </div>
             <div class="row g-3">
                 <div class="col-md-3">
                     <div class="form-check form-switch mb-2">

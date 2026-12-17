@@ -290,6 +290,9 @@ if (isAdmin()) {
     // which trainee rescuers are below the Τ.Ε.Π. hours goal. Same settings
     // and bucket thresholds the per-volunteer progress bars already use
     // further down this file (volunteer branch) — this is their admin rollup.
+    // Calendar-year attendance only counts for regular (non-trainee) rescuers:
+    // a trainee's own prerequisite window is their school year (cohort), which
+    // straddles two calendar years, so they must not show up here as "behind".
     $currentYear = (int) date('Y');
     $attendanceGoal = (int) getSetting('prereq_attendance_goal', '10');
     $tepGoal = (int) getSetting('prereq_tep_hours_goal', '40');
@@ -309,11 +312,12 @@ if (isAdmin()) {
              LEFT JOIN shifts s ON s.id = pr.shift_id
              LEFT JOIN missions m ON m.id = s.mission_id AND YEAR(m.start_datetime) = ? AND COALESCE(pr.override_mission_type_id, m.mission_type_id) IN ($attPlaceholders)
              WHERE u.role = ? AND u.is_active = 1 AND u.deleted_at IS NULL AND u.is_external = 0
+               AND (u.volunteer_type IS NULL OR u.volunteer_type != ?)
                $userDeptFilter
              GROUP BY u.id, u.name
              HAVING attended < ?
              ORDER BY attended ASC, u.name ASC",
-            array_merge([$currentYear], $attTypeIds, [ROLE_VOLUNTEER], $userDeptParams, [$attendanceGoal])
+            array_merge([$currentYear], $attTypeIds, [ROLE_VOLUNTEER, VTYPE_TRAINEE], $userDeptParams, [$attendanceGoal])
         );
         // Full count for the header badge ("N behind"); only the first 8 rows are rendered.
         $prereqAttendanceTotal = count($prereqAttendanceLaggards);
