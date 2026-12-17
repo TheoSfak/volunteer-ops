@@ -751,6 +751,61 @@ $liveExams = dbFetchAll("
     }
     .overdue-mission-actions .btn { min-width: 0; white-space: normal; }
 }
+
+/* ===== New accent colors (department / subscriptions / prerequisites / onboarding widgets) ===== */
+.ds-widget.accent-indigo .card-header { border-bottom-color: #6366f1; }
+.ds-widget.accent-rose .card-header { border-bottom-color: #f43f5e; }
+.ds-widget.accent-amber .card-header { border-bottom-color: #d97706; }
+.ds-widget.accent-teal .card-header { border-bottom-color: #14b8a6; }
+
+/* ===== Icon "chip": a light circular backdrop behind each widget header icon ===== */
+.ds-widget .card-header h5 i {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    margin-right: .4rem;
+    font-size: .92rem;
+}
+.ds-widget.accent-blue .card-header h5 i { background: rgba(102,126,234,.12); }
+.ds-widget.accent-gold .card-header h5 i { background: rgba(245,158,11,.14); }
+.ds-widget.accent-green .card-header h5 i { background: rgba(16,185,129,.12); }
+.ds-widget.accent-red .card-header h5 i { background: rgba(239,68,68,.12); }
+.ds-widget.accent-cyan .card-header h5 i { background: rgba(6,182,212,.12); }
+.ds-widget.accent-purple .card-header h5 i { background: rgba(139,92,246,.12); }
+.ds-widget.accent-swap .card-header h5 i { background: rgba(142,68,173,.12); }
+.ds-widget.accent-indigo .card-header h5 i { background: rgba(99,102,241,.12); }
+.ds-widget.accent-rose .card-header h5 i { background: rgba(244,63,94,.12); }
+.ds-widget.accent-amber .card-header h5 i { background: rgba(217,119,6,.14); }
+.ds-widget.accent-teal .card-header h5 i { background: rgba(20,184,166,.12); }
+
+/* ===== Sparkline canvases inside stat cards (Task 3) ===== */
+.stat-sparkline { max-height: 28px; width: 100%; }
+
+/* ===== Staggered entrance; skipped entirely for reduced-motion users ===== */
+@keyframes dashFadeUp {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+    #statsCards .ds-stat, #draggableWidgets .widget-item > .ds-widget {
+        animation: dashFadeUp .35s ease both;
+    }
+    #statsCards > *:nth-child(1) .ds-stat { animation-delay: .02s; }
+    #statsCards > *:nth-child(2) .ds-stat { animation-delay: .06s; }
+    #statsCards > *:nth-child(3) .ds-stat { animation-delay: .10s; }
+    #statsCards > *:nth-child(4) .ds-stat { animation-delay: .14s; }
+    #draggableWidgets .widget-item:nth-child(1) > .ds-widget { animation-delay: .04s; }
+    #draggableWidgets .widget-item:nth-child(2) > .ds-widget { animation-delay: .08s; }
+    #draggableWidgets .widget-item:nth-child(3) > .ds-widget { animation-delay: .12s; }
+    #draggableWidgets .widget-item:nth-child(4) > .ds-widget { animation-delay: .16s; }
+    #draggableWidgets .widget-item:nth-child(5) > .ds-widget { animation-delay: .20s; }
+    #draggableWidgets .widget-item:nth-child(6) > .ds-widget { animation-delay: .24s; }
+    #draggableWidgets .widget-item:nth-child(7) > .ds-widget { animation-delay: .28s; }
+    #draggableWidgets .widget-item:nth-child(8) > .ds-widget { animation-delay: .32s; }
+}
 </style>
 
 <!-- Dashboard Hero Header -->

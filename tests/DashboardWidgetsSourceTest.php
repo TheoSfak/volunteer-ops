@@ -29,4 +29,13 @@ final class DashboardWidgetsSourceTest extends TestCase
             '"month_label" does not exist in $monthlyStats and must not be referenced'
         );
     }
+
+    public function test_new_accent_colors_and_motion_css_are_present(): void
+    {
+        $s = self::src();
+        foreach (['.ds-widget.accent-indigo', '.ds-widget.accent-rose', '.ds-widget.accent-amber', '.ds-widget.accent-teal',
+                  '@keyframes dashFadeUp', 'prefers-reduced-motion'] as $needle) {
+            $this->assertStringContainsString($needle, $s, $needle);
+        }
+    }
 }
