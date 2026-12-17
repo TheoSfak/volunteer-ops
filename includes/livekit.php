@@ -243,15 +243,29 @@ function livekitToken(
     );
 }
 
-/** Viewer-only token for a drone's own permanent room — command staff only, checked by the caller. */
-function livekitDroneViewerToken(int $droneId, string $displayName): ?array {
+/**
+ * Viewer-only token for a drone's own permanent room — command staff only,
+ * checked by the caller.
+ *
+ * The identity carries $userId (mirroring livekitIdentity()'s per-user 'c' .
+ * $userId convention for mission rooms) rather than a single constant shared
+ * by every viewer. LiveKit does not allow two live connections under the same
+ * identity — it evicts the older one, firing participant_left for it — so a
+ * shared 'cdrone' . $droneId identity meant a second command-staff viewer
+ * opening the Action Room (or even the first one merely reloading the page)
+ * would evict the "other" connection under that identity and fire
+ * participant_left, which handleDroneLiveWebhookEvent() would misread as the
+ * drone itself going offline. Each viewer now gets their own identity, so
+ * their connections never collide with one another.
+ */
+function livekitDroneViewerToken(int $droneId, int $userId, string $displayName): ?array {
     $creds = livekitCreds();
     if ($creds === null) {
         return null;
     }
     $room = livekitDroneRoomName($droneId);
     $token = livekitBuildToken(
-        $creds['key'], $creds['secret'], 'cdrone' . $droneId, $displayName,
+        $creds['key'], $creds['secret'], 'cdrone' . $droneId . '_' . $userId, $displayName,
         ['room' => $room, 'roomJoin' => true, 'canPublish' => false, 'canSubscribe' => true, 'canPublishData' => false],
         3600
     );
@@ -467,19 +481,34 @@ function handleDroneLiveWebhookEvent(array $event, string $roomName): bool {
         return true;
     }
 
-    if (in_array($type, ['participant_left', 'track_unpublished', 'room_finished'], true)) {
-        $affected = dbExecute(
-            "UPDATE drone_live_sessions SET status = 'ended', ended_at = NOW(), end_reason = 'disconnect'
-             WHERE drone_id = ? AND status <> 'ended'",
-            [$droneId]
-        );
-        if ($affected) {
-            logAudit('drone_live_ended', 'drone_live_sessions', null, null, ['drone_id' => $droneId]);
+    if (in_array($type, ['participant_left', 'track_unpublished'], true)) {
+        // Mirror mission-live-webhook.php's endStreamByIdentity(): a viewer
+        // (identity 'cdrone<id>_<userId>', from livekitDroneViewerToken())
+        // leaving or losing a track is entirely normal — a second command
+        // staff member joining evicts the first viewer's identity, and a
+        // viewer simply closing the tab fires the same events — and means
+        // nothing here. Only the PUBLISHER's own identity ('drone' . $droneId,
+        // the one livekitCreateIngress() was given in createDrone()) leaving
+        // means the RTMP feed itself actually stopped.
+        $identity = (string) ($event['participant']['identity'] ?? '');
+        if ($identity !== 'drone' . $droneId) {
+            return true;
         }
-        return true;
+    } elseif ($type !== 'room_finished') {
+        return true; // recognised as a drone room, event just isn't one we act on
     }
 
-    return true; // recognised as a drone room, event just isn't one we act on
+    // room_finished means the whole room closed — unambiguous regardless of
+    // which identity (if any) triggered it, same as the mission-room equivalent.
+    $affected = dbExecute(
+        "UPDATE drone_live_sessions SET status = 'ended', ended_at = NOW(), end_reason = 'disconnect'
+         WHERE drone_id = ? AND status <> 'ended'",
+        [$droneId]
+    );
+    if ($affected) {
+        logAudit('drone_live_ended', 'drone_live_sessions', null, null, ['drone_id' => $droneId]);
+    }
+    return true;
 }
 
 function livekitRemoveParticipant(int $missionId, string $identity): bool {

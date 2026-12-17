@@ -103,6 +103,66 @@ final class DroneLiveWebhookTest extends TestCase
         $this->assertSame('ended', dbFetchValue("SELECT status FROM drone_live_sessions WHERE id = ?", [$sessionId]));
     }
 
+    /**
+     * Finding 1 (final whole-branch review): a viewer's identity
+     * ('cdrone<id>_<userId>', from livekitDroneViewerToken()) leaving or
+     * losing a track is routine — a second viewer joining evicts the first
+     * one's LiveKit connection under a shared identity, and a lone viewer
+     * simply closing the tab fires the same events — and must NOT be read as
+     * the drone's own feed going offline. Only the publisher identity
+     * ('drone' . $droneId, from livekitCreateIngress()) ends the session.
+     */
+    #[RunInSeparateProcess]
+    public function test_a_viewer_leaving_does_not_end_the_live_session(): void
+    {
+        $sessionId = (int) dbInsert(
+            "INSERT INTO drone_live_sessions (drone_id, status, started_at, created_at) VALUES (?, 'live', NOW(), NOW())",
+            [$this->droneId]
+        );
+        $room = livekitDroneRoomName($this->droneId);
+        $viewerIdentity = 'cdrone' . $this->droneId . '_999';
+
+        handleDroneLiveWebhookEvent(
+            ['event' => 'participant_left', 'room' => ['name' => $room], 'participant' => ['identity' => $viewerIdentity]],
+            $room
+        );
+        handleDroneLiveWebhookEvent(
+            ['event' => 'track_unpublished', 'room' => ['name' => $room], 'participant' => ['identity' => $viewerIdentity]],
+            $room
+        );
+
+        $this->assertSame('live', dbFetchValue("SELECT status FROM drone_live_sessions WHERE id = ?", [$sessionId]));
+    }
+
+    #[RunInSeparateProcess]
+    public function test_track_unpublished_from_the_publisher_still_ends_the_session(): void
+    {
+        $sessionId = (int) dbInsert(
+            "INSERT INTO drone_live_sessions (drone_id, status, started_at, created_at) VALUES (?, 'live', NOW(), NOW())",
+            [$this->droneId]
+        );
+        $room = livekitDroneRoomName($this->droneId);
+        handleDroneLiveWebhookEvent(
+            ['event' => 'track_unpublished', 'room' => ['name' => $room], 'participant' => ['identity' => 'drone' . $this->droneId]],
+            $room
+        );
+
+        $this->assertSame('ended', dbFetchValue("SELECT status FROM drone_live_sessions WHERE id = ?", [$sessionId]));
+    }
+
+    #[RunInSeparateProcess]
+    public function test_room_finished_ends_the_session_regardless_of_identity(): void
+    {
+        $sessionId = (int) dbInsert(
+            "INSERT INTO drone_live_sessions (drone_id, status, started_at, created_at) VALUES (?, 'live', NOW(), NOW())",
+            [$this->droneId]
+        );
+        $room = livekitDroneRoomName($this->droneId);
+        handleDroneLiveWebhookEvent(['event' => 'room_finished', 'room' => ['name' => $room]], $room);
+
+        $this->assertSame('ended', dbFetchValue("SELECT status FROM drone_live_sessions WHERE id = ?", [$sessionId]));
+    }
+
     #[RunInSeparateProcess]
     public function test_a_second_unsolicited_track_published_does_not_create_a_duplicate_live_row(): void
     {

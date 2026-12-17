@@ -41,7 +41,7 @@ final class DroneViewerTokenTest extends TestCase
     #[RunInSeparateProcess]
     public function test_returns_a_token_scoped_to_the_drones_own_room_not_any_mission_room(): void
     {
-        $result = livekitDroneViewerToken(42, 'Command');
+        $result = livekitDroneViewerToken(42, 7, 'Command');
 
         $this->assertNotNull($result);
         $this->assertSame('sitekey1-drone-42', $result['room']);
@@ -54,6 +54,34 @@ final class DroneViewerTokenTest extends TestCase
         dbExecute("DELETE FROM settings WHERE setting_key = 'livekit_api_secret'");
         clearSettingsCache();
 
-        $this->assertNull(livekitDroneViewerToken(42, 'Command'));
+        $this->assertNull(livekitDroneViewerToken(42, 7, 'Command'));
+    }
+
+    /**
+     * Finding 1 (final whole-branch review): every viewer used to get the
+     * SAME identity ('cdrone' . $droneId), so a second viewer joining (or the
+     * first one reloading) evicted the other's connection and fired
+     * participant_left, which handleDroneLiveWebhookEvent() read as the drone
+     * itself going offline. The identity must now vary per viewing user.
+     */
+    #[RunInSeparateProcess]
+    public function test_two_different_viewers_get_two_different_identities(): void
+    {
+        $tokenA = livekitDroneViewerToken(42, 7, 'Command A');
+        $tokenB = livekitDroneViewerToken(42, 9, 'Command B');
+
+        $identityA = $this->decodeIdentity($tokenA['token']);
+        $identityB = $this->decodeIdentity($tokenB['token']);
+
+        $this->assertSame('cdrone42_7', $identityA);
+        $this->assertSame('cdrone42_9', $identityB);
+        $this->assertNotSame($identityA, $identityB);
+    }
+
+    private function decodeIdentity(string $jwt): string
+    {
+        [, $payload] = explode('.', $jwt);
+        $claims = json_decode(base64_decode(strtr($payload, '-_', '+/')), true);
+        return (string) $claims['sub'];
     }
 }

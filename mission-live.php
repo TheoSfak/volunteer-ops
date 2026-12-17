@@ -154,7 +154,7 @@ if ($action === 'viewer_token') {
     $droneId = (int) post('drone_id');
     if ($droneId > 0) {
         $me = getCurrentUser();
-        $result = livekitDroneViewerToken($droneId, (string) ($me['name'] ?? 'command'));
+        $result = livekitDroneViewerToken($droneId, (int) $userId, (string) ($me['name'] ?? 'command'));
         if ($result === null) {
             echo json_encode(['ok' => false, 'error' => t('live.not_configured')]);
             exit;
