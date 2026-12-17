@@ -2960,6 +2960,24 @@ function loadActiveLiveStreamsForMission(int $missionId): array {
  */
 function loadActiveLiveStreamsForMissionWithDrones(int $missionId): array {
     $rows = loadActiveLiveStreamsForMission($missionId);
+
+    // A drone's 'requested' row shows as a "waiting for pilot" tile in EVERY
+    // open mission's Action Room (it isn't mission-scoped), but
+    // expireStaleLiveStreams() only ever expires one within the context of
+    // the ONE mission that made the request. If that mission closes, is
+    // deleted (requested_for_mission_id -> NULL), or is simply never polled
+    // again, the row would otherwise sit forever as a tile in every OTHER
+    // open mission. Expiring it HERE instead — deliberately NOT scoped to
+    // $missionId — means it expires the moment ANY mission's Action Room
+    // polls, within the same MISSION_LIVE_REQUEST_EXPIRY_SECONDS window, using
+    // the same 'timeout' end_reason expireStaleLiveStreams() already uses.
+    dbExecute(
+        "UPDATE drone_live_sessions SET status = 'ended', ended_at = NOW(), end_reason = 'timeout'
+         WHERE status = 'requested'
+           AND created_at < DATE_SUB(NOW(), INTERVAL ? SECOND)",
+        [MISSION_LIVE_REQUEST_EXPIRY_SECONDS]
+    );
+
     $droneRows = dbFetchAll(
         "SELECT dls.id, dls.drone_id, dls.status, dls.started_at, d.name
          FROM drone_live_sessions dls
