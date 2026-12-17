@@ -53,3 +53,6 @@ VolunteerOps-v2.1-PRODUCTION.zip
 *.jks
 *.keystore
 *-release-key.properties
+
+# Local git worktrees used for isolated feature work (superpowers:using-git-worktrees)
+.worktrees/
