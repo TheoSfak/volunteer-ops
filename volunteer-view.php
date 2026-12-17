@@ -1889,7 +1889,7 @@ include __DIR__ . '/includes/subscription-payment-history-modal.php';
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-semibold">Φορέας Έκδοσης</label>
-                        <input type="text" name="issuing_body" class="form-control" placeholder="π.χ. Ερυθρός Σταυρός" maxlength="255">
+                        <input type="text" name="issuing_body" class="form-control" placeholder="π.χ. ERC" maxlength="255">
                     </div>
                     <div class="mb-3">
                         <label class="form-label fw-semibold">Αριθμός Πιστοποιητικού</label>
