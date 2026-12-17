@@ -791,7 +791,7 @@ $liveExams = dbFetchAll("
 }
 @media (prefers-reduced-motion: no-preference) {
     #statsCards .ds-stat, #draggableWidgets .widget-item > .ds-widget {
-        animation: dashFadeUp .35s ease both;
+        animation: dashFadeUp .35s ease backwards;
     }
     #statsCards > *:nth-child(1) .ds-stat { animation-delay: .02s; }
     #statsCards > *:nth-child(2) .ds-stat { animation-delay: .06s; }
