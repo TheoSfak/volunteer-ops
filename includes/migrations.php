@@ -8915,7 +8915,39 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
                     dbExecute("ALTER TABLE mission_teams
                         ADD COLUMN drone_pilot_id INT UNSIGNED NULL AFTER leader_id,
                         ADD COLUMN drone_assistant_id INT UNSIGNED NULL AFTER drone_pilot_id");
+                }
+
+                // Each FK gets its own independent existence check (rather than being
+                // nested inside the column-add guard above) so that a retry after a
+                // partial failure — columns added but one or both FK statements never
+                // ran, e.g. a dropped connection mid-migration, a documented failure
+                // mode on this project's Hostinger host — can still add whatever FK is
+                // still missing, instead of silently skipping the whole block forever
+                // because $hasPilotCol is already true. Checked broadly against
+                // KEY_COLUMN_USAGE for ANY foreign key on the column (not only the
+                // named constraint, unlike the v181 fk_dispatch_map_point check above):
+                // an earlier draft of this migration added these FKs unnamed, so MySQL
+                // assigned them auto-generated names (mission_teams_ibfk_N) on any
+                // environment that already ran that draft. Checking only the named
+                // constraint there would find nothing, try to add a second FK on the
+                // same column, and fail with a duplicate-key/column error. v181's own
+                // column (map_point_id) never had an unnamed-FK predecessor, so its
+                // named-only check is safe there.
+                $pilotFk = dbFetchOne(
+                    "SELECT CONSTRAINT_NAME FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mission_teams'
+                       AND COLUMN_NAME = 'drone_pilot_id' AND REFERENCED_TABLE_NAME IS NOT NULL"
+                );
+                if (!$pilotFk) {
                     dbExecute("ALTER TABLE mission_teams ADD CONSTRAINT fk_mt_drone_pilot FOREIGN KEY (drone_pilot_id) REFERENCES users(id) ON DELETE SET NULL");
+                }
+
+                $assistantFk = dbFetchOne(
+                    "SELECT CONSTRAINT_NAME FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mission_teams'
+                       AND COLUMN_NAME = 'drone_assistant_id' AND REFERENCED_TABLE_NAME IS NOT NULL"
+                );
+                if (!$assistantFk) {
                     dbExecute("ALTER TABLE mission_teams ADD CONSTRAINT fk_mt_drone_assistant FOREIGN KEY (drone_assistant_id) REFERENCES users(id) ON DELETE SET NULL");
                 }
 
