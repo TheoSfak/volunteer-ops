@@ -3000,6 +3000,18 @@ function expireStaleLiveStreams(int $missionId): void {
            AND created_at < DATE_SUB(NOW(), INTERVAL ? SECOND)",
         [$missionId, MISSION_LIVE_REQUEST_EXPIRY_SECONDS]
     );
+
+    // Same "asked but never answered" rule, for a drone request made from
+    // this mission. A drone session that went LIVE is never touched here —
+    // only mission-live-webhook.php (or an explicit stop) ends a live one,
+    // since this function has no way to know whether the feed is still
+    // flowing and must not guess.
+    dbExecute(
+        "UPDATE drone_live_sessions SET status = 'ended', ended_at = NOW(), end_reason = 'timeout'
+         WHERE requested_for_mission_id = ? AND status = 'requested'
+           AND created_at < DATE_SUB(NOW(), INTERVAL ? SECOND)",
+        [$missionId, MISSION_LIVE_REQUEST_EXPIRY_SECONDS]
+    );
 }
 
 /**
@@ -8609,6 +8621,7 @@ function createMissionOrderAndNotify(
         'charge_phone'   => 'order.charge_phone.admin_fyi',
         'live'           => 'order.live.admin_fyi',
         'speak'          => 'order.speak.admin_fyi',
+        'live_drone'     => 'order.live_drone.admin_fyi',
     ];
     $fyiKey = $adminFyiKeys[$orderType] ?? null;
     $adminBystanderIds = $fyiKey ? array_values(array_diff(getSystemAdminIds($createdBy), $recipientIds)) : [];
@@ -8665,6 +8678,58 @@ function createMissionOrderAndNotify(
     }
 
     return (int) $orderId;
+}
+
+/** user ids currently tagged drone_pilot_id on any team of this mission — the request card's pre-filter. */
+function missionDroneTeamPilotIds(int $missionId): array {
+    return array_map('intval', array_column(
+        dbFetchAll("SELECT DISTINCT drone_pilot_id FROM mission_teams WHERE mission_id = ? AND drone_pilot_id IS NOT NULL", [$missionId]),
+        'drone_pilot_id'
+    ));
+}
+
+/**
+ * Pings a pilot to start a drone's live feed. There is no "accept" for a
+ * drone the way there is for a phone — the pilot's only action is physical
+ * (fly, open DJI GO 4, toggle Live Broadcast) — so this only creates the
+ * order + a 'requested' row; mission-live-webhook.php's
+ * handleDroneLiveWebhookEvent() is the only thing that ever moves it to
+ * 'live'. Closes any prior non-ended session for the SAME drone first,
+ * mirroring the "only one live session" rule war-room.php already applies
+ * to phone requests (see its request_live action).
+ *
+ * @return array{ok:bool,error?:string}
+ */
+function createDroneLiveRequest(array $mission, int $byUserId, int $droneId, int $pilotUserId): array {
+    $missionId = (int) $mission['id'];
+    $isActiveParticipant = (bool) dbFetchValue(
+        "SELECT COUNT(*) FROM participation_requests pr
+         JOIN shifts s ON s.id = pr.shift_id
+         WHERE s.mission_id = ? AND pr.volunteer_id = ? AND pr.status = ?
+           AND s.start_time <= NOW() AND s.end_time > NOW()",
+        [$missionId, $pilotUserId, PARTICIPATION_APPROVED]
+    );
+    if (!$isActiveParticipant) {
+        return ['ok' => false, 'error' => t('live.not_active_participant')];
+    }
+
+    $orderId = createMissionOrderAndNotify(
+        $missionId, (string) $mission['title'], 'live_drone', $byUserId, [$pilotUserId],
+        'order.live_drone.title', [], null, 'order.live_drone.message', ['mission' => (string) $mission['title']]
+    );
+
+    dbExecute(
+        "UPDATE drone_live_sessions SET status = 'ended', ended_at = NOW(), end_reason = 'command'
+         WHERE drone_id = ? AND status <> 'ended'",
+        [$droneId]
+    );
+    dbInsert(
+        "INSERT INTO drone_live_sessions (drone_id, requested_for_mission_id, pilot_user_id, order_id, status, created_at)
+         VALUES (?, ?, ?, ?, 'requested', NOW())",
+        [$droneId, $missionId, $pilotUserId, $orderId]
+    );
+    logAudit('request_drone_live', 'drones', $droneId, null, ['mission_id' => $missionId, 'pilot_user_id' => $pilotUserId]);
+    return ['ok' => true];
 }
 
 /** The longest text a task, a spoken announcement or a broadcast message may carry (about forty seconds of Greek read aloud). */

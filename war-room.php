@@ -349,6 +349,24 @@ if (isPost()) {
             setFlash('success', t('order.live.sent_flash', ['count' => count($requestedIds)]));
         }
         redirect('war-room.php?id=' . $missionId);
+    } elseif (post('action') === 'request_drone_video') {
+        if (!$canManageWarRoom) {
+            setFlash('error', t('wr.perm.request_live'));
+            redirect('war-room.php?id=' . $missionId);
+        }
+        if (!livekitConfigured()) {
+            setFlash('error', t('live.not_configured'));
+            redirect('war-room.php?id=' . $missionId);
+        }
+        $droneId = (int) post('drone_id');
+        $pilotId = (int) post('pilot_id');
+        if ($droneId <= 0 || $pilotId <= 0) {
+            setFlash('warning', t('common.select_active_volunteer'));
+            redirect('war-room.php?id=' . $missionId);
+        }
+        $result = createDroneLiveRequest($mission, (int) $user['id'], $droneId, $pilotId);
+        setFlash($result['ok'] ? 'success' : 'error', $result['ok'] ? t('request.drone_video.sent_flash') : $result['error']);
+        redirect('war-room.php?id=' . $missionId);
     } elseif (post('action') === 'request_task') {
         if (!$canManageWarRoom) {
             setFlash('error', t('wr.perm.request_task'));
@@ -1721,6 +1739,15 @@ $onDutyNotInActionRoomCount = count(array_filter($participants, fn($participant)
 $noActiveMsg = ($onDutyNotInActionRoomCount > 0 && empty($activeParticipants))
     ? t('gps_participant.none_ticked_hint', ['count' => $onDutyNotInActionRoomCount])
     : t('common.no_active_now');
+
+$activeDronesForRequest = livekitConfigured() ? activeDrones() : [];
+$droneTeamPilotIds = $activeDronesForRequest ? missionDroneTeamPilotIds($missionId) : [];
+// Pre-filter to whoever a team already tags as drone_pilot_id for THIS
+// mission; fall back to the full active-participant list when no team has
+// tagged anyone yet, same eligibility rule mission-live.php already enforces.
+$dronePilotCandidates = $droneTeamPilotIds
+    ? array_values(array_filter($activeParticipants, fn($p) => in_array((int) $p['volunteer_id'], $droneTeamPilotIds, true)))
+    : $activeParticipants;
 
 // ── Mission teams ─────────────────────────────────────────────────────────
 $teams = loadMissionTeamsForMission($missionId);
@@ -5347,6 +5374,44 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
                     </div>
                 </div>
             </div>
+
+            <?php if (!empty($activeDronesForRequest)): ?>
+            <div class="col-12 col-md-6">
+                <div class="card shadow-sm h-100 border-danger" data-card-id="requestDroneVideoCard">
+                    <div class="card-header bg-danger bg-opacity-10 wr-collapsible-header" data-bs-toggle="collapse" data-bs-target="#requestDroneVideoCollapse" role="button" aria-expanded="false" aria-controls="requestDroneVideoCollapse">
+                        <h5 class="mb-0 d-flex justify-content-between align-items-center"><span><i class="bi bi-camera-reels me-1"></i><?= t('request.drone_video.card_title') ?></span><i class="bi bi-chevron-down wr-collapsible-chevron"></i></h5>
+                    </div>
+                    <div class="card-body collapse" id="requestDroneVideoCollapse">
+                        <p class="small text-muted"><?= t('request.drone_video.note') ?></p>
+                        <?php if (empty($dronePilotCandidates)): ?>
+                            <p class="text-muted mb-0"><?= $noActiveMsg ?></p>
+                        <?php else: ?>
+                        <form method="post">
+                            <?= csrfField() ?>
+                            <input type="hidden" name="action" value="request_drone_video">
+                            <div class="mb-2">
+                                <label class="form-label small fw-semibold" for="droneVideoDroneSelect"><?= t('request.drone_video.drone_label') ?></label>
+                                <select class="form-select form-select-sm" id="droneVideoDroneSelect" name="drone_id">
+                                    <?php foreach ($activeDronesForRequest as $drone): ?>
+                                    <option value="<?= (int) $drone['id'] ?>"><?= h($drone['name']) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-semibold" for="droneVideoPilotSelect"><?= t('request.drone_video.pilot_label') ?></label>
+                                <select class="form-select form-select-sm" id="droneVideoPilotSelect" name="pilot_id">
+                                    <?php foreach ($dronePilotCandidates as $p): ?>
+                                    <option value="<?= (int) $p['volunteer_id'] ?>"><?= h($p['name']) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <button type="submit" class="btn btn-danger w-100 fw-semibold"><i class="bi bi-broadcast me-1"></i><?= t('common.save') ?></button>
+                        </form>
+                        <?php endif; ?>
+                    </div>
+                </div>
+            </div>
+            <?php endif; ?>
 
             <div class="col-12 col-md-6">
                 <div class="card shadow-sm h-100 border-danger" data-card-id="liveStreamsCard">
