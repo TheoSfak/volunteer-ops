@@ -43,6 +43,36 @@ function droneIngressErrorMessage(): string {
 }
 
 /**
+ * Deletes every Ingress object LiveKit has that no local drone row
+ * references — see the system-admin "Καθαρισμός ορφανών Ingress" action in
+ * settings.php. These accumulate when createDrone()/rotateDroneKey() fails
+ * after CreateIngress already succeeded on LiveKit's side (droneIngressErrorMessage()
+ * surfaces exactly that failure), and each one permanently occupies a slot
+ * against the project's concurrent-Ingress quota until deleted.
+ *
+ * @return array{ok:bool, deleted:int, error?:string}
+ */
+function cleanupOrphanedIngress(): array {
+    $remote = livekitListIngress();
+    if ($remote === null) {
+        return ['ok' => false, 'deleted' => 0, 'error' => droneIngressErrorMessage()];
+    }
+    $knownRows = dbFetchAll("SELECT livekit_ingress_id FROM drones WHERE livekit_ingress_id IS NOT NULL");
+    $knownIds = array_flip(array_column($knownRows, 'livekit_ingress_id'));
+
+    $deleted = 0;
+    foreach ($remote as $ingress) {
+        if (isset($knownIds[$ingress['ingressId']])) {
+            continue;
+        }
+        if (livekitDeleteIngress($ingress['ingressId'])) {
+            $deleted++;
+        }
+    }
+    return ['ok' => true, 'deleted' => $deleted];
+}
+
+/**
  * Provisions a brand-new drone: inserts the row, then calls LiveKit once to
  * create its permanent Ingress and stores the returned URL/key. If the
  * Ingress call fails, the drone row is deleted again rather than left with

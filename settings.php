@@ -1169,6 +1169,18 @@ if (isPost()) {
         setFlash($result['ok'] ? 'success' : 'error', $result['ok'] ? t('drone.rotated_flash') : $result['error']);
         redirect('settings.php?tab=livekit');
 
+    } elseif ($action === 'cleanup_drone_ingress') {
+        $result = cleanupOrphanedIngress();
+        if (!$result['ok']) {
+            setFlash('error', $result['error']);
+        } else {
+            logAudit('cleanup_drone_ingress', 'drones', null);
+            setFlash('success', $result['deleted'] > 0
+                ? t('drone.cleanup_ingress_flash', ['count' => $result['deleted']])
+                : t('drone.cleanup_ingress_none'));
+        }
+        redirect('settings.php?tab=livekit');
+
     } elseif ($action === 'deactivate_drone') {
         deactivateDrone((int) post('drone_id'));
         logAudit('deactivate_drone', 'drones', (int) post('drone_id'));
@@ -3836,6 +3848,17 @@ $lkSiteKey    = trim((string) getSetting('livekit_site_key', ''));
                         <div class="col-4"><input type="text" class="form-control form-control-sm" name="drone_model" placeholder="Μοντέλο (προαιρετικό)"></div>
                         <div class="col-2"><button type="submit" class="btn btn-sm btn-primary w-100">Προσθήκη</button></div>
                     </div>
+                </form>
+                <form method="post" class="mt-2">
+                    <?= csrfField() ?>
+                    <input type="hidden" name="action" value="cleanup_drone_ingress">
+                    <button type="submit" class="btn btn-sm btn-outline-warning">
+                        <i class="bi bi-trash3 me-1"></i>Καθαρισμός ορφανών Ingress
+                    </button>
+                    <span class="form-text ms-2">
+                        Σβήνει στο LiveKit κάθε Ingress που δεν αντιστοιχεί σε κανένα drone εδώ πάνω —
+                        χρήσιμο αν δεις "total ingress object limit exceeded".
+                    </span>
                 </form>
                 <?php endif; ?>
             </div>

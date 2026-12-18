@@ -178,6 +178,63 @@ function livekitDeleteIngress(string $ingressId): bool {
 }
 
 /**
+ * Lists every Ingress object that currently exists on the LiveKit project —
+ * used only by the admin "orphan cleanup" action in settings.php, to find
+ * Ingress objects LiveKit still holds that no local drone row references
+ * (left behind when CreateIngress succeeds on LiveKit's side but the local
+ * code fails to recognise the response and never records the id — the exact
+ * failure this cleanup exists to recover from). Each one permanently
+ * occupies a slot against the project's concurrent-Ingress quota.
+ *
+ * @return array<int, array{ingressId:string, name:string}>|null null on failure
+ */
+function livekitListIngress(): ?array {
+    $creds = livekitCreds();
+    if ($creds === null) {
+        return null;
+    }
+    $token = livekitBuildToken($creds['key'], $creds['secret'], 'server', 'server', ['ingressAdmin' => true], 60);
+    $ch = curl_init(livekitApiBase($creds['host']) . '/twirp/livekit.Ingress/ListIngress');
+    curl_setopt_array($ch, [
+        CURLOPT_POST           => true,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT        => 8,
+        CURLOPT_HTTPHEADER     => ['Authorization: Bearer ' . $token, 'Content-Type: application/json'],
+        CURLOPT_POSTFIELDS     => '{}',
+    ]);
+    $body = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+    if ($code !== 200) {
+        $detail = $curlErr !== '' ? $curlErr : 'HTTP ' . $code . ': ' . substr((string) $body, 0, 300);
+        error_log('livekitListIngress failed (' . $code . '): ' . ($curlErr !== '' ? $curlErr : $body));
+        livekitLastErrorDetail($detail);
+        return null;
+    }
+    $decoded = json_decode((string) $body, true);
+    // The response field is "items" per livekit_ingress.proto's
+    // ListIngressResponse — accept either casing for the per-entry id, same
+    // as livekitCreateIngress(), rather than assume one.
+    $items = is_array($decoded) ? ($decoded['items'] ?? null) : null;
+    if (!is_array($items)) {
+        return [];
+    }
+    $out = [];
+    foreach ($items as $item) {
+        if (!is_array($item)) {
+            continue;
+        }
+        $id = $item['ingressId'] ?? $item['ingress_id'] ?? null;
+        if (!is_string($id) || $id === '') {
+            continue;
+        }
+        $out[] = ['ingressId' => $id, 'name' => (string) ($item['name'] ?? '')];
+    }
+    return $out;
+}
+
+/**
  * Participant identity. The role prefix is not decoration — it is what lets
  * the viewer side tell a publishing volunteer from another watching admin
  * without a second lookup, and it keeps a user who is somehow both from
