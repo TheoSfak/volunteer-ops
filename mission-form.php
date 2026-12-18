@@ -61,8 +61,12 @@ $errors = [];
  * Resize an uploaded poster/banner to fit within $maxW x $maxH (never upscale,
  * aspect ratio preserved) and store it as a JPEG under uploads/mission-banners/.
  * Composited onto a white background so a transparent PNG/GIF doesn't turn black.
+ *
+ * The box is generous (both sides equal) so it only caps genuinely huge photos —
+ * a 400px-tall box used to crush any non-panoramic upload (e.g. a portrait phone
+ * photo) down to a few hundred pixels wide.
  */
-function handleMissionBannerUpload(array $file, int $maxW = 1200, int $maxH = 400): array {
+function handleMissionBannerUpload(array $file, int $maxW = 1920, int $maxH = 1920): array {
     $allowedMime = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
     $finfo = finfo_open(FILEINFO_MIME_TYPE);
     $mime = finfo_file($finfo, $file['tmp_name']);

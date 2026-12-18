@@ -712,10 +712,10 @@ include __DIR__ . '/includes/header.php';
         $bannerUrl = BASE_URL . '/uploads/mission-banners/' . rawurlencode($mission['banner_image']) . '?t=' . filemtime($bannerPath);
     ?>
 <div class="mb-4 text-center">
-    <button type="button" class="btn d-block w-100 p-0 border-0 bg-transparent position-relative" style="cursor:zoom-in;"
+    <button type="button" class="btn d-block w-100 p-0 border-0 bg-body-secondary rounded shadow-sm position-relative" style="cursor:zoom-in;overflow:hidden;"
             data-bs-toggle="modal" data-bs-target="#bannerImageModal" title="Προβολή αφίσας σε πλήρη ανάλυση">
         <img src="<?= $bannerUrl ?>" alt="<?= h($mission['title']) ?>"
-             class="img-fluid rounded shadow-sm d-block" style="max-height:280px;width:100%;object-fit:cover;">
+             class="img-fluid d-block mx-auto" style="max-height:280px;width:100%;object-fit:contain;">
         <span class="position-absolute bottom-0 end-0 m-2 px-2 py-1 rounded-circle bg-dark bg-opacity-50 text-white">
             <i class="bi bi-arrows-angle-expand"></i>
         </span>
@@ -728,12 +728,110 @@ include __DIR__ . '/includes/header.php';
                 <h6 class="modal-title text-white"><?= h($mission['title']) ?></h6>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
             </div>
-            <div class="modal-body text-center p-0 pb-3">
-                <img src="<?= $bannerUrl ?>" alt="<?= h($mission['title']) ?>" class="img-fluid" style="max-height:85vh;object-fit:contain;">
+            <div class="modal-body text-center p-0 pb-3" style="overflow:hidden;">
+                <div id="bannerZoomWrap" style="touch-action:none;max-height:85vh;overflow:hidden;display:flex;align-items:center;justify-content:center;">
+                    <img id="bannerZoomImg" src="<?= $bannerUrl ?>" alt="<?= h($mission['title']) ?>" class="img-fluid" style="max-height:85vh;object-fit:contain;touch-action:none;">
+                </div>
             </div>
         </div>
     </div>
 </div>
+<script>
+(function () {
+    // Pinch-to-zoom / pan / double-tap-to-zoom for the banner modal image.
+    // Relies on our own pointer handling rather than the browser's page-zoom
+    // gesture, which is unreliable inside the app's webview and the modal.
+    var modalEl = document.getElementById('bannerImageModal');
+    var wrap = document.getElementById('bannerZoomWrap');
+    var img = document.getElementById('bannerZoomImg');
+    if (!modalEl || !wrap || !img) return;
+
+    var scale = 1, panX = 0, panY = 0;
+    var pointers = new Map();
+    var pinchStartDist = 0, pinchStartScale = 1;
+    var dragStart = null;
+    var lastTapTime = 0;
+
+    function apply() {
+        img.style.transform = 'translate(' + panX + 'px,' + panY + 'px) scale(' + scale + ')';
+    }
+    function reset() {
+        scale = 1; panX = 0; panY = 0;
+        pointers.clear();
+        pinchStartDist = 0;
+        dragStart = null;
+        apply();
+    }
+    function dist(a, b) {
+        return Math.hypot(a.x - b.x, a.y - b.y);
+    }
+    function midpoint(a, b) {
+        return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    }
+    function zoomAt(point, newScale) {
+        newScale = Math.min(4, Math.max(1, newScale));
+        var rect = wrap.getBoundingClientRect();
+        var cx = point.x - rect.left - rect.width / 2;
+        var cy = point.y - rect.top - rect.height / 2;
+        panX = cx - (cx - panX) * (newScale / scale);
+        panY = cy - (cy - panY) * (newScale / scale);
+        scale = newScale;
+        if (scale === 1) { panX = 0; panY = 0; }
+        apply();
+    }
+
+    wrap.addEventListener('pointerdown', function (e) {
+        wrap.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pointers.size === 2) {
+            var pts = Array.from(pointers.values());
+            pinchStartDist = dist(pts[0], pts[1]);
+            pinchStartScale = scale;
+        } else if (pointers.size === 1) {
+            dragStart = { x: e.clientX, y: e.clientY, panX: panX, panY: panY };
+        }
+    });
+
+    wrap.addEventListener('pointermove', function (e) {
+        if (!pointers.has(e.pointerId)) return;
+        pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (pointers.size === 2) {
+            var pts = Array.from(pointers.values());
+            var d = dist(pts[0], pts[1]);
+            if (pinchStartDist > 0) {
+                zoomAt(midpoint(pts[0], pts[1]), pinchStartScale * (d / pinchStartDist));
+            }
+        } else if (pointers.size === 1 && dragStart && scale > 1) {
+            panX = dragStart.panX + (e.clientX - dragStart.x);
+            panY = dragStart.panY + (e.clientY - dragStart.y);
+            apply();
+        }
+    });
+
+    function endPointer(e) {
+        if (pointers.size === 0) return;
+        var wasSinglePointer = pointers.size === 1;
+        var point = { x: e.clientX, y: e.clientY };
+        pointers.delete(e.pointerId);
+        if (pointers.size < 2) pinchStartDist = 0;
+        if (pointers.size === 0) {
+            dragStart = null;
+            if (wasSinglePointer) {
+                var now = Date.now();
+                if (now - lastTapTime < 300) {
+                    zoomAt(point, scale > 1 ? 1 : 2.5);
+                }
+                lastTapTime = now;
+            }
+        }
+    }
+    wrap.addEventListener('pointerup', endPointer);
+    wrap.addEventListener('pointercancel', endPointer);
+    wrap.addEventListener('pointerleave', endPointer);
+
+    modalEl.addEventListener('hidden.bs.modal', reset);
+})();
+</script>
 <?php endif; endif; ?>
 
 <?php if (!empty($mission['is_training'])): ?>
