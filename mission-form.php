@@ -404,7 +404,7 @@ if (isPost()) {
                             (title, description, banner_image, mission_type_id, department_id, branch_id, location, location_details,
                              latitude, longitude, start_datetime, end_datetime, requirements, notes,
                              is_urgent, is_special_mission, is_locked, is_training, show_in_ops, status, responsible_user_id, created_by, created_at, updated_at)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())";
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())";
                     $newId = dbInsert($sql, [
                         $data['title'], $data['description'], $data['banner_image'], $data['mission_type_id'], $data['department_id'], $data['branch_id'],
                         $data['location'], $data['location_details'], $data['latitude'], $data['longitude'],
