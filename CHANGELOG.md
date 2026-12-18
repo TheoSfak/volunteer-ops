@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.544.3 - 2026-12-18 (Latest)
+### v3.544.4 - 2026-12-18 (Latest)
+- Fix: creating a new, non-recurring mission (Αποστολές → Νέα Αποστολή) always failed with a database error — the INSERT statement was missing one value placeholder, leaving it one short of its column list
+
+### v3.544.3 - 2026-12-18
 - Confirmed root cause: LiveKit Cloud rejected drone Ingress creation with "total ingress object limit exceeded" — past failures had left real Ingress objects on LiveKit's side with no local record to delete them by
 - Add an admin "Καθαρισμός ορφανών Ingress" button (Settings → Ζωντανή Μετάδοση) that lists and deletes any Ingress on the LiveKit project not referenced by a local drone, recoverable from the app itself without the LiveKit Cloud dashboard
 
