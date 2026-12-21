@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.545.3 - 2026-12-21 (Latest)
+### v3.545.4 - 2026-12-21 (Latest)
+- Security fix: the CSRF empty-token bypass closed in v3.545.3 for the shared `verifyCsrf()` check was still wide open on 49 standalone AJAX/API endpoints that never call it — mission chat, SOS, mobile token issuance, dispatch/order tracking, war room live updates, OSM/map tooling and more each had their own copy-pasted, unpatched version of the same check. All 49 now use the same fixed logic.
+
+### v3.545.3 - 2026-12-21
 - Security fix: closed a CSRF bypass in the shared `verifyCsrf()` check used across ~115 pages — a session that never received a CSRF token (a state-changing request landing cold, before any page in that session rendered a form) would accept a forged request with an empty `csrf_token`. Two individual pages had already found and fixed this for themselves; it's now fixed once, for all of them, in the shared check itself.
 
 ### v3.545.2 - 2026-12-21
