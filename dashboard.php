@@ -68,8 +68,7 @@ if (isPost() && post('action') === 'bulk_complete_overdue') {
     verifyCsrf();
     requirePermission('missions_manage');
 
-    $selectedMissionIds = array_values(array_unique(array_map('intval', post('mission_ids', []))));
-    $selectedMissionIds = array_values(array_filter($selectedMissionIds, fn($mid) => $mid > 0));
+    $selectedMissionIds = normalizePositiveIntIds(post('mission_ids', []));
     $markAttendance = post('mark_attendance') ? true : false;
     $awardPoints = post('award_points') ? true : false;
     $completeMissions = post('complete_missions') ? true : false;

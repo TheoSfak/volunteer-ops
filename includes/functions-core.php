@@ -1379,3 +1379,30 @@ function resolveMapsRedirectUrl(string $currentUrl, string $location): ?string {
     $dir = substr($basePath, 0, (int) strrpos($basePath, '/') + 1);
     return $origin . ($dir !== '' ? $dir : '/') . $location;
 }
+
+/**
+ * Normalize a raw POST/GET value (expected to be an array of IDs) into a
+ * deduped list of positive integer IDs. Rejects non-array input instead of
+ * letting array_map('intval', ...) crash on a scalar, and rejects non-scalar
+ * elements and non-numeric strings instead of letting intval() silently cast
+ * them — e.g. a crafted ids[][]=x would otherwise intval() to 1 and target
+ * whatever row has that ID.
+ */
+function normalizePositiveIntIds(mixed $raw): array {
+    if (!is_array($raw)) {
+        return [];
+    }
+
+    $ids = [];
+    foreach ($raw as $value) {
+        if (!is_scalar($value) || filter_var($value, FILTER_VALIDATE_INT) === false) {
+            continue;
+        }
+        $id = (int) $value;
+        if ($id > 0) {
+            $ids[] = $id;
+        }
+    }
+
+    return array_values(array_unique($ids));
+}
