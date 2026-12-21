@@ -218,7 +218,10 @@ $countUrl = 'newsletter-form.php?action=count_recipients';
             <div class="card shadow-sm mb-3">
                 <div class="card-header"><strong><i class="bi bi-people me-1"></i>Αποδέκτες</strong></div>
                 <div class="card-body">
-                    <label class="form-label fw-semibold small text-uppercase text-muted">Ρόλοι</label>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label fw-semibold small text-uppercase text-muted mb-0">Ρόλοι</label>
+                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="toggleAllRoles">Επιλογή όλων</button>
+                    </div>
                     <?php foreach ($allRoles as $roleKey => $roleLabel): ?>
                     <div class="form-check mb-1">
                         <input class="form-check-input role-check" type="checkbox" name="filter_roles[]"
@@ -333,8 +336,27 @@ $(function() {
             });
     }
 
-    $('.role-check').on('change', updateRecipientCount);
+    // Select / deselect all roles toggle
+    function syncToggleAllRolesLabel() {
+        var $checks = $('.role-check');
+        var allChecked = $checks.length > 0 && $checks.filter(':checked').length === $checks.length;
+        $('#toggleAllRoles').text(allChecked ? 'Αποεπιλογή όλων' : 'Επιλογή όλων');
+    }
+
+    $('#toggleAllRoles').on('click', function() {
+        var $checks = $('.role-check');
+        var shouldCheck = $checks.filter(':checked').length < $checks.length;
+        $checks.prop('checked', shouldCheck);
+        syncToggleAllRolesLabel();
+        updateRecipientCount();
+    });
+
+    $('.role-check').on('change', function() {
+        syncToggleAllRolesLabel();
+        updateRecipientCount();
+    });
     $('#deptFilter').on('change', updateRecipientCount);
+    syncToggleAllRolesLabel();
 
     // Count extra manual emails
     function updateExtraCount() {
