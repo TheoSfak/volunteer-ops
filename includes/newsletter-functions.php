@@ -11,13 +11,9 @@ if (!defined('VOLUNTEEROPS')) {
  * Build the recipient user list or count for a newsletter campaign.
  *
  * @param array  $roles   Array of role constants; non-string elements are
- *                        dropped. Empty roles + $deptId<=0 => 0 recipients
- *                        (manual-only newsletter via extra_emails, see
- *                        commit e469751). Empty roles + $deptId>0 => all
- *                        roles within that department - this asymmetry
- *                        predates this docblock and is an open question for
- *                        whether it should also fail closed, not decided
- *                        here.
+ *                        dropped. Empty roles => 0 recipients regardless of
+ *                        $deptId (manual-only newsletter via extra_emails;
+ *                        fails closed instead of matching all roles).
  * @param int    $deptId  Department ID filter, 0 = all departments.
  * @param bool   $countOnly  If true, returns [count, []] instead of [count, $users]
  * @return array [int $count, array $users]
@@ -28,8 +24,9 @@ function buildRecipientQuery(array $roles, int $deptId, bool $countOnly = false)
     // conversion" - drop anything that isn't a plain role string first.
     $roles = array_values(array_unique(array_filter($roles, 'is_string')));
 
-    // Empty roles = no recipients (manual-only mode)
-    if (empty($roles) && $deptId <= 0) {
+    // Empty roles always fails closed = no recipients (manual-only mode),
+    // even when a department filter is set.
+    if (empty($roles)) {
         return [0, []];
     }
 

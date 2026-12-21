@@ -14,9 +14,8 @@ use PHPUnit\Framework\TestCase;
  * filter_roles[][]=x) reached the SQL bind and threw "Array to string
  * conversion" (fixed inside buildRecipientQuery itself, covered below).
  *
- * The deptId>0 + empty roles "all roles in that department" behavior is
- * intentionally left untouched and untested here - see the docblock on
- * buildRecipientQuery() for why.
+ * Empty roles always fails closed to [0, []] even when a department filter
+ * is set (manual-only newsletter via extra_emails).
  */
 final class NewsletterRecipientsTest extends TestCase
 {
@@ -87,6 +86,24 @@ final class NewsletterRecipientsTest extends TestCase
 
         $this->assertSame(0, $count);
         $this->assertSame([], $users);
+    }
+
+    public function testEmptyRolesWithDepartmentAlsoFailsClosed(): void
+    {
+        $deptId = (int) dbInsert("INSERT INTO departments (name) VALUES (?)", ['NL Fail-Closed Dept ' . uniqid('', true)]);
+        dbInsert(
+            "INSERT INTO users (name, email, password, role, department_id, is_active) VALUES (?, ?, ?, ?, ?, 1)",
+            ['Dept Volunteer', 'nl-dept-' . uniqid('', true) . '@example.invalid', 'x', ROLE_VOLUNTEER, $deptId]
+        );
+
+        [$count, $users] = buildRecipientQuery([], $deptId, false);
+        $this->assertSame(0, $count);
+        $this->assertSame([], $users);
+
+        // All-non-string roles with a department set also collapses to [] and fails closed.
+        [$badCount, $badUsers] = buildRecipientQuery([['nested']], $deptId, true);
+        $this->assertSame(0, $badCount);
+        $this->assertSame([], $badUsers);
     }
 
     public function testValidRoleStillMatchesOnlyThatRole(): void

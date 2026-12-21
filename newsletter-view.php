@@ -169,12 +169,11 @@ $roleLabels    = [
     ROLE_SYSTEM_ADMIN     => 'Διαχ. Συστήματος',
 ];
 $filterDeptId  = (int)($nl['filter_dept_id'] ?? 0);
-// Empty roles means "no recipients" (manual-only, see buildRecipientQuery)
-// when no department is selected either, but "all roles in that department"
-// when one is - 'Όλοι' is only an accurate label for the latter.
+// Empty roles always fails closed to 0 recipients (manual-only, see
+// buildRecipientQuery), regardless of whether a department is selected.
 $rolesDisplay  = !empty($filterRoles)
     ? implode(', ', array_map(fn($r) => $roleLabels[$r] ?? $r, $filterRoles))
-    : ($filterDeptId > 0 ? 'Όλοι' : 'Κανένας (μόνο χειροκίνητα emails)');
+    : 'Κανένας (μόνο χειροκίνητα emails)';
 
 // Recipient count estimate
 [$estCount,] = buildRecipientQuery($filterRoles, $filterDeptId, true);
