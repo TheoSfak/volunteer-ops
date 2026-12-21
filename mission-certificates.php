@@ -63,7 +63,7 @@ if (isPost()) {
     $action = post('action');
 
     if ($action === 'issue') {
-        $recipientIds = array_values(array_unique(array_filter(array_map('intval', post('recipient_ids') ?: []))));
+        $recipientIds = normalizePositiveIntIds(post('recipient_ids', []));
         $language = post('language') === 'en' ? 'en' : 'el';
         $citationText = trim((string) post('citation_text'));
         $citationText = $citationText !== '' ? $citationText : null;

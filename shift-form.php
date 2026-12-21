@@ -118,7 +118,7 @@ if (isPost()) {
             setFlash('success', 'Η βάρδια δημιουργήθηκε.');
         }
 
-        $requestedVehicleIds = array_map('intval', post('vehicles', []) ?: []);
+        $requestedVehicleIds = normalizePositiveIntIds(post('vehicles', []));
         $skippedVehicleIds = syncShiftVehicles($id, $requestedVehicleIds, getCurrentUser()['id']);
         if (!empty($skippedVehicleIds)) {
             $skippedLabels = dbFetchAll(
