@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.545.4 - 2026-12-21 (Latest)
+### v3.545.5 - 2026-12-21 (Latest)
+- Fix: the same `intval()`-on-a-tampered-array footgun fixed in earlier rounds (a crafted nested request field silently targeting row ID 1 instead of being rejected) closed in the last 7 remaining spots — team equipment, mission teams, war room volunteer targeting, the municipality report's mission-type filter, and the training case library's export.
+
+### v3.545.4 - 2026-12-21
 - Security fix: the CSRF empty-token bypass closed in v3.545.3 for the shared `verifyCsrf()` check was still wide open on 49 standalone AJAX/API endpoints that never call it — mission chat, SOS, mobile token issuance, dispatch/order tracking, war room live updates, OSM/map tooling and more each had their own copy-pasted, unpatched version of the same check. All 49 now use the same fixed logic.
 
 ### v3.545.3 - 2026-12-21
