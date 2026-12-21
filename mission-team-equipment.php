@@ -46,7 +46,7 @@ if (!$canManage && $teamId !== $myTeamId) {
     exit;
 }
 
-$equipmentTypeIds = array_map('intval', (array) ($_POST['equipment_type_ids'] ?? []));
+$equipmentTypeIds = normalizePositiveIntIds($_POST['equipment_type_ids'] ?? []);
 $error = setMissionTeamEquipment($missionId, $teamId, $equipmentTypeIds, $userId);
 if ($error !== null) {
     echo json_encode(['ok' => false, 'error' => $error]);

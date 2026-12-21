@@ -67,7 +67,7 @@ function resolveRequestedActiveRecipients(int $missionId): array {
     $activeIds = activeMissionRecipientIds($missionId);
     return post('request_scope') === 'all'
         ? $activeIds
-        : array_values(array_intersect($activeIds, array_map('intval', (array)($_POST['volunteers'] ?? []))));
+        : array_values(array_intersect($activeIds, normalizePositiveIntIds($_POST['volunteers'] ?? [])));
 }
 
 $canManageWarRoom = canManageActionRoom($mission['responsible_user_id'] ? (int)$mission['responsible_user_id'] : null, (int)$user['id']);

@@ -116,7 +116,7 @@ if (isPost()) {
                 if ($id > 0) {
                     $ids = [$id];
                 } elseif (is_array($_POST['ids'] ?? null)) {
-                    $ids = array_map('intval', array_slice($_POST['ids'], 0, 200));
+                    $ids = normalizePositiveIntIds(array_slice($_POST['ids'], 0, 200));
                 }
                 if (!$ids) {
                     $ids = array_map('intval', array_column(trainingCaseList(['include_archived' => $showArchived]), 'id'));

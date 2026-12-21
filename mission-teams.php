@@ -47,7 +47,7 @@ $action = (string) post('action');
 // what it guessed, which is what makes two command posts editing at once safe.
 $answer = fn(array $extra = []) => json_encode(['ok' => true, 'state' => missionTeamsPageState($missionId)] + $extra);
 $fail = fn(string $error) => json_encode(['ok' => false, 'error' => $error, 'state' => missionTeamsPageState($missionId)]);
-$ids = fn(string $field) => array_values(array_filter(array_map('intval', (array) ($_POST[$field] ?? []))));
+$ids = fn(string $field) => normalizePositiveIntIds($_POST[$field] ?? []);
 
 if ($action === 'auto_preview') {
     $size = (int) post('size');

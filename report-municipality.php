@@ -27,7 +27,7 @@ $greekMonths = ['', 'Ιανουάριος', 'Φεβρουάριος', 'Μάρτ�
                 'Ιούλιος', 'Αύγουστος', 'Σεπτέμβριος', 'Οκτώβριος', 'Νοέμβριος', 'Δεκέμβριος'];
 
 // ---------- PROCESS FILTERS ----------
-$selectedTypes = array_map('intval', (array)(get('types') ?: []));
+$selectedTypes = normalizePositiveIntIds(get('types') ?: []);
 $period = get('period', '');
 $customStart = get('start_date', '');
 $customEnd = get('end_date', '');

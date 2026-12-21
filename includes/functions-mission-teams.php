@@ -443,14 +443,14 @@ function createMissionTeam(array $mission, int $byUserId, array $input): array {
     $missionId = (int) $mission['id'];
     $names = missionTeamApprovedNames($missionId);
     $memberIds = array_values(array_unique(array_intersect(
-        array_map('intval', (array) ($input['member_ids'] ?? [])),
+        normalizePositiveIntIds($input['member_ids'] ?? []),
         array_keys($names)
     )));
     $leaderId = (int) ($input['leader_id'] ?? 0);
     $customName = trim((string) ($input['name'] ?? ''));
     $transport = normalizeTeamTransport($input['transport'] ?? 'foot');
     $gpsIds = isset($input['gps_ids']) && is_array($input['gps_ids'])
-        ? array_values(array_intersect(array_map('intval', $input['gps_ids']), $memberIds))
+        ? array_values(array_intersect(normalizePositiveIntIds($input['gps_ids']), $memberIds))
         : null;
 
     // A person already on another team can be picked and is MOVED into the new one: splitting a big team in two is
