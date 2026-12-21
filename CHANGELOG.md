@@ -2,7 +2,12 @@
 
 All notable changes to VolunteerOps.
 
-### v3.544.4 - 2026-12-18 (Latest)
+### v3.545.1 - 2026-12-21 (Latest)
+- Fix: selecting "Ανά Ρόλο/Τύπο/Θέση" for mission-open notifications with no boxes checked silently emailed every active user instead of nobody; it now blocks the send and shows a warning, with an inline check that catches the mistake before the form even submits
+- Security fix: closed a server-side request forgery in the Google Maps link resolver (api-resolve-maps.php) — the host check was a regex prefix match bypassable via a suffixed domain (e.g. `maps.google.com.evil.com`), and blindly followed redirects with no revalidation of where they led
+- Fix: dashboard bulk "mark overdue missions complete" crashed (server error) on a tampered request, and could silently target the wrong mission if the request was shaped as a nested list instead of a flat one
+
+### v3.544.4 - 2026-12-18
 - Fix: creating a new, non-recurring mission (Αποστολές → Νέα Αποστολή) always failed with a database error — the INSERT statement was missing one value placeholder, leaving it one short of its column list
 
 ### v3.544.3 - 2026-12-18
