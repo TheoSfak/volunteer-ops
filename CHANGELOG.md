@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.545.6 - 2026-12-21 (Latest)
+### v3.545.7 - 2026-12-21 (Latest)
+- Fix: training material downloads now trust the real bytes of the uploaded file, not the DB-stored (and previously unvalidated) MIME type — closes a validate-X-store-Y gap where the upload path checked the file's real contents via `finfo` but stored the browser-supplied `Content-Type` instead; the download endpoint also picks up the hardening its sibling `volunteer-doc-download.php` already had (`X-Content-Type-Options: nosniff`, output-buffer clearing before `readfile()`, and a `Content-Length`/filename extension derived from the real file rather than DB columns that can drift from it).
+
+### v3.545.6 - 2026-12-21
 - Feature: added a "Επιλογή όλων" / "Αποεπιλογή όλων" toggle to the newsletter recipient filter, so targeting every role at once is a single explicit click again — restoring the convenience the fail-closed fix in v3.545.2 removed, without reintroducing the silent "nothing checked means everyone" behavior.
 
 ### v3.545.5 - 2026-12-21
