@@ -3810,9 +3810,17 @@ function streamMediaFileWithRanges(string $filePath, string $mime, string $downl
 
     $rangeHeader = $_SERVER['HTTP_RANGE'] ?? null;
     if ($rangeHeader && preg_match('/bytes=(\d*)-(\d*)/', $rangeHeader, $matches)) {
-        $start = $matches[1] === '' ? 0 : (int) $matches[1];
-        $end   = $matches[2] === '' ? $fileSize - 1 : (int) $matches[2];
-        $end   = min($end, $fileSize - 1);
+        if ($matches[1] === '' && $matches[2] !== '') {
+            // Suffix-length range (RFC 7233): "bytes=-500" means the last 500
+            // bytes of the file, not bytes 0-500. Players seek to this form
+            // when scrubbing near the end of a voice message or video.
+            $start = max(0, $fileSize - (int) $matches[2]);
+            $end   = $fileSize - 1;
+        } else {
+            $start = $matches[1] === '' ? 0 : (int) $matches[1];
+            $end   = $matches[2] === '' ? $fileSize - 1 : (int) $matches[2];
+            $end   = min($end, $fileSize - 1);
+        }
 
         if ($start > $end || $start >= $fileSize) {
             http_response_code(416);
