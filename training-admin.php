@@ -89,7 +89,7 @@ if (isPost()) {
                 $newId = dbInsert("
                     INSERT INTO training_materials (category_id, title, description, file_path, file_type, file_size, uploaded_by)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
-                ", [$categoryId, $title, $description, $newFilename, $file['type'], $file['size'], $user['id']]);
+                ", [$categoryId, $title, $description, $newFilename, $detectedMime, $file['size'], $user['id']]);
                 
                 logAudit('create', 'training_materials', $newId);
                 setFlash('success', 'Το υλικό ανέβηκε επιτυχώς.');

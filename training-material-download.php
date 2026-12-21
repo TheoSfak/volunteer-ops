@@ -32,7 +32,9 @@ trackMaterialView(getCurrentUserId(), $material['category_id'], $id);
 $safeFilename = preg_replace('/[^\w\s\-.]/', '', $material['title']);
 $safeFilename = preg_replace('/\s+/', '_', trim($safeFilename));
 
-// Validate file type (whitelist)
+// Trust the actual file contents rather than the MIME value stored in the DB.
+$finfo = new finfo(FILEINFO_MIME_TYPE);
+$contentType = $finfo->file($filePath) ?: 'application/octet-stream';
 $allowedTypes = [
     'application/pdf',
     'application/msword',
@@ -43,12 +45,20 @@ $allowedTypes = [
     'image/png',
     'video/mp4'
 ];
-$contentType = in_array($material['file_type'], $allowedTypes) ? $material['file_type'] : 'application/octet-stream';
+if (!in_array($contentType, $allowedTypes, true)) {
+    $contentType = 'application/octet-stream';
+}
+$ext = strtolower(pathinfo($safeFile, PATHINFO_EXTENSION)) ?: 'pdf';
 
-// Serve file
+// Serve a clean binary response. Even one buffered whitespace/BOM byte before a
+// JPEG can make the browser display it as a broken image.
+while (ob_get_level() > 0) {
+    ob_end_clean();
+}
 header('Content-Type: ' . $contentType);
-header('Content-Disposition: inline; filename="' . $safeFilename . '.pdf"');
-header('Content-Length: ' . $material['file_size']);
+header('X-Content-Type-Options: nosniff');
+header('Content-Disposition: inline; filename="' . $safeFilename . '.' . $ext . '"');
+header('Content-Length: ' . filesize($filePath));
 header('Cache-Control: public, max-age=3600');
 
 readfile($filePath);
