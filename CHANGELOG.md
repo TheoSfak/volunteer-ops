@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.545.2 - 2026-12-21 (Latest)
+### v3.545.3 - 2026-12-21 (Latest)
+- Security fix: closed a CSRF bypass in the shared `verifyCsrf()` check used across ~115 pages — a session that never received a CSRF token (a state-changing request landing cold, before any page in that session rendered a form) would accept a forged request with an empty `csrf_token`. Two individual pages had already found and fixed this for themselves; it's now fixed once, for all of them, in the shared check itself.
+
+### v3.545.2 - 2026-12-21
 - Fix: creating a certificate recipient list, syncing shift vehicles, or filtering newsletter recipients by role could fail with a server error (or, worse, silently target the wrong row) if the request was shaped unexpectedly — same fail-closed input validation as v3.545.1's dashboard fix, now applied to three more actions
 - Fix: a newsletter with no roles checked and a department selected now blocks sending (same as no roles + no department) instead of silently emailing everyone in that department; the recipient-count label no longer falsely claims "Everyone" when nobody would actually be emailed
 
