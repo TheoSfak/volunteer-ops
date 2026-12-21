@@ -202,6 +202,10 @@ if (isPost()) {
                 // would reach people the admin deliberately left out the
                 // first time.
                 $audience   = getMissionNotifyRecipients($_POST);
+                if (!empty($audience['notify_blocked'])) {
+                    setFlash('warning', 'Δεν στάλθηκε υπενθύμιση: ' . $audience['label'] . '.');
+                    break;
+                }
                 $recipients = $audience['volunteers'];
                 $missionUrl = rtrim(BASE_URL, '/') . '/mission-view.php?id=' . $id;
                 $appName = getSetting('app_name', 'VolunteerOps');
@@ -261,7 +265,7 @@ if (isPost()) {
                     $notify = sendMissionOpenedNotifications($id, $mission, $_POST);
                     // Only a real delivery failure warrants a warning here;
                     // opt-outs are reported inside the summary but stay success.
-                    setFlash($notify['failed'] > 0 ? 'warning' : 'success',
+                    setFlash(($notify['failed'] > 0 || !empty($notify['notify_blocked'])) ? 'warning' : 'success',
                         'Η αποστολή δημοσιεύτηκε.' . missionNotifySummary($notify));
                 } else {
                     setFlash('success', 'Η αποστολή δημοσιεύτηκε.');

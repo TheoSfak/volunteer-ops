@@ -276,12 +276,16 @@ if (isPost()) {
                 // that same notification. An already-open mission being edited
                 // does not — re-blasting everyone over a typo fix is the wrong
                 // call, which is also why the picker is not rendered in that case.
+                $updateFlash = 'success';
                 if ($mission['status'] === STATUS_DRAFT && $data['status'] === STATUS_OPEN
                     && isset($_POST['notify_volunteers'])) {
                     $notify = sendMissionOpenedNotifications($id, $data, $_POST);
+                    if (!empty($notify['notify_blocked'])) {
+                        $updateFlash = 'warning';
+                    }
                     $message .= missionNotifySummary($notify);
                 }
-                setFlash('success', $message);
+                setFlash($updateFlash, $message);
                 if ($shiftsNeedManualUpdate) {
                     setFlash('warning', 'Η αποστολή έχει ' . $shiftCountBeforeUpdate . ' βάρδιες, οπότε οι ημερομηνίες/ώρες τους ΔΕΝ ενημερώθηκαν αυτόματα. Ελέγξτε και ενημερώστε τις χειροκίνητα από τη σελίδα της αποστολής.');
                 }
@@ -441,7 +445,7 @@ if (isPost()) {
                         $notify = sendMissionOpenedNotifications($newId, $data, $_POST);
                         // Only a real delivery failure downgrades this to a
                         // warning; opt-outs are reported but stay 'success'.
-                        if ($notify['failed'] > 0) {
+                        if ($notify['failed'] > 0 || !empty($notify['notify_blocked'])) {
                             $createFlash = 'warning';
                         }
                         $createMessage .= missionNotifySummary($notify);

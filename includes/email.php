@@ -724,7 +724,7 @@ function sendBulkNotifications(array $userIds, string $title, string $message, s
  * "resend" the way two hand-rolled copies eventually would.
  *
  * @param  array $post the submitted form data (notify_target, notify_roles[], ...)
- * @return array{volunteers:array, label:string}
+ * @return array{volunteers:array, label:string, notify_blocked:bool}
  */
 function getMissionNotifyRecipients(array $post): array {
     $notifyTarget = $post['notify_target'] ?? 'all';
@@ -739,50 +739,83 @@ function getMissionNotifyRecipients(array $post): array {
     $whereFilter  = "is_active = 1 AND deleted_at IS NULL AND is_external = 0";
     $filterParams = [];
     $roles = $vtypes = $positions = [];
+    $cohortYear = 0;
 
-    if ($notifyTarget === 'roles' && !empty($post['notify_roles'])) {
+    if ($notifyTarget === 'all') {
+        // Unfiltered base audience (active, non-deleted, internal users).
+    } elseif ($notifyTarget === 'roles') {
         $allowedRoles = [ROLE_SYSTEM_ADMIN, ROLE_DEPARTMENT_ADMIN, ROLE_BRANCH_ADMIN, ROLE_SHIFT_LEADER, ROLE_VOLUNTEER];
-        $roles = array_values(array_filter((array)$post['notify_roles'], fn($r) => in_array($r, $allowedRoles)));
-        if (!empty($roles)) {
-            $placeholders  = implode(',', array_fill(0, count($roles), '?'));
-            $whereFilter  .= " AND role IN ($placeholders)";
-            $filterParams  = $roles;
+        $roles = array_values(array_filter(
+            (array)($post['notify_roles'] ?? []),
+            fn($r) => is_string($r) && in_array($r, $allowedRoles, true)
+        ));
+        if (empty($roles)) {
+            return [
+                'volunteers'     => [],
+                'label'          => 'δεν επιλέχθηκε κανένας έγκυρος ρόλος',
+                'notify_blocked' => true,
+            ];
         }
-    } elseif ($notifyTarget === 'vtypes' && !empty($post['notify_vtypes'])) {
+        $placeholders  = implode(',', array_fill(0, count($roles), '?'));
+        $whereFilter  .= " AND role IN ($placeholders)";
+        $filterParams  = $roles;
+    } elseif ($notifyTarget === 'vtypes') {
         $allowedVtypes = [VTYPE_TRAINEE, VTYPE_RESCUER];
-        $vtypes = array_values(array_filter((array)$post['notify_vtypes'], fn($v) => in_array($v, $allowedVtypes)));
+        $vtypes = array_values(array_filter(
+            (array)($post['notify_vtypes'] ?? []),
+            fn($v) => is_string($v) && in_array($v, $allowedVtypes, true)
+        ));
+        if (empty($vtypes)) {
+            return [
+                'volunteers'     => [],
+                'label'          => 'δεν επιλέχθηκε κανένας έγκυρος τύπος εθελοντή',
+                'notify_blocked' => true,
+            ];
+        }
         // Trainees only: an optional cohort_year narrows to just one σειρά
         // (e.g. only this year's new trainees, or only last year's — the two
         // overlap Oct-Dec) without excluding RESCUER rows picked alongside,
         // which have no cohort_year of their own.
         $cohortYear = (int) ($post['notify_trainee_cohort_year'] ?? 0);
-        if (!empty($vtypes)) {
-            if ($cohortYear > 0 && in_array(VTYPE_TRAINEE, $vtypes, true)) {
-                $vtypeConditions = [];
-                foreach ($vtypes as $vtype) {
-                    if ($vtype === VTYPE_TRAINEE) {
-                        $vtypeConditions[] = "(volunteer_type = ? AND cohort_year = ?)";
-                        $filterParams[] = VTYPE_TRAINEE;
-                        $filterParams[] = $cohortYear;
-                    } else {
-                        $vtypeConditions[] = "volunteer_type = ?";
-                        $filterParams[] = $vtype;
-                    }
+        if ($cohortYear > 0 && in_array(VTYPE_TRAINEE, $vtypes, true)) {
+            $vtypeConditions = [];
+            foreach ($vtypes as $vtype) {
+                if ($vtype === VTYPE_TRAINEE) {
+                    $vtypeConditions[] = "(volunteer_type = ? AND cohort_year = ?)";
+                    $filterParams[] = VTYPE_TRAINEE;
+                    $filterParams[] = $cohortYear;
+                } else {
+                    $vtypeConditions[] = "volunteer_type = ?";
+                    $filterParams[] = $vtype;
                 }
-                $whereFilter .= " AND (" . implode(' OR ', $vtypeConditions) . ")";
-            } else {
-                $placeholders  = implode(',', array_fill(0, count($vtypes), '?'));
-                $whereFilter  .= " AND volunteer_type IN ($placeholders)";
-                $filterParams  = $vtypes;
             }
+            $whereFilter .= " AND (" . implode(' OR ', $vtypeConditions) . ")";
+        } else {
+            $placeholders  = implode(',', array_fill(0, count($vtypes), '?'));
+            $whereFilter  .= " AND volunteer_type IN ($placeholders)";
+            $filterParams  = $vtypes;
         }
-    } elseif ($notifyTarget === 'positions' && !empty($post['notify_positions'])) {
-        $positions = array_values(array_filter(array_map('intval', (array)$post['notify_positions']), fn($p) => $p > 0));
-        if (!empty($positions)) {
-            $placeholders  = implode(',', array_fill(0, count($positions), '?'));
-            $whereFilter  .= " AND position_id IN ($placeholders)";
-            $filterParams  = $positions;
+    } elseif ($notifyTarget === 'positions') {
+        $positions = array_values(array_filter(
+            array_map(fn($p) => is_scalar($p) ? (int)$p : 0, (array)($post['notify_positions'] ?? [])),
+            fn($p) => $p > 0
+        ));
+        if (empty($positions)) {
+            return [
+                'volunteers'     => [],
+                'label'          => 'δεν επιλέχθηκε καμία έγκυρη θέση',
+                'notify_blocked' => true,
+            ];
         }
+        $placeholders  = implode(',', array_fill(0, count($positions), '?'));
+        $whereFilter  .= " AND position_id IN ($placeholders)";
+        $filterParams  = $positions;
+    } else {
+        return [
+            'volunteers'     => [],
+            'label'          => 'μη έγκυρη επιλογή παραληπτών',
+            'notify_blocked' => true,
+        ];
     }
 
     $volunteers = dbFetchAll(
@@ -813,7 +846,7 @@ function getMissionNotifyRecipients(array $post): array {
         $targetLabel = implode(', ', array_column($posRows, 'name'));
     }
 
-    return ['volunteers' => $volunteers, 'label' => $targetLabel];
+    return ['volunteers' => $volunteers, 'label' => $targetLabel, 'notify_blocked' => false];
 }
 
 /**
@@ -830,7 +863,7 @@ function getMissionNotifyRecipients(array $post): array {
  * field-name contract stays visible at both call sites.
  *
  * @param  array $post     the submitted form data (notify_target, notify_roles[], ...)
- * @return array{sent:int, failed:int, lastError:string, label:string, recipients:int}
+ * @return array{sent:int, failed:int, lastError:string, label:string, recipients:int, notify_blocked:bool}
  */
 function sendMissionOpenedNotifications(int $missionId, array $mission, array $post): array {
     $audience   = getMissionNotifyRecipients($post);
@@ -903,8 +936,9 @@ function sendMissionOpenedNotifications(int $missionId, array $mission, array $p
         // Kept so any caller still reading it kept working; it is now the
         // first distinct real error rather than whatever came last.
         'lastError'  => $errors[0] ?? '',
-        'label'      => $targetLabel,
-        'recipients' => count($volunteers),
+        'label'          => $targetLabel,
+        'recipients'     => count($volunteers),
+        'notify_blocked' => !empty($audience['notify_blocked']),
     ];
 }
 
@@ -920,6 +954,9 @@ function sendMissionOpenedNotifications(int $missionId, array $mission, array $p
  * Only $failed does that.
  */
 function missionNotifySummary(array $notify): string {
+    if (!empty($notify['notify_blocked'])) {
+        return ' Δεν στάλθηκε email: ' . $notify['label'] . '.';
+    }
     $s = ' Emails: ' . (int)$notify['sent'] . ' εστάλησαν σε (' . $notify['label'] . ')';
     if (!empty($notify['skipped'])) {
         $s .= ', ' . (int)$notify['skipped'] . ' παραλείφθηκαν (ρυθμίσεις ειδοποιήσεων χρήστη)';
