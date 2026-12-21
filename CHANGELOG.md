@@ -2,7 +2,11 @@
 
 All notable changes to VolunteerOps.
 
-### v3.545.1 - 2026-12-21 (Latest)
+### v3.545.2 - 2026-12-21 (Latest)
+- Fix: creating a certificate recipient list, syncing shift vehicles, or filtering newsletter recipients by role could fail with a server error (or, worse, silently target the wrong row) if the request was shaped unexpectedly — same fail-closed input validation as v3.545.1's dashboard fix, now applied to three more actions
+- Fix: a newsletter with no roles checked and a department selected now blocks sending (same as no roles + no department) instead of silently emailing everyone in that department; the recipient-count label no longer falsely claims "Everyone" when nobody would actually be emailed
+
+### v3.545.1 - 2026-12-21
 - Fix: selecting "Ανά Ρόλο/Τύπο/Θέση" for mission-open notifications with no boxes checked silently emailed every active user instead of nobody; it now blocks the send and shows a warning, with an inline check that catches the mistake before the form even submits
 - Security fix: closed a server-side request forgery in the Google Maps link resolver (api-resolve-maps.php) — the host check was a regex prefix match bypassable via a suffixed domain (e.g. `maps.google.com.evil.com`), and blindly followed redirects with no revalidation of where they led
 - Fix: dashboard bulk "mark overdue missions complete" crashed (server error) on a tampered request, and could silently target the wrong mission if the request was shaped as a nested list instead of a flat one
