@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.545.5 - 2026-12-21 (Latest)
+### v3.545.6 - 2026-12-21 (Latest)
+- Feature: added a "Επιλογή όλων" / "Αποεπιλογή όλων" toggle to the newsletter recipient filter, so targeting every role at once is a single explicit click again — restoring the convenience the fail-closed fix in v3.545.2 removed, without reintroducing the silent "nothing checked means everyone" behavior.
+
+### v3.545.5 - 2026-12-21
 - Fix: the same `intval()`-on-a-tampered-array footgun fixed in earlier rounds (a crafted nested request field silently targeting row ID 1 instead of being rejected) closed in the last 7 remaining spots — team equipment, mission teams, war room volunteer targeting, the municipality report's mission-type filter, and the training case library's export.
 
 ### v3.545.4 - 2026-12-21
