@@ -1291,3 +1291,91 @@ function markAnnouncementsDismissed(int $userId, array $announcementIds): void {
         );
     }
 }
+
+/**
+ * Check whether a URL is an allowed Google Maps link safe to fetch server-side.
+ * Exact host match (no regex-prefix matching) with userinfo, backslash, and
+ * non-standard port rejection so bypasses like maps.google.com.evil.com or
+ * goo.gl@127.0.0.1 cannot pass.
+ */
+function isAllowedMapsUrl(string $url): bool {
+    $url = trim($url);
+    if ($url === '' || str_contains($url, '\\')) {
+        return false;
+    }
+
+    $parts = parse_url($url);
+    if ($parts === false) {
+        return false;
+    }
+
+    $scheme = strtolower($parts['scheme'] ?? '');
+    if ($scheme !== 'http' && $scheme !== 'https') {
+        return false;
+    }
+
+    if (isset($parts['user']) || isset($parts['pass'])) {
+        return false;
+    }
+
+    if (isset($parts['port']) && !in_array((int) $parts['port'], [80, 443], true)) {
+        return false;
+    }
+
+    $host = strtolower($parts['host'] ?? '');
+    if ($host === '') {
+        return false;
+    }
+
+    // consent.google.com is allowed as a pass-through hop because EU/GR requests
+    // to maps.google.com can 302-bounce through Google's GDPR consent interstitial
+    // before landing back on www.google.com/maps; the next hop is still re-validated.
+    if (in_array($host, ['maps.app.goo.gl', 'goo.gl', 'maps.google.com', 'consent.google.com'], true)) {
+        return true;
+    }
+
+    if ($host === 'www.google.com') {
+        $path = $parts['path'] ?? '';
+        return $path === '/maps' || str_starts_with($path, '/maps/');
+    }
+
+    return false;
+}
+
+/**
+ * Resolve a redirect Location header against the current URL for Google Maps
+ * link resolution. Returns null if the target cannot be constructed.
+ */
+function resolveMapsRedirectUrl(string $currentUrl, string $location): ?string {
+    $location = trim($location);
+    if ($location === '') {
+        return null;
+    }
+
+    // Already has an explicit scheme (let isAllowedMapsUrl accept/reject it).
+    if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $location)) {
+        return $location;
+    }
+
+    $base = parse_url($currentUrl);
+    if ($base === false || empty($base['scheme']) || empty($base['host'])) {
+        return null;
+    }
+
+    $scheme = strtolower($base['scheme']);
+    // Protocol-relative redirect (e.g. //maps.google.com/...)
+    if (str_starts_with($location, '//')) {
+        return $scheme . ':' . $location;
+    }
+
+    $portPart = isset($base['port']) ? ':' . (int) $base['port'] : '';
+    $origin = $scheme . '://' . $base['host'] . $portPart;
+
+    if (str_starts_with($location, '/')) {
+        return $origin . $location;
+    }
+
+    $basePath = $base['path'] ?? '/';
+    $dir = substr($basePath, 0, (int) strrpos($basePath, '/') + 1);
+    return $origin . ($dir !== '' ? $dir : '/') . $location;
+}

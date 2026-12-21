@@ -25,8 +25,8 @@ if (empty($url)) {
     exit;
 }
 
-// Basic sanity — only allow google maps domains
-if (!preg_match('#^https?://(maps\.app\.goo\.gl|goo\.gl|www\.google\.com/maps|maps\.google\.com)#i', $url)) {
+// Strict allowlist — exact host match (and /maps path for www.google.com).
+if (!isAllowedMapsUrl($url)) {
     echo json_encode(['error' => 'Μη αποδεκτός σύνδεσμος']);
     exit;
 }
@@ -36,26 +36,61 @@ if (!function_exists('curl_init')) {
     exit;
 }
 
-// Follow redirects to get the full expanded URL
-$ch = curl_init($url);
-curl_setopt_array($ch, [
-    CURLOPT_RETURNTRANSFER => true,
-    CURLOPT_FOLLOWLOCATION => true,
-    CURLOPT_MAXREDIRS      => 5,
-    CURLOPT_TIMEOUT        => 8,
-    CURLOPT_SSL_VERIFYPEER => true,
-    CURLOPT_USERAGENT      => 'Mozilla/5.0 (compatible; VolunteerOps/' . APP_VERSION . ')',
-    // We only need the final URL, not the body
-    CURLOPT_NOBODY         => false,
-    CURLOPT_HEADER         => false,
-]);
+// Manually follow up to 5 redirects, validating every hop against the allowlist.
+$maxRedirects = 5;
+$currentUrl   = $url;
+$finalUrl     = $url;
+$curlError    = '';
 
-curl_exec($ch);
-$finalUrl  = curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
-$curlError = curl_error($ch);
-curl_close($ch);
+for ($hop = 0; $hop <= $maxRedirects; $hop++) {
+    $location = null;
+    $ch = curl_init($currentUrl);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_TIMEOUT        => 8,
+        CURLOPT_SSL_VERIFYPEER => true,
+        CURLOPT_USERAGENT      => 'Mozilla/5.0 (compatible; VolunteerOps/' . APP_VERSION . ')',
+        CURLOPT_NOBODY         => false,
+        CURLOPT_HEADER         => false,
+        CURLOPT_HEADERFUNCTION => static function ($ch, string $header) use (&$location): int {
+            if (stripos($header, 'Location:') === 0) {
+                $location = trim(substr($header, 9));
+            }
+            return strlen($header);
+        },
+    ]);
 
-if ($curlError || empty($finalUrl)) {
+    curl_exec($ch);
+    $httpCode  = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    $curlError = curl_error($ch);
+    curl_close($ch);
+
+    if ($curlError !== '') {
+        echo json_encode(['error' => 'Αποτυχία επεξεργασίας συνδέσμου: ' . $curlError]);
+        exit;
+    }
+
+    if (in_array($httpCode, [301, 302, 303, 307, 308], true) && $location !== null) {
+        if ($hop === $maxRedirects) {
+            echo json_encode(['error' => 'Αποτυχία επεξεργασίας συνδέσμου: Υπερβολικός αριθμός ανακατευθύνσεων']);
+            exit;
+        }
+        $nextUrl = resolveMapsRedirectUrl($currentUrl, $location);
+        if ($nextUrl === null || !isAllowedMapsUrl($nextUrl)) {
+            echo json_encode(['error' => 'Μη αποδεκτός σύνδεσμος']);
+            exit;
+        }
+        $currentUrl = $nextUrl;
+        $finalUrl   = $nextUrl;
+        continue;
+    }
+
+    $finalUrl = $currentUrl;
+    break;
+}
+
+if (empty($finalUrl)) {
     echo json_encode(['error' => 'Αποτυχία επεξεργασίας συνδέσμου: ' . $curlError]);
     exit;
 }
