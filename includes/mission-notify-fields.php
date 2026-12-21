@@ -177,4 +177,63 @@ function toggleTraineeCohort(checked) {
     var cg = document.getElementById('traineeCohortGroup');
     if (cg) cg.classList.toggle('d-none', !checked);
 }
+
+// Submit guard: catches the "picked a targeted group, checked no boxes in
+// it" mistake inline, before the POST round-trip. Mirrors (does not
+// replace) the server-side fail-closed validation in
+// getMissionNotifyRecipients() — that function is still the one place that
+// actually decides who gets emailed.
+(function () {
+    var panel = document.getElementById('notifyPanel');
+    var form = document.currentScript && document.currentScript.closest('form');
+    if (!panel || !form) return;
+
+    var messages = {
+        roles:     'Επιλέξτε τουλάχιστον έναν ρόλο, ή αλλάξτε σε «Όλοι οι ενεργοί χρήστες».',
+        vtypes:    'Επιλέξτε τουλάχιστον έναν τύπο εθελοντή, ή αλλάξτε σε «Όλοι οι ενεργοί χρήστες».',
+        positions: 'Επιλέξτε τουλάχιστον μία θέση, ή αλλάξτε σε «Όλοι οι ενεργοί χρήστες».'
+    };
+    var groupSelectors = {
+        roles:     'input[name="notify_roles[]"]:checked',
+        vtypes:    'input[name="notify_vtypes[]"]:checked',
+        positions: 'input[name="notify_positions[]"]:checked'
+    };
+    var errorEl = null;
+
+    function clearError() {
+        if (errorEl) errorEl.textContent = '';
+    }
+
+    form.addEventListener('submit', function (e) {
+        // offsetParent is null whenever the panel itself or any ancestor
+        // (the toggle checkbox's display:none, mission-form.php's
+        // missionNotifyWrap on a non-OPEN/recurring save, ...) is hidden —
+        // one check instead of re-deriving every reason the panel can be
+        // irrelevant to this particular submit.
+        if (panel.offsetParent === null) return;
+
+        var targetEl = panel.querySelector('input[name="notify_target"]:checked');
+        var target = targetEl ? targetEl.value : 'all';
+        if (!messages[target]) {
+            clearError();
+            return;
+        }
+        if (panel.querySelector(groupSelectors[target])) {
+            clearError();
+            return;
+        }
+
+        e.preventDefault();
+        if (!errorEl) {
+            errorEl = document.createElement('div');
+            errorEl.className = 'text-danger small mt-2';
+            errorEl.setAttribute('role', 'alert');
+            panel.appendChild(errorEl);
+        }
+        errorEl.textContent = messages[target];
+        errorEl.scrollIntoView({ block: 'nearest' });
+    });
+
+    panel.addEventListener('change', clearError);
+})();
 </script>
