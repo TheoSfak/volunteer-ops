@@ -152,7 +152,7 @@ function importVolunteersFromCsv(array $rows, bool $dryRun = false): array {
             continue;
         }
 
-        $password       = substr(md5(uniqid(rand(), true)), 0, 10);
+        $password       = bin2hex(random_bytes(8));
         $hashedPassword = password_hash($password, PASSWORD_DEFAULT);
 
         // ── users row ──
