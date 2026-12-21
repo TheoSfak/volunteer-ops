@@ -1406,3 +1406,25 @@ function normalizePositiveIntIds(mixed $raw): array {
 
     return array_values(array_unique($ids));
 }
+
+/**
+ * Keep only elements of a raw POST/GET value that are strings present in
+ * $allowlist, deduped. Rejects non-array input and any non-string or
+ * unrecognized element instead of letting it reach a SQL bind (a nested
+ * array element binds as "Array to string conversion") or get stored as if
+ * it were a real, recognized value.
+ */
+function normalizeAllowedStrings(mixed $raw, array $allowlist): array {
+    if (!is_array($raw)) {
+        return [];
+    }
+
+    $result = [];
+    foreach ($raw as $value) {
+        if (is_string($value) && in_array($value, $allowlist, true)) {
+            $result[] = $value;
+        }
+    }
+
+    return array_values(array_unique($result));
+}

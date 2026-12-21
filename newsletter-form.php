@@ -38,7 +38,7 @@ if ($presetsTableExists) {
 // AJAX: count recipients
 if (get('action') === 'count_recipients') {
     header('Content-Type: application/json');
-    $roles  = $_GET['roles'] ?? [];
+    $roles  = normalizeAllowedStrings($_GET['roles'] ?? [], array_keys($allRoles));
     $deptId = (int)($_GET['dept_id'] ?? 0);
     [$cnt] = buildRecipientQuery($roles, $deptId, true);
     echo json_encode(['count' => (int)$cnt]);
@@ -52,7 +52,7 @@ if (isPost()) {
     $title   = trim(post('title'));
     $subject = trim(post('subject'));
     $body    = post('body_html');
-    $roles   = $_POST['filter_roles'] ?? [];
+    $roles   = normalizeAllowedStrings($_POST['filter_roles'] ?? [], array_keys($allRoles));
     $deptId  = (int)post('filter_dept_id');
     $extraEmails = trim(post('extra_emails'));
     $templateId = (int)post('template_id') ?: null;
@@ -71,7 +71,7 @@ if (isPost()) {
             dbExecute("UPDATE newsletters SET title=?, subject=?, body_html=?, filter_roles=?, filter_dept_id=?, extra_emails=?, template_id=?, updated_at=NOW() WHERE id=?",
                 [$title, $subject, $body, $rolesJson, $deptStore, $extraStore, $templateId, $id]);
             logAudit('newsletter_update', 'newsletters', $id);
-            setFlash('success', 'То πρόχειρο αποθηκεύτηκε.');
+            setFlash('success', 'Το πρόχειρο αποθηκεύτηκε.');
             redirect("newsletter-view.php?id={$id}");
         } else {
             $newId = dbInsert("INSERT INTO newsletters (title, subject, body_html, filter_roles, filter_dept_id, extra_emails, template_id, created_by, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,NOW(),NOW())",
