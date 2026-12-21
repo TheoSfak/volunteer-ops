@@ -31,7 +31,7 @@ $fail = function (string $error): void {
 
 if (!isPost()) $fail('Method not allowed');
 
-if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', (string) $_POST['csrf_token'])) {
+if (!isValidCsrfToken($_SESSION['csrf_token'] ?? null, $_POST['csrf_token'] ?? null)) {
     $fail(t('common.invalid_request'));
 }
 

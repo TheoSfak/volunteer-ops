@@ -19,7 +19,7 @@ if (!isPost()) {
 }
 
 // AJAX-safe CSRF check (verifyCsrf() redirects on failure which breaks fetch)
-if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', (string) $_POST['csrf_token'])) {
+if (!isValidCsrfToken($_SESSION['csrf_token'] ?? null, $_POST['csrf_token'] ?? null)) {
     // `csrf` tells the page's offline queue this is a page that needs
     // reloading (the login was renewed elsewhere), not a position the server
     // refuses: the queue keeps its positions instead of discarding them.

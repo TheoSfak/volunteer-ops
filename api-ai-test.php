@@ -35,7 +35,7 @@ $fail = function (string $message): void {
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     $fail('Μη έγκυρη μέθοδος');
 }
-if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', (string) $_POST['csrf_token'])) {
+if (!isValidCsrfToken($_SESSION['csrf_token'] ?? null, $_POST['csrf_token'] ?? null)) {
     $fail('Μη έγκυρο αίτημα');
 }
 

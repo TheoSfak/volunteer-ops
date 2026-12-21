@@ -594,7 +594,7 @@ final class MissionTeamsPageTest extends TestCase
         $this->assertStringContainsString($needle, $this->source('mission-teams-view.php'));
         $gate = strpos($endpoint, 'canManageActionRoom(');
         $get = strpos($endpoint, 'if (!isPost()) {');
-        $csrf = strpos($endpoint, "hash_equals(\$_SESSION['csrf_token'] ?? ''");
+        $csrf = strpos($endpoint, 'isValidCsrfToken(');
         $firstAction = strpos($endpoint, "if (\$action === '");
         $this->assertTrue($gate < $get && $get < $csrf && $csrf < $firstAction, 'the gate, then GET, then the token, then the actions');
         $this->assertStringNotContainsString('isApprovedParticipant', $endpoint);

@@ -293,7 +293,7 @@ final class CreateMissionSectorTest extends TestCase
         $this->assertStringNotContainsString('INSERT INTO', $block);
         $this->assertStringNotContainsString('notifySectorAssigned', $block);
         // The login, the CSRF token and the command gate come before any action, as they did.
-        $this->assertLessThan($start, strpos($src, 'hash_equals($_SESSION[\'csrf_token\']'));
+        $this->assertLessThan($start, strpos($src, 'isValidCsrfToken('));
         $this->assertLessThan($start, strpos($src, "if (!\$canManageWarRoom) {\n    echo json_encode(['ok' => false, 'error' => t('sector.no_manage_permission')]);"));
         // assign() still tells the team: since v3.456.0 it is assignMissionSector() that does, through the function
         // that lives with createMissionSector().

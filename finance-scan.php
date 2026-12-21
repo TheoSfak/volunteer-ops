@@ -11,7 +11,7 @@ require_once __DIR__ . '/includes/ai-vision.php';
 if (!isLoggedIn()) jsonResponse(['ok' => false, 'error' => 'Η σύνδεση έληξε. Ανανεώστε τη σελίδα.'], 401);
 if (!hasPagePermission('finance_manage')) jsonResponse(['ok' => false, 'error' => 'Δεν έχετε δικαίωμα πρόσβασης.'], 403);
 if (!isPost()) jsonResponse(['ok' => false, 'error' => 'Μη έγκυρο αίτημα.'], 405);
-if (!hash_equals($_SESSION['csrf_token'] ?? '', (string) ($_POST['csrf_token'] ?? ''))) jsonResponse(['ok' => false, 'error' => 'Μη έγκυρο αίτημα. Ανανεώστε τη σελίδα.'], 400);
+if (!isValidCsrfToken($_SESSION['csrf_token'] ?? null, $_POST['csrf_token'] ?? null)) jsonResponse(['ok' => false, 'error' => 'Μη έγκυρο αίτημα. Ανανεώστε τη σελίδα.'], 400);
 // A 30-90 second AI call must not hold the session lock and freeze the user's other tabs.
 session_write_close();
 

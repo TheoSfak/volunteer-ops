@@ -84,7 +84,7 @@ PHP;
         // endpoints are the ones that must NOT be on that list.
         $this->assertStringContainsString('requireLogin()', $endpoint);
         $this->assertStringContainsString('canManageActionRoom(', $endpoint);
-        $this->assertStringContainsString('hash_equals(', $endpoint);
+        $this->assertStringContainsString('isValidCsrfToken(', $endpoint);
         // The page that holds the radio posts for hours: it must not queue behind the session lock.
         $this->assertStringContainsString('session_write_close()', $endpoint);
     }

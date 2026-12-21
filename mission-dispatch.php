@@ -44,7 +44,7 @@ if (!isPost()) {
 }
 
 // ── POST: create, delete, or ack ────────────────────────────────────────────
-if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', (string) $_POST['csrf_token'])) {
+if (!isValidCsrfToken($_SESSION['csrf_token'] ?? null, $_POST['csrf_token'] ?? null)) {
     echo json_encode(['ok' => false, 'error' => t('common.invalid_request')]);
     exit;
 }

@@ -33,7 +33,7 @@ $respond = function (bool $ok, string $message = '', array $extra = []): void {
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     $respond(false, 'Μη έγκυρη μέθοδος.');
 }
-if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', (string) $_POST['csrf_token'])) {
+if (!isValidCsrfToken($_SESSION['csrf_token'] ?? null, $_POST['csrf_token'] ?? null)) {
     $respond(false, 'Μη έγκυρο αίτημα.');
 }
 

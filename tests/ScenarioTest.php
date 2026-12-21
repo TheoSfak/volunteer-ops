@@ -2021,7 +2021,7 @@ final class ScenarioTest extends TestCase
         $this->assertGreaterThan($refuse, strpos($src, 'loadMissionScenario('));
         $this->assertGreaterThan($refuse, strpos($src, 'if (!isPost())'));
         // POSTs need the CSRF token before any action.
-        $csrf = strpos($src, "hash_equals(\$_SESSION['csrf_token']");
+        $csrf = strpos($src, 'isValidCsrfToken(');
         $this->assertNotFalse($csrf);
         foreach (['add_phase', 'rename_phase', 'delete_phase', 'add_item', 'add_sectors', 'add_route', 'add_order', 'add_restricted', 'add_area', 'delete_item', 'play_phase', 'withdraw_phase', 'retry_item'] as $action) {
             $this->assertGreaterThan($csrf, strpos($src, "'$action'"), "$action is after the CSRF check");

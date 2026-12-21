@@ -469,7 +469,7 @@ final class CreateMissionRouteTest extends TestCase
             $this->assertStringNotContainsString($gone, $block);
         }
         // The login, the CSRF token and the mission gate come before any action, as they did.
-        $this->assertLessThan($start, strpos($src, 'hash_equals($_SESSION[\'csrf_token\']'));
+        $this->assertLessThan($start, strpos($src, 'isValidCsrfToken('));
         $this->assertLessThan($start, strpos($src, 'requireLogin();'));
         $this->assertTrue(function_exists('createMissionRoute') && function_exists('prepareMissionRoute') && function_exists('resolveMissionRouteRecipients'));
         // Everything the function calls lives where a scenario's endpoint (which never loads this one) can reach it.

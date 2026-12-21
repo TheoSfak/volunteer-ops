@@ -221,7 +221,7 @@ if (!isPost()) {
 }
 
 // ── POST: send or delete ────────────────────────────────────────────────────
-if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', (string) $_POST['csrf_token'])) {
+if (!isValidCsrfToken($_SESSION['csrf_token'] ?? null, $_POST['csrf_token'] ?? null)) {
     // `csrf` tells the offline queue this is a page that needs reloading (the
     // login was renewed elsewhere), not a message the server refuses: the
     // queue keeps the message instead of discarding it.

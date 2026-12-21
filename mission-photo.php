@@ -124,7 +124,7 @@ if (!$canManageWarRoom && !$isApprovedParticipant) {
     exit;
 }
 
-if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', (string) $_POST['csrf_token'])) {
+if (!isValidCsrfToken($_SESSION['csrf_token'] ?? null, $_POST['csrf_token'] ?? null)) {
     // `csrf` tells the offline queue this is a page that needs reloading (the
     // login was renewed elsewhere), not a file the server refuses: the queue
     // keeps the file instead of discarding it.

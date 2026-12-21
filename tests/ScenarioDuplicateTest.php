@@ -187,7 +187,7 @@ final class ScenarioDuplicateTest extends TestCase
     public function testTheEndpointWiresDuplicatePhaseAfterTheCsrfCheck(): void
     {
         $src = file_get_contents(__DIR__ . '/../mission-scenario.php');
-        $csrf = strpos($src, "hash_equals(\$_SESSION['csrf_token']");
+        $csrf = strpos($src, 'isValidCsrfToken(');
         $action = strpos($src, "'duplicate_phase'");
         $call = strpos($src, 'duplicateScenarioPhase(');
         $this->assertNotFalse($csrf);

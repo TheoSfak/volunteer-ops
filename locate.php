@@ -26,7 +26,7 @@ $token = trim(get('token', ''));
 // AJAX position update - handled before any HTML output.
 if (isPost() && post('ajax') === '1') {
     header('Content-Type: application/json');
-    if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', (string) $_POST['csrf_token'])) {
+    if (!isValidCsrfToken($_SESSION['csrf_token'] ?? null, $_POST['csrf_token'] ?? null)) {
         echo json_encode(['ok' => false, 'error' => 'invalid_request']);
         exit;
     }

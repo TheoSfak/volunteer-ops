@@ -82,7 +82,7 @@ PHP;
         // endpoints are the ones that must NOT be on that list.
         $this->assertStringContainsString('requireLogin()', self::source('war-room-floor-baseline.php'));
         $this->assertStringContainsString('canManageActionRoom(', self::source('war-room-floor-baseline.php'));
-        $this->assertStringContainsString("hash_equals(", self::source('war-room-floor-baseline.php'));
+        $this->assertStringContainsString("isValidCsrfToken(", self::source('war-room-floor-baseline.php'));
     }
 
     public function testEverySentenceTheFeatureCanPrintExistsInBothLanguages(): void
