@@ -422,8 +422,21 @@ function csrfField() {
 }
 
 /**
- * Verify CSRF token
+ * True only if both tokens are non-empty strings that match.
+ *
+ * hash_equals('', '') === true, so a session that never got a token (a
+ * state-changing request landing before any page called csrfToken()) would
+ * let an attacker-submitted empty csrf_token through a bare hash_equals()
+ * check. Also rejects a non-string token (e.g. a tampered csrf_token[]=x)
+ * instead of letting it reach hash_equals() and throw a TypeError, or reach
+ * a (string) cast and trigger "Array to string conversion".
  */
+function isValidCsrfToken(mixed $sessionToken, mixed $postToken): bool {
+    return is_string($sessionToken) && $sessionToken !== ''
+        && is_string($postToken) && $postToken !== ''
+        && hash_equals($sessionToken, $postToken);
+}
+
 /**
  * Verify CSRF token.
  */
@@ -433,7 +446,7 @@ function verifyCsrf() {
         setFlash('error', 'Δεν μπορείτε να κάνετε αλλαγές κατά τη διάρκεια προεπισκόπησης ρόλου.');
         redirect('dashboard.php');
     }
-    if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'] ?? '', (string) $_POST['csrf_token'])) {
+    if (!isValidCsrfToken($_SESSION['csrf_token'] ?? null, $_POST['csrf_token'] ?? null)) {
         setFlash('error', 'Μη έγκυρο αίτημα. Παρακαλώ δοκιμάστε ξανά.');
         // Do NOT use HTTP_REFERER — it is attacker-controlled and enables open redirect
         redirect('dashboard.php');
