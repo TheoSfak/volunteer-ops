@@ -3756,6 +3756,17 @@ ALTER TABLE `mission_search_sectors`  ADD COLUMN `tactic` VARCHAR(10) NULL DEFAU
 ALTER TABLE `mission_search_sectors`  ADD COLUMN `lane_width_m` SMALLINT UNSIGNED NULL DEFAULT NULL, ADD COLUMN `lane_bearing` SMALLINT UNSIGNED NULL DEFAULT NULL;
 ALTER TABLE `mission_search_sectors`  ADD COLUMN `path` MEDIUMTEXT NULL DEFAULT NULL;
 ALTER TABLE `mission_search_areas`    ADD COLUMN `is_solo` TINYINT(1) NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS mission_impassable_areas (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    mission_id INT UNSIGNED NOT NULL,
+    reason VARCHAR(12) NOT NULL,
+    geo MEDIUMTEXT NOT NULL,
+    created_by INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL,
+    KEY idx_mission (mission_id),
+    CONSTRAINT fk_impassable_mission FOREIGN KEY (mission_id) REFERENCES missions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 ALTER TABLE `mission_routes`          ADD COLUMN `travel_mode` ENUM('foot','vehicle') NULL DEFAULT NULL COMMENT 'How the team was told to go; NULL = its own transport';
 ALTER TABLE `dispatch_eta_cache`      ADD COLUMN `route_m` INT UNSIGNED NULL DEFAULT NULL COMMENT 'Metres of the routed path (not the straight line)';
 
