@@ -88,7 +88,6 @@ final class RingAreaTest extends TestCase
             $before = computeMissionRingArea($mid);
             $this->assertSame([25, 50, 75, 95], array_column($before['rows'], 'pct'));
             $this->assertSame(0, $before['rows'][0]['blocked_m2']);
-            $this->assertNotEmpty($before['osm']['missing']);
 
             $this->assertFalse(createImpassableArea(['id' => $mid], $admin, 'nonsense', '[[35,25],[35,25.002],[35.002,25.002]]')['ok']);
             $made = createImpassableArea(['id' => $mid], $admin, 'fence', '[[35,25],[35,25.002],[35.002,25.002]]');

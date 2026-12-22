@@ -2,7 +2,7 @@
  * «Έδαφος ανά ζώνη»: what each ring holds, what cannot be walked, what is left (SAR phase 5a).
  * Command only. The figures come from mission-ring-area.php.
  */
-let ringAreaData = null, ringAreaLayer = null, ringAreaLoadingOsm = false;
+let ringAreaData = null, ringAreaLayer = null;
 
 const ringAreaStr = m2 => Math.round(m2 / 1000).toLocaleString(jsLocale);
 
@@ -54,9 +54,7 @@ function ringAreaRender() {
     const line = (label, m2, del) => `<li class="d-flex justify-content-between gap-2"><span>${escapeHtml(label)}</span><span class="text-nowrap">${ringAreaStr(m2)}${del}</span></li>`;
     const items = d.blocked.map(b => line(t('ring_area.reason_' + b.reason), b.m2,
         ` <button type="button" class="btn btn-link btn-sm text-danger p-0 ms-1" data-ring-del="${b.id}"><i class="bi bi-x-lg"></i></button>`))
-        .concat(d.restricted.map(r => line(r.label, r.m2, '')))
-        .concat(d.osm.cliffs_m2 ? [line(t('ring_area.osm_cliffs'), d.osm.cliffs_m2, '')] : [])
-        .concat(d.osm.lakes_m2 ? [line(t('ring_area.osm_lakes'), d.osm.lakes_m2, '')] : []);
+        .concat(d.restricted.map(r => line(r.label, r.m2, '')));
     document.getElementById('ringAreaOther').innerHTML = items.length
         ? `<div class="small fw-semibold">${escapeHtml(t('ring_area.other_means'))}</div><ul class="list-unstyled small mb-2">${items.join('')}</ul>` : '';
     const manual = d.manual || [];
@@ -64,8 +62,6 @@ function ringAreaRender() {
         ? `<div class="small fw-semibold wr-manual-ink">${escapeHtml(t('search_day.manual_title'))}</div><ul class="list-unstyled small mb-2">${manual.map(m =>
             line((m.label || t('search_day.manual_shape')) + ' · ' + m.day, m.m2,
                 ` <button type="button" class="btn btn-link btn-sm text-danger p-0 ms-1" data-searched-del="${m.id}"><i class="bi bi-x-lg"></i></button>`)).join('')}</ul>` : '';
-    const btn = document.getElementById('ringAreaOsmBtn');
-    if (!ringAreaLoadingOsm) btn.classList.toggle('d-none', !d.osm.missing.length || !d.rows.length);
 }
 
 function ringAreaRenderLayer() {
@@ -97,32 +93,6 @@ function ringAreaShow(id) {
     if (!r || !map) return;
     map.fitBounds(L.latLngBounds(r.geo), {maxZoom: 17, padding: [40, 40]});
     document.getElementById('warRoomMap')?.scrollIntoView({block: 'center'});
-}
-
-// One tile at a time: the server asks Overpass for one piece per request.
-async function ringAreaLoadOsm() {
-    if (ringAreaLoadingOsm || !ringAreaData) return;
-    ringAreaLoadingOsm = true;
-    const btn = document.getElementById('ringAreaOsmBtn');
-    btn.disabled = true;
-    const tiles = ringAreaData.osm.missing.slice();
-    let failed = false;
-    for (let i = 0; i < tiles.length && !failed; i++) {
-        btn.textContent = t('ring_area.loading', {n: tiles.length - i});
-        const [south, west, north, east] = tiles[i];
-        for (let attempt = 0; attempt < 4; attempt++) {
-            let data = null;
-            try { data = await osmRequest({south, west, north, east, groups: 'cliffs,lakes'}); } catch (e) { data = null; }
-            if (!data || !data.ok || data.unavailable) { failed = true; break; }
-            if (!(data.pending || []).length) break;
-            await new Promise(r => setTimeout(r, 1500));
-        }
-    }
-    ringAreaLoadingOsm = false;
-    btn.disabled = false;
-    btn.textContent = t('ring_area.load_osm');
-    if (failed) alert(t('ring_area.load_failed'));
-    ringAreaLoad(true);
 }
 
 function searchedPost(fields) {
@@ -161,7 +131,6 @@ document.getElementById('ringAreaBox')?.addEventListener('click', event => {
     if (event.target.closest('#ringAreaSearchedBtn')) { sectorDrawFromCard('searched'); return; }
     const del = event.target.closest('[data-ring-del]');
     if (del) ringAreaDelete(Number(del.dataset.ringDel));
-    else if (event.target.closest('#ringAreaOsmBtn')) ringAreaLoadOsm();
     else if (event.target.closest('#ringAreaDrawBtn')) sectorDrawFromCard('block');
 });
 if (document.getElementById('ringAreaBox')) {

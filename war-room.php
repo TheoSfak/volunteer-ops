@@ -6186,7 +6186,6 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
                     </div>
                     <div id="ringAreaOther"></div>
                     <div id="ringAreaManual"></div>
-                    <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2 d-none" id="ringAreaOsmBtn"><?= t('ring_area.load_osm') ?></button>
                     <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2" id="ringAreaDrawBtn"><i class="bi bi-slash-circle me-1"></i><?= t('ring_area.draw_btn') ?></button>
                     <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2" id="ringAreaSearchedBtn"><i class="bi bi-check2-square me-1"></i><?= t('search_day.manual_btn') ?></button>
                 </div>
