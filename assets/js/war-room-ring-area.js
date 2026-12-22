@@ -1,0 +1,107 @@
+/*
+ * «Έδαφος ανά ζώνη»: what each ring holds, what cannot be walked, what is left (SAR phase 5a).
+ * Command only. The figures come from mission-ring-area.php.
+ */
+let ringAreaData = null, ringAreaLayer = null, ringAreaLoadingOsm = false;
+
+const ringAreaStr = m2 => Math.round(m2 / 1000).toLocaleString(jsLocale);
+
+function ringAreaLoad(force) {
+    if (!document.getElementById('ringAreaBox') || document.hidden) return;
+    const sig = !force && ringAreaData ? ringAreaData.sig : '';
+    fetch('mission-ring-area.php?mission_id=' + WR_MISSION_ID + '&sig=' + encodeURIComponent(sig)).then(r => r.json())
+        .then(data => { if (data.ok && !data.unchanged) ringAreaApply(data); }).catch(() => {});
+}
+
+function ringAreaApply(data) {
+    ringAreaData = data;
+    ringAreaRender();
+    ringAreaRenderLayer();
+    renderSectorsList(sectors);
+}
+
+function ringAreaSectorLineHtml(id) {
+    const s = ringAreaData && ringAreaData.sectors[id];
+    if (!s || !s.total_m2) return '';
+    return `<div class="small text-muted">${escapeHtml(t('ring_area.sector_line', {blocked: ringAreaStr(s.blocked_m2), searched: ringAreaStr(s.searched_m2), left: ringAreaStr(s.left_m2)}))}</div>`;
+}
+
+function ringAreaRender() {
+    const d = ringAreaData;
+    const rings = document.getElementById('ringAreaRings');
+    rings.classList.toggle('d-none', !d.rows.length);
+    const head = ['zone', 'total', 'blocked', 'searched', 'left', 'hours'].map(k => `<th>${escapeHtml(t('ring_area.' + k))}</th>`).join('');
+    const rows = d.rows.map(r => `<tr><th>${r.pct}%</th><td>${ringAreaStr(r.total_m2)}</td><td>${ringAreaStr(r.blocked_m2)}</td>
+        <td>${ringAreaStr(r.searched_m2)} <span class="text-muted">${r.percent}%</span></td><td class="fw-semibold">${ringAreaStr(r.left_m2)}</td>
+        <td>${r.team_hours === null ? '' : '~' + Math.ceil(r.team_hours)}</td></tr>`).join('');
+    document.getElementById('ringAreaTable').innerHTML = d.rows.length
+        ? `<table class="table table-sm small text-end mb-1"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>
+           <div class="small text-muted mb-2">${escapeHtml(t('ring_area.assume', d.assume))}</div>` : '';
+
+    const line = (label, m2, del) => `<li class="d-flex justify-content-between gap-2"><span>${escapeHtml(label)}</span><span class="text-nowrap">${ringAreaStr(m2)}${del}</span></li>`;
+    const items = d.blocked.map(b => line(t('ring_area.reason_' + b.reason), b.m2,
+        ` <button type="button" class="btn btn-link btn-sm text-danger p-0 ms-1" data-ring-del="${b.id}"><i class="bi bi-x-lg"></i></button>`))
+        .concat(d.restricted.map(r => line(r.label, r.m2, '')))
+        .concat(d.osm.cliffs_m2 ? [line(t('ring_area.osm_cliffs'), d.osm.cliffs_m2, '')] : [])
+        .concat(d.osm.lakes_m2 ? [line(t('ring_area.osm_lakes'), d.osm.lakes_m2, '')] : []);
+    document.getElementById('ringAreaOther').innerHTML = items.length
+        ? `<div class="small fw-semibold">${escapeHtml(t('ring_area.other_means'))}</div><ul class="list-unstyled small mb-2">${items.join('')}</ul>` : '';
+    const btn = document.getElementById('ringAreaOsmBtn');
+    if (!ringAreaLoadingOsm) btn.classList.toggle('d-none', !d.osm.missing.length || !d.rows.length);
+}
+
+function ringAreaRenderLayer() {
+    if (!map) return;
+    if (!ringAreaLayer) ringAreaLayer = L.layerGroup().addTo(map);
+    ringAreaLayer.clearLayers();
+    ringAreaData.blocked.forEach(b => {
+        L.polygon(b.geo, {color: '#495057', weight: 2, dashArray: '4 4', fillColor: '#495057', fillOpacity: 0.35})
+            .bindTooltip(escapeHtml(t('ring_area.reason_' + b.reason)), {sticky: true}).addTo(ringAreaLayer);
+    });
+}
+
+// One tile at a time: the server asks Overpass for one piece per request.
+async function ringAreaLoadOsm() {
+    if (ringAreaLoadingOsm || !ringAreaData) return;
+    ringAreaLoadingOsm = true;
+    const btn = document.getElementById('ringAreaOsmBtn');
+    btn.disabled = true;
+    const tiles = ringAreaData.osm.missing.slice();
+    let failed = false;
+    for (let i = 0; i < tiles.length && !failed; i++) {
+        btn.textContent = t('ring_area.loading', {n: tiles.length - i});
+        const [south, west, north, east] = tiles[i];
+        for (let attempt = 0; attempt < 4; attempt++) {
+            let data = null;
+            try { data = await osmRequest({south, west, north, east, groups: 'cliffs,lakes'}); } catch (e) { data = null; }
+            if (!data || !data.ok || data.unavailable) { failed = true; break; }
+            if (!(data.pending || []).length) break;
+            await new Promise(r => setTimeout(r, 1500));
+        }
+    }
+    ringAreaLoadingOsm = false;
+    btn.disabled = false;
+    btn.textContent = t('ring_area.load_osm');
+    if (failed) alert(t('ring_area.load_failed'));
+    ringAreaLoad(true);
+}
+
+function ringAreaDelete(id) {
+    const b = ringAreaData.blocked.find(x => x.id === id);
+    if (!b || !confirm(t('ring_area.delete_confirm', {reason: t('ring_area.reason_' + b.reason)}))) return;
+    const body = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'delete', id});
+    fetch('mission-ring-area.php', {method: 'POST', body}).then(r => r.json())
+        .then(data => { if (data.ok) ringAreaApply(data); else alert(data.error || t('common.send_failed')); })
+        .catch(() => alert(t('common.send_failed')));
+}
+
+document.getElementById('ringAreaBox')?.addEventListener('click', event => {
+    const del = event.target.closest('[data-ring-del]');
+    if (del) ringAreaDelete(Number(del.dataset.ringDel));
+    else if (event.target.closest('#ringAreaOsmBtn')) ringAreaLoadOsm();
+    else if (event.target.closest('#ringAreaDrawBtn')) sectorDrawFromCard('block');
+});
+if (document.getElementById('ringAreaBox')) {
+    setTimeout(ringAreaLoad, 3000);
+    setInterval(ringAreaLoad, 60000);
+}

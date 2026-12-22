@@ -28,6 +28,8 @@ final class GuestAccessTest extends TestCase
      */
     private const COMMAND_ONLY = [
         'api-suggest-replacement.php',
+        // Ground per search ring and the impassable shapes (SAR phase 5a).
+        'mission-ring-area.php',
         'mission-action-room-gps.php',
         'mission-annotation.php',
         'mission-assistant.php',

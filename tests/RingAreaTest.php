@@ -105,4 +105,13 @@ final class RingAreaTest extends TestCase
             db()->rollBack();
         }
     }
+
+    public function testThePageShowsTheTableAndCanMarkImpassableGround(): void
+    {
+        $page = \WarRoomSource::full();
+        foreach (['id="ringAreaTable"', 'id="ringAreaDrawBtn"', 'assets/js/war-room-ring-area.js', 'ringAreaSectorLineHtml(item.id)'] as $needle) {
+            $this->assertStringContainsString($needle, $page);
+        }
+        $this->assertStringContainsString("shape === 'block'", file_get_contents(__DIR__ . '/../assets/js/war-room-sector-draw.js'));
+    }
 }

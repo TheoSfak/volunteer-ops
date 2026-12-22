@@ -22,11 +22,17 @@ function sectorDrawStart(shape, firstPoint) {
             const div = L.DomUtil.create('div', 'leaflet-control wr-draw-bar');
             L.DomEvent.disableClickPropagation(div);
             L.DomEvent.disableScrollPropagation(div);
+            const block = shape === 'block';
             const count = (sectors || []).filter(s => !!s.path === (shape === 'line')).length + 1;
-            const name = t(shape === 'line' ? 'sector.draw.default_line' : 'sector.draw.default_area', {n: count});
-            div.innerHTML = `<div class="small fw-semibold mb-1">${escapeHtml(t(shape === 'line' ? 'sector.draw.hint_line' : 'sector.draw.hint_area'))}</div>
+            const name = block ? '' : t(shape === 'line' ? 'sector.draw.default_line' : 'sector.draw.default_area', {n: count});
+            const hint = block ? 'ring_area.draw_hint' : shape === 'line' ? 'sector.draw.hint_line' : 'sector.draw.hint_area';
+            const field = block
+                ? `<select class="form-select form-select-sm mb-1" data-draw="reason">${['cliff', 'fence', 'vegetation', 'water', 'other']
+                    .map(r => `<option value="${r}">${escapeHtml(t('ring_area.reason_' + r))}</option>`).join('')}</select>`
+                : `<input type="text" class="form-control form-control-sm mb-1" maxlength="255" data-draw="name" value="${escapeHtml(name)}">`;
+            div.innerHTML = `<div class="small fw-semibold mb-1">${escapeHtml(t(hint))}</div>
                 <div class="small text-muted mb-1" data-draw="status"></div>
-                <input type="text" class="form-control form-control-sm mb-1" maxlength="255" data-draw="name" value="${escapeHtml(name)}">
+                ${field}
                 <div class="d-flex gap-1">
                     <button type="button" class="btn btn-sm btn-outline-secondary" data-draw="undo">${escapeHtml(t('sector.draw.undo'))}</button>
                     <button type="button" class="btn btn-sm btn-outline-secondary" data-draw="cancel">${escapeHtml(t('sector.draw.cancel'))}</button>
@@ -71,7 +77,7 @@ function sectorDrawClick(e) {
     const st = sectorDraw;
     if (!st || st.saving) return;
     // Tapping the first corner again closes the shape.
-    if (st.shape === 'area' && st.points.length >= 3
+    if (st.shape !== 'line' && st.points.length >= 3
         && map.latLngToContainerPoint(st.points[0]).distanceTo(map.latLngToContainerPoint(e.latlng)) < 16) {
         sectorDrawSave();
         return;
@@ -97,7 +103,7 @@ function sectorDrawRender() {
     if (!st) return;
     st.layer.clearLayers();
     const style = {color: '#0dcaf0', weight: 4, interactive: false};
-    if (st.shape === 'area' && st.points.length >= 3) L.polygon(st.points, {...style, fillOpacity: 0.2}).addTo(st.layer);
+    if (st.shape !== 'line' && st.points.length >= 3) L.polygon(st.points, {...style, fillOpacity: 0.2}).addTo(st.layer);
     else if (st.points.length >= 2) L.polyline(st.points, style).addTo(st.layer);
     st.points.forEach((p, i) => L.circleMarker(p, {radius: i ? 5 : 8, color: '#fff', weight: 2, fillColor: '#0dcaf0', fillOpacity: 1, interactive: false}).addTo(st.layer));
     const bar = st.bar.getContainer();
@@ -136,6 +142,19 @@ async function sectorDrawLoadSnap() {
 function sectorDrawSave() {
     const st = sectorDraw;
     if (!st || st.saving || st.points.length < (st.shape === 'line' ? 2 : 3)) return;
+    if (st.shape === 'block') {
+        const body = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'create',
+            reason: st.bar.getContainer().querySelector('[data-draw="reason"]').value, points: JSON.stringify(st.points)});
+        st.saving = true;
+        sectorDrawRender();
+        const fail = message => { st.saving = false; sectorDrawRender(); alert(message || t('common.send_failed')); };
+        fetch('mission-ring-area.php', {method: 'POST', body}).then(r => r.json()).then(data => {
+            if (!data.ok) { fail(data.error); return; }
+            sectorDrawStop();
+            ringAreaApply(data);
+        }).catch(() => fail());
+        return;
+    }
     const input = st.bar.getContainer().querySelector('[data-draw="name"]');
     const label = input.value.trim();
     if (!label) { alert(t('sector.invalid_label')); return; }
