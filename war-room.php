@@ -6562,6 +6562,17 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
                         <select class="form-select" id="sectorAssignSpacing"></select>
                     </div>
                     <div class="small" id="sectorAssignEstimate"></div>
+                    <div id="sectorAssignLanesRow" class="mt-2 d-none">
+                        <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                            <span class="small" id="sectorAssignLanesText"></span>
+                            <div class="btn-group btn-group-sm">
+                                <button type="button" class="btn btn-outline-secondary" data-lane-turn="-15" title="<?= h(t('sector.assign.turn_left')) ?>"><i class="bi bi-arrow-counterclockwise"></i></button>
+                                <button type="button" class="btn btn-outline-secondary" data-lane-turn="auto"><?= t('sector.assign.turn_auto') ?></button>
+                                <button type="button" class="btn btn-outline-secondary" data-lane-turn="15" title="<?= h(t('sector.assign.turn_right')) ?>"><i class="bi bi-arrow-clockwise"></i></button>
+                            </div>
+                        </div>
+                        <div class="text-center" id="sectorAssignLanes"></div>
+                    </div>
                     <div class="alert alert-warning py-1 px-2 small mt-2 mb-0 d-none" id="sectorAssignWarn"></div>
                 </div>
             </div>
@@ -7099,6 +7110,7 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js" integrity="sha512-OFs3W4DIZ5ZkrDhBFtsCP6JXtMEDGmhl0QPlmWYBJay40TT1n3gt2Xuw8Pf/iezgW9CdabjkNChRqozl/YADmg==" crossorigin="anonymous"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/esri-imagery.js?v=<?= APP_VERSION ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-utils.js?v=<?= APP_VERSION ?>"></script>
+<script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/sector-lanes.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/sector-lanes.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-poll-rhythm.js?v=<?= APP_VERSION ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/media-queue.js?v=<?= APP_VERSION ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/trail-display.js?v=<?= APP_VERSION ?>"></script>
@@ -10333,6 +10345,8 @@ function sectorAdminSetStatus(id, status, selectEl) {
 }
 // The one way a team is put on a sector (and how to search it) after it is drawn.
 let sectorAssignId = null;
+let sectorAssignBearing = null; // null = along the long side
+let sectorAssignShownBearing = 0;
 function openSectorAssignModal(id) {
     const item = sectors.find(s => String(s.id) === String(id));
     const modalEl = document.getElementById('sectorAssignModal');
@@ -10350,6 +10364,7 @@ function openSectorAssignModal(id) {
     const chosen = item.spacing_m || SECTOR_SEARCH.spacing.medium;
     document.getElementById('sectorAssignSpacing').innerHTML = Object.entries(SECTOR_SEARCH.spacing)
         .map(([key, m]) => `<option value="${m}"${m === chosen ? ' selected' : ''}>${escapeHtml(t('sector.assign.' + key, {m}))}</option>`).join('');
+    sectorAssignBearing = item.lane_bearing;
     sectorAssignRefresh();
     bootstrap.Modal.getOrCreateInstance(modalEl).show();
 }
@@ -10372,8 +10387,27 @@ function sectorAssignRefresh() {
     const warn = document.getElementById('sectorAssignWarn');
     warn.textContent = t('sector.assign.too_big', {size: formatAreaSquareMeters(SECTOR_SEARCH.warnM2)});
     warn.classList.toggle('d-none', area <= SECTOR_SEARCH.warnM2);
+    // The server keeps the width of an order already given to this team, so the preview does too.
+    const spacing = Number(document.getElementById('sectorAssignSpacing').value);
+    const kept = item.tactic === 'sweep' && item.spacing_m === spacing && String(item.team_id) === String(teamId) ? item.lane_width_m : null;
+    const width = sweep && teamId ? kept || people * spacing : 0;
+    const result = sectorLanes(item.geo, width, sectorAssignBearing);
+    document.getElementById('sectorAssignLanesRow').classList.toggle('d-none', !result);
+    if (!result) return;
+    sectorAssignShownBearing = result.bearing;
+    document.getElementById('sectorAssignLanesText').textContent = result.tooMany
+        ? t('sector.assign.too_many_lanes', {n: result.count})
+        : t('sector.assign.lanes', {n: result.count, w: width});
+    document.getElementById('sectorAssignLanes').innerHTML = result.tooMany ? '' : sectorLanesSvg(item.geo, result, 220);
 }
 document.getElementById('sectorAssignModal')?.addEventListener('change', sectorAssignRefresh);
+document.getElementById('sectorAssignLanesRow')?.addEventListener('click', event => {
+    const btn = event.target.closest('[data-lane-turn]');
+    if (!btn) return;
+    sectorAssignBearing = btn.dataset.laneTurn === 'auto' ? null
+        : (sectorAssignShownBearing + Number(btn.dataset.laneTurn) + 180) % 180;
+    sectorAssignRefresh();
+});
 document.getElementById('sectorAssignSend')?.addEventListener('click', event => {
     const btn = event.currentTarget;
     const teamId = document.getElementById('sectorAssignTeam').value;
@@ -10383,6 +10417,7 @@ document.getElementById('sectorAssignSend')?.addEventListener('click', event => 
         data.append('travel_mode', document.querySelector('#sectorAssignTravel select').value);
         data.append('tactic', sweep ? 'sweep' : 'village');
         if (sweep) data.append('spacing_m', document.getElementById('sectorAssignSpacing').value);
+        if (sweep) data.append('lane_bearing', sectorAssignBearing === null ? '' : sectorAssignBearing);
     }
     btn.disabled = true;
     fetch('mission-sector.php', {method:'POST', body:data}).then(r => r.json()).then(result => {
