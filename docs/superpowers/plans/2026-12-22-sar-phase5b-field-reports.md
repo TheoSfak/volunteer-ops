@@ -75,7 +75,8 @@ Append to `tests/RingAreaTest.php`, inside the class.
             $team = (int) dbInsert("INSERT INTO mission_teams (mission_id, codename, team_number, created_by) VALUES (?, 'A', 1, ?)", [$mid, $user]);
             dbInsert("INSERT INTO mission_team_members (team_id, mission_id, user_id) VALUES (?, ?, ?)", [$team, $mid, $user]);
             $this->assertFalse(impassableMayReport($mid, $user), 'no sector yet');
-            dbInsert("INSERT INTO mission_search_sectors (mission_id, team_id, label, geo) VALUES (?, ?, 's', '[[35,25],[35.001,25],[35.001,25.001]]')", [$mid, $team]);
+            $area = (int) dbInsert("INSERT INTO mission_search_areas (mission_id, label, geo) VALUES (?, 'a', '[[35,25],[35.001,25],[35.001,25.001]]')", [$mid]);
+            dbInsert("INSERT INTO mission_search_sectors (mission_id, area_id, team_id, label, geo) VALUES (?, ?, ?, 's', '[[35,25],[35.001,25],[35.001,25.001]]')", [$mid, $area, $team]);
             $this->assertTrue(impassableMayReport($mid, $user));
 
             $mission = ['id' => $mid, 'title' => '5b', 'responsible_user_id' => null];
@@ -95,7 +96,8 @@ Append to `tests/RingAreaTest.php`, inside the class.
             $this->assertFalse(reviewImpassableReport($mission, $user, $made['id'], false), 'already reviewed');
             $this->assertNotSame($sig, ringAreaSignature($mid));
             $blocked = computeMissionRingArea($mid)['rows'][0]['blocked_m2'];
-            $this->assertEqualsWithDelta(M_PI * 2500, $blocked, 1200);
+            // 20 m cells under a 50 m circle: about 7.850 m2, give or take the cells on its edge.
+            $this->assertEqualsWithDelta(M_PI * 2500, $blocked, 1600);
             $this->assertSame([], impassablePendingReports($mid));
         } finally {
             db()->rollBack();

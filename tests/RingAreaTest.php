@@ -114,4 +114,52 @@ final class RingAreaTest extends TestCase
         }
         $this->assertStringContainsString("shape === 'block'", file_get_contents(__DIR__ . '/../assets/js/war-room-sector-draw.js'));
     }
+
+    public function testAReportCountsOnlyAfterApproval(): void
+    {
+        db()->beginTransaction();
+        try {
+            $user = (int) dbInsert("INSERT INTO users (name, email, password) VALUES ('rep', 'rep-5b@example.test', 'x')");
+            $type = (int) dbFetchValue("SELECT id FROM mission_types ORDER BY id LIMIT 1");
+            $mid = (int) dbInsert("INSERT INTO missions (title, location, start_datetime, end_datetime, mission_type_id) VALUES ('5b', 'x', NOW(), NOW() + INTERVAL 2 HOUR, ?)", [$type]);
+            dbInsert("INSERT INTO mission_missing_persons (mission_id, full_name, subject_category, last_seen_lat, last_seen_lng) VALUES (?, 'x', 'elderly', 35.0, 25.0)", [$mid]);
+            $team = (int) dbInsert("INSERT INTO mission_teams (mission_id, codename, team_number, created_by) VALUES (?, 'A', 1, ?)", [$mid, $user]);
+            dbInsert("INSERT INTO mission_team_members (team_id, mission_id, user_id) VALUES (?, ?, ?)", [$team, $mid, $user]);
+            $this->assertFalse(impassableMayReport($mid, $user), 'no sector yet');
+            $area = (int) dbInsert("INSERT INTO mission_search_areas (mission_id, label, geo) VALUES (?, 'a', '[[35,25],[35.001,25],[35.001,25.001]]')", [$mid]);
+            dbInsert("INSERT INTO mission_search_sectors (mission_id, area_id, team_id, label, geo) VALUES (?, ?, ?, 's', '[[35,25],[35.001,25],[35.001,25.001]]')", [$mid, $area, $team]);
+            $this->assertTrue(impassableMayReport($mid, $user));
+
+            $mission = ['id' => $mid, 'title' => '5b', 'responsible_user_id' => null];
+            $in = impassableReportInput('cliff', '50', '35.0', '25.0');
+            $made = createImpassableReport($mission, $user, $in, null, 'uuid-5b-0001');
+            $this->assertTrue($made['ok'] && $made['new']);
+            $again = createImpassableReport($mission, $user, $in, null, 'uuid-5b-0001');
+            $this->assertFalse($again['new'], 'a replay is the same report');
+            $this->assertSame($made['id'], $again['id']);
+
+            $sig = ringAreaSignature($mid);
+            $this->assertSame(0, computeMissionRingArea($mid)['rows'][0]['blocked_m2']);
+            $this->assertCount(1, impassablePendingReports($mid));
+            $this->assertTrue(impassableShapesForUser($mid, $user)[0]['pending']);
+
+            $this->assertTrue(reviewImpassableReport($mission, $user, $made['id'], true));
+            $this->assertFalse(reviewImpassableReport($mission, $user, $made['id'], false), 'already reviewed');
+            $this->assertNotSame($sig, ringAreaSignature($mid));
+            $blocked = computeMissionRingArea($mid)['rows'][0]['blocked_m2'];
+            // 20 m cells under a 50 m circle: about 7.850 m2, give or take the cells on its edge.
+            $this->assertEqualsWithDelta(M_PI * 2500, $blocked, 1600);
+            $this->assertSame([], impassablePendingReports($mid));
+        } finally {
+            db()->rollBack();
+        }
+    }
+
+    public function testBadReportInputIsRefused(): void
+    {
+        $this->assertNull(impassableReportInput('lava', 50, 35, 25));
+        $this->assertNull(impassableReportInput('cliff', 30, 35, 25));
+        $this->assertNull(impassableReportInput('cliff', 50, '', 25));
+        $this->assertNull(impassableReportInput('cliff', 50, 0, 0));
+    }
 }

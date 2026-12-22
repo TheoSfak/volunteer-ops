@@ -117,6 +117,126 @@ function deleteImpassableArea(int $missionId, int $id): bool {
     return true;
 }
 
+const IMPASSABLE_RADII = [25, 50, 100];
+
+/** A reported point as ground: a 16-sided circle, so it counts like any drawn shape. */
+function impassableCircle(float $lat, float $lng, int $radiusM): array {
+    $mLng = 111320 * cos(deg2rad($lat));
+    $points = [];
+    for ($i = 0; $i < 16; $i++) {
+        $a = 2 * M_PI * $i / 16;
+        $points[] = [round($lat + $radiusM * cos($a) / 111320, 6), round($lng + $radiusM * sin($a) / $mLng, 6)];
+    }
+    return $points;
+}
+
+function impassableReportInput(string $reason, $radius, $lat, $lng): ?array {
+    if (!in_array($reason, IMPASSABLE_REASONS, true) || !in_array((int) $radius, IMPASSABLE_RADII, true)) return null;
+    if (!is_numeric($lat) || !is_numeric($lng)) return null;
+    $lat = (float) $lat;
+    $lng = (float) $lng;
+    if (abs($lat) > 90 || abs($lng) > 180 || ($lat == 0.0 && $lng == 0.0)) return null;
+    return ['reason' => $reason, 'radius' => (int) $radius, 'lat' => $lat, 'lng' => $lng];
+}
+
+/** A member of a team that was given a sector here. A queued report may land after the sector is done. */
+function impassableMayReport(int $missionId, int $userId): bool {
+    return (bool) dbFetchValue(
+        "SELECT 1 FROM mission_team_members m
+         JOIN mission_search_sectors s ON s.team_id = m.team_id AND s.mission_id = m.mission_id
+         WHERE m.mission_id = ? AND m.user_id = ? LIMIT 1",
+        [$missionId, $userId]
+    );
+}
+
+function impassableNotify(array $mission, array $recipientIds, string $messageKey, string $reason, string $actorName): void {
+    if (!$recipientIds) return;
+    $url = rtrim(BASE_URL, '/') . '/war-room.php?id=' . (int) $mission['id'];
+    $langs = getUserLanguages($recipientIds);
+    foreach ($recipientIds as $id) {
+        $lang = $langs[$id] ?? DEFAULT_LANGUAGE;
+        sendNotification($id, t('ring_area.report_notify_title', ['mission' => $mission['title']], $lang),
+            t($messageKey, ['name' => $actorName, 'reason' => t('ring_area.reason_' . $reason, [], $lang)], $lang),
+            'info', 'mission_sector_status',
+            ['url' => $url, 'tag' => 'impassable-' . (int) $mission['id'], 'bannerMission' => (int) $mission['id']]);
+    }
+}
+
+/** Idempotent on the phone's uuid: a replayed upload or queue item is the same report. */
+function createImpassableReport(array $mission, int $userId, array $input, ?int $photoId, string $uuid): array {
+    $missionId = (int) $mission['id'];
+    if (!preg_match('/^[A-Za-z0-9-]{8,64}$/', $uuid)) return ['ok' => false, 'error' => t('common.invalid_request')];
+    $find = fn() => dbFetchValue("SELECT id FROM mission_impassable_areas WHERE mission_id = ? AND created_by = ? AND client_uuid = ?", [$missionId, $userId, $uuid]);
+    if ($id = $find()) return ['ok' => true, 'id' => (int) $id, 'new' => false];
+    if (!impassableMayReport($missionId, $userId)) return ['ok' => false, 'error' => t('ring_area.report_no_sector')];
+    [$createdAt] = resolveEventTimestamp();
+    try {
+        $id = (int) dbInsert(
+            "INSERT INTO mission_impassable_areas (mission_id, reason, geo, created_by, created_at, status, lat, lng, radius_m, photo_id, client_uuid)
+             VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)",
+            [$missionId, $input['reason'], json_encode(impassableCircle($input['lat'], $input['lng'], $input['radius'])), $userId, $createdAt,
+             $input['lat'], $input['lng'], $input['radius'], $photoId, $uuid]
+        );
+    } catch (PDOException $e) {
+        if ((int) ($e->errorInfo[1] ?? 0) === 1062) return ['ok' => true, 'id' => (int) $find(), 'new' => false];
+        throw $e;
+    }
+    logAudit('report_impassable_area', 'mission_impassable_areas', $id, null, ['mission_id' => $missionId, 'reason' => $input['reason']]);
+    $responsible = !empty($mission['responsible_user_id']) ? (int) $mission['responsible_user_id'] : null;
+    impassableNotify($mission, getMissionCommandStaffIds($missionId, $responsible, $userId), 'ring_area.report_notify_new',
+        $input['reason'], (string) dbFetchValue("SELECT name FROM users WHERE id = ?", [$userId]));
+    return ['ok' => true, 'id' => $id, 'new' => true];
+}
+
+function reviewImpassableReport(array $mission, int $actorId, int $id, bool $approve): bool {
+    $row = dbFetchOne("SELECT reason, created_by FROM mission_impassable_areas WHERE id = ? AND mission_id = ? AND status = 'pending'", [$id, (int) $mission['id']]);
+    if (!$row) return false;
+    $done = dbExecute(
+        "UPDATE mission_impassable_areas SET status = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ? AND status = 'pending'",
+        [$approve ? 'approved' : 'rejected', $actorId, $id]
+    );
+    if (!$done) return false;
+    logAudit($approve ? 'approve_impassable_report' : 'reject_impassable_report', 'mission_impassable_areas', $id, null, ['mission_id' => (int) $mission['id']]);
+    if ($row['created_by'] && (int) $row['created_by'] !== $actorId) {
+        impassableNotify($mission, [(int) $row['created_by']], $approve ? 'ring_area.report_notify_approved' : 'ring_area.report_notify_rejected', $row['reason'], '');
+    }
+    return true;
+}
+
+function impassablePendingReports(int $missionId): array {
+    $rows = dbFetchAll(
+        "SELECT a.id, a.reason, a.geo, a.lat, a.lng, a.radius_m, a.created_at, p.id AS photo_id, u.name AS user_name, mt.codename, mt.team_number
+         FROM mission_impassable_areas a
+         LEFT JOIN users u ON u.id = a.created_by
+         LEFT JOIN mission_photos p ON p.id = a.photo_id
+         LEFT JOIN mission_team_members m ON m.mission_id = a.mission_id AND m.user_id = a.created_by
+         LEFT JOIN mission_teams mt ON mt.id = m.team_id
+         WHERE a.mission_id = ? AND a.status = 'pending' ORDER BY a.created_at, a.id",
+        [$missionId]
+    );
+    return array_map(fn($r) => [
+        'id' => (int) $r['id'], 'reason' => $r['reason'], 'geo' => json_decode($r['geo'], true),
+        'lat' => (float) $r['lat'], 'lng' => (float) $r['lng'], 'radius_m' => (int) $r['radius_m'],
+        'photo_id' => $r['photo_id'] !== null ? (int) $r['photo_id'] : null, 'user_name' => (string) $r['user_name'],
+        'team_label' => $r['team_number'] !== null ? teamLabel($r['codename'], $r['team_number']) : '',
+        'time' => date('d/m H:i', strtotime($r['created_at'])),
+    ], $rows);
+}
+
+/** What a team draws on its sector screen: everything approved, and its own team's reports still waiting. */
+function impassableShapesForUser(int $missionId, int $userId): array {
+    $rows = dbFetchAll(
+        "SELECT a.id, a.reason, a.geo, a.status FROM mission_impassable_areas a
+         WHERE a.mission_id = ? AND (a.status = 'approved' OR (a.status = 'pending' AND a.created_by IN (
+             SELECT m2.user_id FROM mission_team_members m1
+             JOIN mission_team_members m2 ON m2.team_id = m1.team_id
+             WHERE m1.mission_id = ? AND m1.user_id = ?)))
+         ORDER BY a.id",
+        [$missionId, $missionId, $userId]
+    );
+    return array_map(fn($r) => ['id' => (int) $r['id'], 'reason' => $r['reason'], 'geo' => json_decode($r['geo'], true), 'pending' => $r['status'] === 'pending'], $rows);
+}
+
 /** The centre and the four radii, or null when there are no rings. */
 function ringAreaRings(int $missionId): ?array {
     $p = loadMissingPersonForMission($missionId);
@@ -128,7 +248,7 @@ function ringAreaRings(int $missionId): ?array {
 function ringAreaSignature(int $missionId): string {
     $rings = ringAreaRings($missionId);
     $rows = dbFetchOne(
-        "SELECT (SELECT COALESCE(SUM(CRC32(CONCAT(id, reason, geo))), 0) FROM mission_impassable_areas WHERE mission_id = ?) AS i,
+        "SELECT (SELECT COALESCE(SUM(CRC32(CONCAT(id, reason, geo, status, COALESCE(photo_id, 0)))), 0) FROM mission_impassable_areas WHERE mission_id = ?) AS i,
                 (SELECT COALESCE(SUM(CRC32(CONCAT(id, shape, geo, label))), 0) FROM mission_restricted_areas WHERE mission_id = ?) AS r,
                 (SELECT COUNT(*) FROM mission_team_members WHERE mission_id = ?) AS m,
                 (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(fetched_at), '')) FROM osm_feature_cache WHERE layer_group IN ('cliffs', 'lakes')) AS o",
@@ -183,6 +303,7 @@ function computeMissionRingArea(int $missionId): array {
     )) ?: 5;
     $assume = ['people' => $people, 'spacing' => $config['spacing']['medium'], 'speed' => $config['sweepSpeedKmh']];
     $result = ['sig' => $sig, 'rows' => [], 'sectors' => [], 'blocked' => [], 'restricted' => [],
+        'reports' => impassablePendingReports($missionId),
         'osm' => ['cliffs_m2' => 0, 'lakes_m2' => 0, 'missing' => []], 'assume' => $assume];
     if (!$rings && !$sectors) return $result;
 
@@ -211,7 +332,7 @@ function computeMissionRingArea(int $missionId): array {
         $blocked += $set;
         return count($set) * $cellArea;
     };
-    foreach (dbFetchAll("SELECT id, reason, geo FROM mission_impassable_areas WHERE mission_id = ? ORDER BY id", [$missionId]) as $row) {
+    foreach (dbFetchAll("SELECT id, reason, geo FROM mission_impassable_areas WHERE mission_id = ? AND status = 'approved' ORDER BY id", [$missionId]) as $row) {
         $geo = json_decode($row['geo'], true);
         $set = [];
         ringFillPolygon($set, $geo, $grid, $clip);

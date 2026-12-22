@@ -9021,6 +9021,24 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
                 );
             },
         ],
+        [
+            'version'     => 237,
+            'description' => 'Field reports of impassable ground: a team reports a point, the coordinator approves or rejects. Rows drawn by the coordinator are approved from the start.',
+            'up' => function () {
+                if (dbFetchOne("SHOW COLUMNS FROM mission_impassable_areas LIKE 'status'")) return;
+                dbExecute(
+                    "ALTER TABLE mission_impassable_areas
+                        ADD COLUMN status VARCHAR(8) NOT NULL DEFAULT 'approved',
+                        ADD COLUMN lat DECIMAL(10,7) NULL, ADD COLUMN lng DECIMAL(10,7) NULL,
+                        ADD COLUMN radius_m SMALLINT UNSIGNED NULL,
+                        ADD COLUMN photo_id INT UNSIGNED NULL,
+                        ADD COLUMN client_uuid VARCHAR(64) NULL,
+                        ADD COLUMN reviewed_by INT UNSIGNED NULL,
+                        ADD COLUMN reviewed_at DATETIME NULL,
+                        ADD UNIQUE KEY uk_impassable_report (mission_id, created_by, client_uuid)"
+                );
+            },
+        ],
 
     ];
     // ────────────────────────────────────────────────────────────────────────
