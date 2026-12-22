@@ -105,6 +105,14 @@ final class SectorTacticTest extends TestCase
         }
     }
 
+    public function testTheTeamSeesTheInstructionAndAPostCanBeSentFromTheMap(): void
+    {
+        $page = \WarRoomSource::full();
+        $this->assertGreaterThanOrEqual(2, substr_count($page, 'escapeHtml(item.tactic_instruction)'));
+        $this->assertStringContainsString("item('cmd-post'", $page);
+        $this->assertStringContainsString('function mapCommandPost(', $page);
+    }
+
     private function user(): int
     {
         return (int) dbInsert("INSERT INTO users (name, email, password) VALUES ('Tactic', ?, 'x')", ['tac-' . uniqid('', true) . '@example.invalid']);
