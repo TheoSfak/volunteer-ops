@@ -33,6 +33,19 @@ final class SearchRingsInfoOnlyTest extends TestCase
         $this->assertStringContainsString('function destinationPoint', $utils);
     }
 
+    public function testTheRemovedStringsAndTheRadialRouteGuideAreGone(): void
+    {
+        $lang = $this->source('includes/lang/war-room.php');
+        foreach (['missing_person.ring_dispatch_btn', 'missing_person.ring_route_btn', 'missing_person.ring_interior_sweep_btn',
+                  'missing_person.ring_divide_sectors_btn', 'missing_person.ring_auto_assign_btn', 'guide.sector_search_'] as $key) {
+            $this->assertStringNotContainsString("'" . $key, $lang, $key);
+        }
+        foreach (['missing_person.ring_tooltip', 'missing_person.ring_reset_confirm', 'guide.rings_explainer'] as $key) {
+            $this->assertSame(2, substr_count($lang, "'" . $key . "'"), $key . ' in Greek and English');
+        }
+        $this->assertStringNotContainsString('sector_search', $this->source('missing-person-guide.php'));
+    }
+
     public function testWhatCleansUpOldRingDataStays(): void
     {
         $page = $this->source('war-room.php');
