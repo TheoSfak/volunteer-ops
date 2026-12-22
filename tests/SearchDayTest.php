@@ -90,4 +90,34 @@ final class SearchDayTest extends TestCase
             db()->rollBack();
         }
     }
+
+    public function testContinueTomorrowFreesTheTeamUntilTheSectorIsDone(): void
+    {
+        db()->beginTransaction();
+        try {
+            ['mission' => $mid, 'user' => $user] = self::walkedMission();
+            $mission = ['id' => $mid, 'title' => 'd6', 'responsible_user_id' => null];
+            $team = (int) dbInsert("INSERT INTO mission_teams (mission_id, codename, team_number, created_by) VALUES (?, 'A', 1, ?)", [$mid, $user]);
+            $area = (int) dbInsert("INSERT INTO mission_search_areas (mission_id, label, geo) VALUES (?, 'a', '[[35,25],[35.001,25],[35.001,25.001]]')", [$mid]);
+            $sector = (int) dbInsert("INSERT INTO mission_search_sectors (mission_id, area_id, team_id, label, geo, status, acknowledged_at) VALUES (?, ?, ?, 's', '[[35,25],[35.001,25],[35.001,25.001]]', 'in_progress', NOW())", [$mid, $area, $team]);
+            $load = fn() => loadMissionSectorsForUser($mid, $user, true, false)[0];
+
+            $this->assertFalse($load()['continue']);
+            $this->assertTrue(continueSectorTomorrow($mission, $user, $sector, true)['ok']);
+            $item = $load();
+            $this->assertTrue($item['continue']);
+            $this->assertNull($item['team_id']);
+            $this->assertSame('not_started', $item['status']);
+            $this->assertNull($item['acknowledged_at']);
+
+            dbInsert("INSERT INTO mission_sector_status_log (sector_id, from_status, to_status, user_id, created_at) VALUES (?, 'in_progress', 'completed', ?, NOW())", [$sector, $user]);
+            $this->assertFalse($load()['continue'], 'completed since: nothing left to continue');
+
+            dbExecute("UPDATE mission_search_sectors SET status = 'completed' WHERE id = ?", [$sector]);
+            $this->assertFalse(continueSectorTomorrow($mission, $user, $sector, true)['ok']);
+            $this->assertTrue(continueSectorTomorrow($mission, $user, $sector, false)['ok']);
+        } finally {
+            db()->rollBack();
+        }
+    }
 }
