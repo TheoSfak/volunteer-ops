@@ -2,7 +2,12 @@
 
 All notable changes to VolunteerOps.
 
-### v3.549.0 - 2026-12-22 (Latest)
+### v3.550.0 - 2026-12-22 (Latest)
+- Feature: ground per search ring. The coordinator reads total, impassable, searched and left in στρέμματα, with a rough number of team hours, and the same line under each sector.
+- Feature: «Σημάδεψε άβατο» marks ground that cannot be walked (cliff, fence, vegetation, water). It is counted out and listed for drone or binoculars. Restricted areas and the cliffs and water of OpenStreetMap count too.
+- Database: migration 236 adds one table; it runs on the first page load.
+
+### v3.549.0 - 2026-12-22
 - Feature: «Σχεδίασε τομέα» draws a sector straight on the live map, from the sectors card or the map menu. Points snap to roads, paths, streams and neighbouring sectors.
 - Feature: hasty search. Draw a route along a path or stream and give it to a team; they see the line, where it starts, how much is left and whether they have strayed from it.
 - New setting: hasty search speed (3 km/h), for the time estimate.

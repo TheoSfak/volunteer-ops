@@ -2691,6 +2691,9 @@ include __DIR__ . '/includes/header.php';
        screen edge and stretched the whole page (and with it every fixed layer, the AR screen included) wider than the
        screen. It wraps inside the column instead. */
     .wr-training-badge { white-space: normal; text-align: start; max-width: 100%; line-height: 1.3; }
+    /* Six numbers side by side in a narrow column. */
+    #ringAreaTable table th, #ringAreaTable table td { padding: 3px 2px; font-size: .75rem; text-transform: none; letter-spacing: 0; vertical-align: top; }
+    #ringAreaTable table span { display: block; font-size: .65rem; }
     /* Drawing a sector: taps go to the map, not to what is drawn on it. */
     .wr-sector-drawing { cursor: crosshair; }
     .wr-sector-drawing .leaflet-interactive { pointer-events: none !important; }
