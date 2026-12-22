@@ -134,4 +134,27 @@ final class SearchDayTest extends TestCase
             $this->assertStringContainsString('wrDayQuery()', file_get_contents("$js/$file"), $file);
         }
     }
+
+    public function testTheSummaryOfADay(): void
+    {
+        require_once __DIR__ . '/../includes/functions-search-summary.php';
+        db()->beginTransaction();
+        try {
+            ['mission' => $mid, 'user' => $user] = self::walkedMission();
+            $area = (int) dbInsert("INSERT INTO mission_search_areas (mission_id, label, geo) VALUES (?, 'a', '[[35,25],[35.001,25],[35.001,25.001]]')", [$mid]);
+            $sector = (int) dbInsert("INSERT INTO mission_search_sectors (mission_id, area_id, label, geo, status) VALUES (?, ?, 'S1', '[[35,25],[35.001,25],[35.001,25.001]]', 'completed')", [$mid, $area]);
+            dbInsert("INSERT INTO mission_sector_status_log (sector_id, from_status, to_status, user_id, note, created_at) VALUES (?, 'in_progress', 'completed', ?, 'nothing found', '2026-12-21 11:00:00')", [$sector, $user]);
+            createImpassableArea(['id' => $mid], $user, 'fence', '[[35,25],[35,25.002],[35.002,25.002]]');
+
+            $day = searchDaySummary($mid, '2026-12-21');
+            $this->assertSame(['S1'], array_column($day['completed'], 'label'));
+            $this->assertSame(['nothing found'], array_column($day['notes'], 'note'));
+            $this->assertCount(1, $day['impassable']);
+            $this->assertFalse($day['impassable'][0]['new'], 'marked today, not on the 21st');
+            $this->assertNotEmpty($day['cells']);
+            $this->assertSame([], searchDaySummary($mid, '2026-12-20')['completed']);
+        } finally {
+            db()->rollBack();
+        }
+    }
 }
