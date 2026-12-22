@@ -121,13 +121,6 @@ function formatKmForGuide(int $meters, string $lang): string {
     </div>
 
     <div class="guide-card">
-        <h2><i class="bi bi-diagram-3 me-1"></i> <?= t('guide.sector_search_section_title') ?></h2>
-        <p><?= t('guide.sector_search_explainer') ?></p>
-        <p><?= t('guide.sector_search_why') ?></p>
-        <div class="guide-caveat"><i class="bi bi-exclamation-triangle me-1"></i> <?= t('guide.sector_search_caveat') ?></div>
-    </div>
-
-    <div class="guide-card">
         <h2><i class="bi bi-thermometer-half me-1"></i> <?= t('guide.exposure_section_title') ?></h2>
         <span class="guide-status <?= $exposureOn ? 'on' : 'off' ?>"><?= t($exposureOn ? 'guide.exposure_status_on' : 'guide.exposure_status_off') ?></span>
         <p><?= t('guide.exposure_explainer') ?></p>
