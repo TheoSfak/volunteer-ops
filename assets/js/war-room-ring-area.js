@@ -45,7 +45,7 @@ function ringAreaRender() {
     rings.classList.toggle('d-none', !d.rows.length);
     const head = ['zone', 'total', 'blocked', 'searched', 'left', 'hours'].map(k => `<th>${escapeHtml(t('ring_area.' + k))}</th>`).join('');
     const rows = d.rows.map(r => `<tr><th>${r.pct}%</th><td>${ringAreaStr(r.total_m2)}</td><td>${ringAreaStr(r.blocked_m2)}</td>
-        <td>${ringAreaStr(r.searched_m2)} <span class="text-muted">${r.percent}%</span>${r.manual_m2 ? `<div style="color:#7048e8">+${ringAreaStr(r.manual_m2)} ${escapeHtml(t('search_day.manual'))}</div>` : ''}</td><td class="fw-semibold">${ringAreaStr(r.left_m2)}</td>
+        <td>${ringAreaStr(r.searched_m2)} <span class="text-muted">${r.percent}%</span>${r.manual_m2 ? `<div class="wr-manual-ink">+${ringAreaStr(r.manual_m2)} ${escapeHtml(t('search_day.manual'))}</div>` : ''}</td><td class="fw-semibold">${ringAreaStr(r.left_m2)}</td>
         <td>${r.team_hours === null ? '' : '~' + Math.ceil(r.team_hours)}</td></tr>`).join('');
     document.getElementById('ringAreaTable').innerHTML = d.rows.length
         ? `<table class="table table-sm small text-end mb-1"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>
@@ -61,7 +61,7 @@ function ringAreaRender() {
         ? `<div class="small fw-semibold">${escapeHtml(t('ring_area.other_means'))}</div><ul class="list-unstyled small mb-2">${items.join('')}</ul>` : '';
     const manual = d.manual || [];
     document.getElementById('ringAreaManual').innerHTML = manual.length
-        ? `<div class="small fw-semibold" style="color:#7048e8">${escapeHtml(t('search_day.manual_title'))}</div><ul class="list-unstyled small mb-2">${manual.map(m =>
+        ? `<div class="small fw-semibold wr-manual-ink">${escapeHtml(t('search_day.manual_title'))}</div><ul class="list-unstyled small mb-2">${manual.map(m =>
             line((m.label || t('search_day.manual_shape')) + ' · ' + m.day, m.m2,
                 ` <button type="button" class="btn btn-link btn-sm text-danger p-0 ms-1" data-searched-del="${m.id}"><i class="bi bi-x-lg"></i></button>`)).join('')}</ul>` : '';
     const btn = document.getElementById('ringAreaOsmBtn');
