@@ -6135,6 +6135,15 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
             <div class="card-header bg-primary bg-opacity-10"><h5 class="mb-0"><i class="bi bi-grid-3x3-gap-fill me-1"></i><?= t('sector.card_title') ?></h5></div>
             <div class="card-body">
                 <p class="small text-muted"><?= t('sector.note') ?></p>
+                <div id="ringAreaBox">
+                    <div id="ringAreaRings" class="d-none">
+                        <div class="small fw-semibold mb-1"><?= t('ring_area.title') ?></div>
+                        <div id="ringAreaTable" class="table-responsive"></div>
+                    </div>
+                    <div id="ringAreaOther"></div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2 d-none" id="ringAreaOsmBtn"><?= t('ring_area.load_osm') ?></button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2" id="ringAreaDrawBtn"><i class="bi bi-slash-circle me-1"></i><?= t('ring_area.draw_btn') ?></button>
+                </div>
                 <button type="button" class="btn btn-success w-100 fw-semibold mb-2" id="sectorDrawAreaBtn">
                     <i class="bi bi-pencil-square me-1"></i><?= t('sector.draw.area_btn') ?>
                 </button>
@@ -7189,6 +7198,7 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-done-orders.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-done-orders.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-sector-screen.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-sector-screen.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-sector-draw.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-sector-draw.js') ?>"></script>
+<script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-ring-area.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-ring-area.js') ?>"></script>
 <?php if ($canManageWarRoom && isSystemAdmin()): ?>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-scenario.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-scenario.js') ?>"></script>
 <?php endif; ?>
@@ -11448,7 +11458,7 @@ function sectorListRowHtml(item) {
             <span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span>${covBadge}
         </div>
         <div class="small text-muted">${escapeHtml(item.team_label)}${item.tactic_label ? ' · ' + escapeHtml(item.tactic_label) : ''}</div>
-        ${doneNote}${buildingsSummary}${item.declined ? '' : ackBtn + advanceBtn}${declinedHtml}${manageHtml}
+        ${doneNote}${typeof ringAreaSectorLineHtml === 'function' ? ringAreaSectorLineHtml(item.id) : ''}${buildingsSummary}${item.declined ? '' : ackBtn + advanceBtn}${declinedHtml}${manageHtml}
     </div>`;
 }
 // Grouped by area (every sector belongs to exactly one) rather than one flat
@@ -11463,7 +11473,8 @@ function renderSectorsList(items) {
     // coverage is fetched), so a concurrent 5s poll tick's own
     // coverage-unaware call can win the race and permanently mask the
     // badge-bearing render behind a matching-but-stale sig.
-    const sig = JSON.stringify(items) + '|' + JSON.stringify(areas) + '|' + JSON.stringify(sectorCoverageById) + '|' + JSON.stringify(sectorListCoverage);
+    const sig = JSON.stringify(items) + '|' + JSON.stringify(areas) + '|' + JSON.stringify(sectorCoverageById) + '|' + JSON.stringify(sectorListCoverage)
+        + '|' + (typeof ringAreaData !== 'undefined' && ringAreaData ? ringAreaData.sig : '');
     if (sig === sectorsListRenderedSig) return;
     sectorsListRenderedSig = sig;
 
