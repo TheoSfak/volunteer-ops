@@ -760,6 +760,10 @@ define('REMEMBER_COOKIE', 'vo_remember');
 // The last email that signed in successfully on this device, so login.php can
 // fill it in. Not a secret and grants nothing; kept across logouts on purpose.
 define('LAST_EMAIL_COOKIE', 'vo_last_email');
+// A mission visitor's phone is remembered too, so that leaving the Action Room
+// by mistake does not mean scanning the QR again. The real limit is the mission
+// itself (rememberedLoginAllowed()); this only bounds the cookie.
+define('VISITOR_REMEMBER_DAYS', 30);
 
 function rememberMeDays(): int {
     try {
@@ -767,6 +771,27 @@ function rememberMeDays(): int {
     } catch (Throwable $e) {
         return 0;
     }
+}
+
+/** A visitor's return does not depend on the «Να με θυμάσαι» setting. */
+function rememberDaysFor(bool $isMissionVisitor, int $settingDays): int {
+    return $isMissionVisitor ? VISITOR_REMEMBER_DAYS : $settingDays;
+}
+
+/** The gates a remembered device must pass, on top of its cookie. Pure. */
+function rememberedLoginAllowed(array $user, bool $visitorMissionOpen): bool {
+    if (!$user['is_active'] || ($user['approval_status'] ?? 'APPROVED') !== 'APPROVED') {
+        return false;
+    }
+    return empty($user['is_mission_visitor']) || $visitorMissionOpen;
+}
+
+/**
+ * A signed-in visitor scanned the QR of a different mission: the guest gate
+ * would send them back to the old one, so they must be signed out of it first.
+ */
+function visitorScannedAnotherMission(string $script, ?int $scannedMissionId, int $ownMissionId): bool {
+    return $script === 'visitor-join.php' && $scannedMissionId !== null && $scannedMissionId !== $ownMissionId;
 }
 
 function setAuthCookie(string $name, string $value, int $expires): void {
@@ -796,8 +821,8 @@ function clearRememberCookie(): void {
     setAuthCookie(REMEMBER_COOKIE, '', time() - 42000);
 }
 
-function issueRememberToken(int $userId): void {
-    $days = rememberMeDays();
+function issueRememberToken(int $userId, ?int $days = null): void {
+    $days = $days ?? rememberMeDays();
     if ($days <= 0) {
         return;
     }
@@ -836,16 +861,15 @@ function restoreRememberedLogin(): bool {
     }
     [$selector, $validator] = $parts;
 
-    $days = rememberMeDays();
     try {
-        $row = $days > 0 ? dbFetchOne(
-            "SELECT t.id AS token_id, t.validator_hash,
+        $row = dbFetchOne(
+            "SELECT t.id AS token_id, t.validator_hash, u.mission_visitor_mission_id,
                     u.id, u.name, u.email, u.role, u.is_active, u.approval_status, u.is_mission_visitor
                FROM user_remember_tokens t
                JOIN users u ON u.id = t.user_id
               WHERE t.selector = ? AND t.expires_at > NOW()",
             [$selector]
-        ) : null;
+        );
     } catch (Throwable $e) {
         return false;
     }
@@ -855,9 +879,11 @@ function restoreRememberedLogin(): bool {
         return false;
     }
 
-    // The same gates login() applies to a typed password.
-    if (!$row['is_active'] || !empty($row['is_mission_visitor'])
-        || ($row['approval_status'] ?? 'APPROVED') !== 'APPROVED') {
+    // The same gates login() applies to a typed password; for a visitor, also
+    // that their mission is still open.
+    $days = rememberDaysFor(!empty($row['is_mission_visitor']), rememberMeDays());
+    $missionOpen = !empty($row['is_mission_visitor']) && missionVisitorMissionIsOpen((int) $row['mission_visitor_mission_id']);
+    if ($days <= 0 || !rememberedLoginAllowed($row, $missionOpen)) {
         dbExecute("DELETE FROM user_remember_tokens WHERE id = ?", [$row['token_id']]);
         clearRememberCookie();
         return false;
@@ -887,7 +913,7 @@ function restoreRememberedLogin(): bool {
 /** Is this session's remembered device still valid (not revoked or expired)? */
 function rememberedDeviceStillValid(): bool {
     $selector = $_SESSION['remember_selector'] ?? '';
-    if ($selector === '' || rememberMeDays() <= 0) {
+    if ($selector === '' || rememberDaysFor((bool) isMissionVisitor(), rememberMeDays()) <= 0) {
         return false;
     }
     try {
@@ -945,6 +971,7 @@ function establishMissionVisitorSession(int $userId, string $name, string $email
     $_SESSION['login_time'] = time();
 
     dbExecute("UPDATE users SET updated_at = NOW() WHERE id = ?", [$userId]);
+    issueRememberToken($userId, VISITOR_REMEMBER_DAYS);
 }
 
 /**

@@ -1,6 +1,7 @@
 package gr.volunteerops.yphresies;
 
 import android.annotation.SuppressLint;
+import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -21,6 +22,7 @@ import android.webkit.URLUtil;
 import android.webkit.WebView;
 import android.widget.Toast;
 
+import androidx.activity.OnBackPressedCallback;
 import androidx.core.content.FileProvider;
 
 import java.io.File;
@@ -89,6 +91,7 @@ public class MainActivity extends BridgeActivity {
         installDownloadHandler();
         installNativeBridge();
         installApkCompletionReceiver();
+        installBackHandler();
 
         // Opened by tapping an order notification (see openFromNotification).
         // Not on a re-creation: that intent was already handled the first time.
@@ -186,6 +189,45 @@ public class MainActivity extends BridgeActivity {
         return a.getScheme() != null && a.getScheme().equalsIgnoreCase(b.getScheme())
             && a.getHost() != null && a.getHost().equalsIgnoreCase(b.getHost())
             && a.getPort() == b.getPort();
+    }
+
+    private AlertDialog exitDialog = null;
+
+    /**
+     * Back goes to the previous page, and asks before it would leave the app.
+     * Without this (no @capacitor/app plugin) one Back closed the app from
+     * anywhere. In the Action Room it always asks: going "back" from there
+     * means leaving the operation. assets/js/exit-guard.js does the same in a
+     * browser and stays out of the way here.
+     */
+    private void installBackHandler() {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                WebView webView = getBridge().getWebView();
+                String url = webView == null ? null : webView.getUrl();
+                String path = url == null ? null : Uri.parse(url).getPath();
+                boolean actionRoom = path != null && path.endsWith("/war-room.php");
+                if (webView != null && !actionRoom && webView.canGoBack()) {
+                    webView.goBack();
+                } else {
+                    confirmExit();
+                }
+            }
+        });
+    }
+
+    private void confirmExit() {
+        if (exitDialog != null && exitDialog.isShowing()) {
+            return;
+        }
+        exitDialog = new AlertDialog.Builder(this)
+            .setTitle("Θέλετε να βγείτε;")
+            .setMessage("Θα φύγετε από την εφαρμογή.")
+            .setPositiveButton("Παραμονή", null)
+            // To the background, not finish(): the Action Room keeps sending GPS.
+            .setNegativeButton("Έξοδος", (dialog, which) -> moveTaskToBack(true))
+            .show();
     }
 
     private BroadcastReceiver apkReceiver = null;

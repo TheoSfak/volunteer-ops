@@ -2557,6 +2557,7 @@ return [
         // police/citizens/etc. via a QR/link (visitor-join.php), classified
         // by an admin after self-registering (war-room.php's visitor card).
         'visitor.nav_my_mission' => 'Η Αποστολή μου',
+        'visitor.logout_confirm' => 'Να αποσυνδεθείτε από την αποστολή; Για να ξαναμπείτε θα χρειαστεί το QR και το τηλέφωνό σας.',
         'visitor.session_ended_mission_closed' => 'Η αποστολή ολοκληρώθηκε. Ευχαριστούμε για τη βοήθειά σας.',
         'visitor.session_ended_paused' => 'Η αποστολή δεν είναι ενεργή αυτή τη στιγμή.',
         'visitor.session_ended_paused_detail' => 'Δεν εμφανίζεται πλέον στο Action Room. Αν ξαναγίνει ενεργή, ανοίξτε ξανά τον σύνδεσμο της αποστολής για να συνεχίσετε.',
@@ -3873,6 +3874,11 @@ return [
         'gui.app_description' => 'Σύστημα Διαχείρισης Εθελοντών',
         'gui.rights_reserved' => 'Με επιφύλαξη παντός δικαιώματος.',
         'gui.new_version' => 'Νέα έκδοση διαθέσιμη!',
+        'gui.exit_title' => 'Θέλετε να βγείτε;',
+        'gui.exit_text' => 'Θα φύγετε από την εφαρμογή.',
+        'gui.exit_stay' => 'Παραμονή',
+        'gui.exit_leave' => 'Έξοδος',
+        'gui.exit_again' => 'Πατήστε ξανά πίσω για έξοδο.',
         'gui.refresh' => 'Ανανέωση',
         'gui.install_app' => 'Εγκατάσταση Εφαρμογής',
         'gui.add_to_home' => 'Προσθήκη στην αρχική οθόνη',
@@ -6703,6 +6709,7 @@ return [
 
         // Mission Visitor
         'visitor.nav_my_mission' => 'My Mission',
+        'visitor.logout_confirm' => 'Sign out of the mission? To get back in you will need the QR code and your phone number.',
         'visitor.session_ended_mission_closed' => 'The mission has ended. Thank you for your help.',
         'visitor.session_ended_paused' => 'The mission is not active at the moment.',
         'visitor.session_ended_paused_detail' => 'It is no longer shown in the Action Room. If it becomes active again, open the mission link again to continue.',
@@ -8011,6 +8018,11 @@ return [
         'gui.app_description' => 'Volunteer Management System',
         'gui.rights_reserved' => 'All rights reserved.',
         'gui.new_version' => 'A new version is available!',
+        'gui.exit_title' => 'Leave the app?',
+        'gui.exit_text' => 'You are about to leave the app.',
+        'gui.exit_stay' => 'Stay',
+        'gui.exit_leave' => 'Leave',
+        'gui.exit_again' => 'Press back again to leave.',
         'gui.refresh' => 'Refresh',
         'gui.install_app' => 'Install the app',
         'gui.add_to_home' => 'Add to your home screen',

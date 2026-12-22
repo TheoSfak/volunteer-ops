@@ -198,6 +198,12 @@ if (isLoggedIn() && getSetting('achievements_enabled', '1') === '1') {
 <!-- ══════════════════════════════════════════════════════════════════════════
      SERVICE WORKER REGISTRATION + PWA INSTALL PROMPT
      ══════════════════════════════════════════════════════════════════════════ -->
+<!-- Back that would leave the app asks first (assets/js/exit-guard.js) -->
+<script>window.VOPS_EXIT_TEXT = <?= json_encode([
+    'title' => t('gui.exit_title'), 'text' => t('gui.exit_text'), 'stay' => t('gui.exit_stay'),
+    'leave' => t('gui.exit_leave'), 'again' => t('gui.exit_again'),
+], JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script>
+<script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/exit-guard.js?v=<?= APP_VERSION ?>"></script>
 <script>
 (function() {
     // ── Service Worker Registration ──

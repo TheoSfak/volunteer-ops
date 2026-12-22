@@ -2,7 +2,12 @@
 
 All notable changes to VolunteerOps.
 
-### v3.553.0 - 2026-12-22 (Latest)
+### v3.554.0 - 2026-12-22 (Latest)
+- Feature: in a browser, Back asks «Θέλετε να βγείτε;» before it takes you out of the app, and always in the Action Room.
+- Feature: a mission visitor who left by mistake gets straight back into the Action Room, without the QR code or phone number, while the mission is open. Signing out now asks first.
+- Android: the same Back handling is in the source of both apps; it needs new APKs (docs/handover-apk-back-button.md).
+
+### v3.553.0 - 2026-12-22
 - Change: one sector card for command. It shows «Σχεδίασε τομέα» and the sectors with how much of each was searched; a sector's actions are under «Ενέργειες» and everything else under «Περισσότερα». The day filter appears from the second day of a search.
 - Removed: «Φόρτωση γκρεμών και νερού». The search rings no longer count cliffs and water from OpenStreetMap; impassable ground is what you mark or a team reports, and the restricted areas. The map's OpenStreetMap layer is unchanged.
 

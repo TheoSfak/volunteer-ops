@@ -1521,7 +1521,7 @@ if (isLoggedIn()) {
                 </a>
             </li>
             <li class="nav-item">
-                <form action="logout.php" method="post">
+                <form action="logout.php" method="post" onsubmit="return confirm(<?= h(json_encode(t('visitor.logout_confirm'))) ?>)">
                     <?= csrfField() ?>
                     <button type="submit" class="nav-link border-0 bg-transparent text-start w-100">
                         <i class="bi bi-box-arrow-right"></i> <?= t('nav.logout') ?>
@@ -2259,7 +2259,7 @@ if (isLoggedIn()) {
                         <?php endif; ?>
                         <li><hr class="dropdown-divider"></li>
                         <li>
-                            <form action="logout.php" method="post" class="d-inline">
+                            <form action="logout.php" method="post" class="d-inline"<?php if (isMissionVisitor($currentUser)): ?> onsubmit="return confirm(<?= h(json_encode(t('visitor.logout_confirm'))) ?>)"<?php endif; ?>>
                                 <?= csrfField() ?>
                                 <button type="submit" class="dropdown-item text-danger">
                                     <i class="bi bi-box-arrow-right me-2"></i><?= h(t('gui.logout')) ?>

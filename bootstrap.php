@@ -184,6 +184,14 @@ if (isLoggedIn() && isExternalGuest()) {
     }
 
     $__extScript = basename($_SERVER['SCRIPT_NAME'] ?? '');
+    if ($__isMissionVisitor && $__extScript === 'visitor-join.php') {
+        $__scanned = dbFetchValue("SELECT id FROM missions WHERE visitor_join_token = ? AND deleted_at IS NULL", [trim((string) get('token', ''))]);
+        if (visitorScannedAnotherMission($__extScript, $__scanned ? (int) $__scanned : null, (int) ($__extUser['mission_visitor_mission_id'] ?? 0))) {
+            $__again = 'visitor-join.php?token=' . urlencode(trim((string) get('token', '')));
+            logout();
+            redirect($__again);
+        }
+    }
     // Mission Visitors get a strictly narrower allow-list than a partner-org
     // guest: no profile.php (no profile page, by design), no missions.php
     // (they only ever have the one mission — nothing else to list), and no
