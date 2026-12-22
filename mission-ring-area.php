@@ -26,6 +26,8 @@ if (!canManageActionRoom($mission['responsible_user_id'] ? (int) $mission['respo
     exit;
 }
 
+$day = searchDayInput((string) (isPost() ? post('day') : get('day')));
+
 if (isPost()) {
     if (!isValidCsrfToken($_SESSION['csrf_token'] ?? null, $_POST['csrf_token'] ?? null)) {
         echo json_encode(['ok' => false, 'error' => t('common.invalid_request')]);
@@ -40,6 +42,14 @@ if (isPost()) {
     } elseif (in_array(post('action'), ['approve', 'reject'], true)) {
         // Somebody else may have decided it a moment ago: answer with what is true now.
         reviewImpassableReport($mission, $userId, (int) post('id'), post('action') === 'approve');
+    } elseif (post('action') === 'searched') {
+        $made = createSearchedArea($mission, $userId, (int) post('sector_id') ?: null, (string) post('points'), $day);
+        if (!$made['ok']) {
+            echo json_encode($made);
+            exit;
+        }
+    } elseif (post('action') === 'searched_delete') {
+        deleteSearchedArea($missionId, (int) post('id'));
     } elseif (post('action') !== 'delete' || !deleteImpassableArea($missionId, (int) post('id'))) {
         echo json_encode(['ok' => false, 'error' => t('common.invalid_request')]);
         exit;
@@ -47,8 +57,9 @@ if (isPost()) {
 }
 session_write_close();
 
-if (!isPost() && ringAreaSignature($missionId) === (string) get('sig')) {
+$dayParam = (string) (isPost() ? post('day') : get('day'));
+if (!isPost() && ringAreaSignature($missionId, $day) === (string) get('sig')) {
     echo json_encode(['ok' => true, 'unchanged' => true]);
     exit;
 }
-echo json_encode(['ok' => true] + computeMissionRingArea($missionId));
+echo json_encode(['ok' => true, 'day_param' => $dayParam] + computeMissionRingArea($missionId, $day));

@@ -46,7 +46,11 @@ function ringFillLine(array &$set, array $path, float $halfM, array $grid, array
     }
 }
 
-function ringAreaRows(array $radii, array $center, array $blocked, array $walked, array $grid, float $cellM, float $teamM2PerHour): array {
+/**
+ * $walked and $manual are what the day looked at saw; $ever is all that was ever searched (null =
+ * the same as what is shown). «Left» is always counted against $ever.
+ */
+function ringAreaRows(array $radii, array $center, array $blocked, array $walked, array $grid, float $cellM, float $teamM2PerHour, array $manual = [], ?array $ever = null): array {
     [$dLat, $dLng] = $grid;
     $mLng = 111320 * cos(deg2rad($center[0]));
     $count = function (array $set) use ($radii, $center, $dLat, $dLng, $mLng): array {
@@ -62,34 +66,40 @@ function ringAreaRows(array $radii, array $center, array $blocked, array $walked
     };
     $blockedPer = $count($blocked);
     $searchedPer = $count(array_diff_key($walked, $blocked));
+    $manualPer = $count(array_diff_key($manual, $blocked, $walked));
+    $everPer = $count(array_diff_key($ever ?? $walked + $manual, $blocked));
+    $cell = $cellM * $cellM;
 
     $rows = [];
     $inner = 0;
     foreach ($radii as $r => $radius) {
         $total = (int) round(M_PI * ($radius ** 2 - $inner ** 2));
         $inner = $radius;
-        $block = (int) min($total, $blockedPer[$r] * $cellM * $cellM);
-        $done = (int) min($total - $block, $searchedPer[$r] * $cellM * $cellM);
-        $left = $total - $block - $done;
+        $block = (int) min($total, $blockedPer[$r] * $cell);
         $walkable = $total - $block;
+        $done = (int) min($walkable, $searchedPer[$r] * $cell);
+        $hand = (int) min($walkable - $done, $manualPer[$r] * $cell);
+        $left = $walkable - (int) min($walkable, $everPer[$r] * $cell);
         $rows[] = [
-            'pct' => RING_PERCENTILES[$r], 'total_m2' => $total, 'blocked_m2' => $block, 'searched_m2' => $done, 'left_m2' => $left,
-            'percent' => $walkable > 0 ? (int) round($done / $walkable * 100) : 0,
+            'pct' => RING_PERCENTILES[$r], 'total_m2' => $total, 'blocked_m2' => $block, 'searched_m2' => $done, 'manual_m2' => $hand, 'left_m2' => $left,
+            'percent' => $walkable > 0 ? (int) round(($done + $hand) / $walkable * 100) : 0,
             'team_hours' => $teamM2PerHour > 0 ? round($left / $teamM2PerHour, 1) : null,
         ];
     }
     return $rows;
 }
 
-function ringShapeStats(array $geo, array $blocked, array $walked, array $grid, float $cellM): array {
+function ringShapeStats(array $geo, array $blocked, array $walked, array $grid, float $cellM, array $manual = [], ?array $ever = null): array {
     $cells = [];
     ringFillPolygon($cells, $geo, $grid, [-90, 90, -180, 180]);
-    $block = count(array_intersect_key($cells, $blocked));
-    $done = count(array_intersect_key(array_diff_key($cells, $blocked), $walked));
+    $open = array_diff_key($cells, $blocked);
     $m2 = (int) ($cellM * $cellM);
     return [
-        'total_m2' => count($cells) * $m2, 'blocked_m2' => $block * $m2, 'searched_m2' => $done * $m2,
-        'left_m2' => (count($cells) - $block - $done) * $m2,
+        'total_m2' => count($cells) * $m2,
+        'blocked_m2' => (count($cells) - count($open)) * $m2,
+        'searched_m2' => count(array_intersect_key($open, $walked)) * $m2,
+        'manual_m2' => count(array_intersect_key(array_diff_key($open, $walked), $manual)) * $m2,
+        'left_m2' => count(array_diff_key($open, $ever ?? $walked + $manual)) * $m2,
     ];
 }
 
@@ -114,6 +124,32 @@ function deleteImpassableArea(int $missionId, int $id): bool {
     }
     dbExecute("DELETE FROM mission_impassable_areas WHERE id = ?", [$id]);
     logAudit('delete_impassable_area', 'mission_impassable_areas', $id, null, ['mission_id' => $missionId]);
+    return true;
+}
+
+/** Ground the coordinator knows was searched although no phone recorded it: a whole sector or a drawn shape. */
+function createSearchedArea(array $mission, int $userId, ?int $sectorId, string $pointsJson, ?string $day): array {
+    $missionId = (int) $mission['id'];
+    if ($sectorId) {
+        $geo = json_decode((string) dbFetchValue("SELECT geo FROM mission_search_sectors WHERE id = ? AND mission_id = ?", [$sectorId, $missionId]), true);
+    } else {
+        $geo = sectorPointsInput($pointsJson, 3);
+    }
+    if (!is_array($geo) || count($geo) < 3) return ['ok' => false, 'error' => t('common.invalid_request')];
+    $id = (int) dbInsert(
+        "INSERT INTO mission_searched_areas (mission_id, sector_id, geo, searched_day, created_by, created_at) VALUES (?, ?, ?, ?, ?, NOW())",
+        [$missionId, $sectorId ?: null, json_encode($geo), $day ?? searchDayOf(time()), $userId]
+    );
+    logAudit('mark_searched_area', 'mission_searched_areas', $id, null, ['mission_id' => $missionId, 'sector_id' => $sectorId]);
+    return ['ok' => true, 'id' => $id];
+}
+
+function deleteSearchedArea(int $missionId, int $id): bool {
+    if (!dbFetchValue("SELECT id FROM mission_searched_areas WHERE id = ? AND mission_id = ?", [$id, $missionId])) {
+        return false;
+    }
+    dbExecute("DELETE FROM mission_searched_areas WHERE id = ?", [$id]);
+    logAudit('unmark_searched_area', 'mission_searched_areas', $id, null, ['mission_id' => $missionId]);
     return true;
 }
 
@@ -245,16 +281,18 @@ function ringAreaRings(int $missionId): ?array {
     return $radii ? [[(float) $p['last_seen_lat'], (float) $p['last_seen_lng']], $radii] : null;
 }
 
-function ringAreaSignature(int $missionId): string {
+function ringAreaSignature(int $missionId, ?string $day = null): string {
     $rings = ringAreaRings($missionId);
     $rows = dbFetchOne(
         "SELECT (SELECT COALESCE(SUM(CRC32(CONCAT(id, reason, geo, status, COALESCE(photo_id, 0)))), 0) FROM mission_impassable_areas WHERE mission_id = ?) AS i,
+                (SELECT COALESCE(SUM(CRC32(CONCAT(id, searched_day, geo))), 0) FROM mission_searched_areas WHERE mission_id = ?) AS h,
                 (SELECT COALESCE(SUM(CRC32(CONCAT(id, shape, geo, label))), 0) FROM mission_restricted_areas WHERE mission_id = ?) AS r,
                 (SELECT COUNT(*) FROM mission_team_members WHERE mission_id = ?) AS m,
                 (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(fetched_at), '')) FROM osm_feature_cache WHERE layer_group IN ('cliffs', 'lakes')) AS o",
-        [$missionId, $missionId, $missionId]
+        [$missionId, $missionId, $missionId, $missionId]
     );
-    return coverageHeatSignature($missionId) . '-' . dechex(crc32(json_encode([$rings, $rows])));
+    // All days in the heat part: «left» moves with every fix, whichever day is looked at.
+    return coverageHeatSignature($missionId) . '-' . dechex(crc32(json_encode([$rings, $rows]))) . '-' . ($day ?? 'all');
 }
 
 /** Cached cliffs and lakes of a box: [items by group, tiles still to load]. */
@@ -288,8 +326,8 @@ function ringAreaOsm(array $clip): array {
     return [$items, $missing];
 }
 
-function computeMissionRingArea(int $missionId): array {
-    $sig = ringAreaSignature($missionId);
+function computeMissionRingArea(int $missionId, ?string $day = null): array {
+    $sig = ringAreaSignature($missionId, $day);
     $rings = ringAreaRings($missionId);
     $sectors = [];
     foreach (dbFetchAll("SELECT id, geo FROM mission_search_sectors WHERE mission_id = ?", [$missionId]) as $s) {
@@ -302,10 +340,15 @@ function computeMissionRingArea(int $missionId): array {
         [$missionId]
     )) ?: 5;
     $assume = ['people' => $people, 'spacing' => $config['spacing']['medium'], 'speed' => $config['sweepSpeedKmh']];
-    $result = ['sig' => $sig, 'rows' => [], 'sectors' => [], 'blocked' => [], 'restricted' => [],
+    $result = ['sig' => $sig, 'rows' => [], 'sectors' => [], 'blocked' => [], 'restricted' => [], 'manual' => [],
         'reports' => impassablePendingReports($missionId),
         'osm' => ['cliffs_m2' => 0, 'lakes_m2' => 0, 'missing' => []], 'assume' => $assume];
-    if (!$rings && !$sectors) return $result;
+    $manualRows = dbFetchAll(
+        "SELECT a.id, a.sector_id, a.geo, a.searched_day, s.label FROM mission_searched_areas a
+         LEFT JOIN mission_search_sectors s ON s.id = a.sector_id WHERE a.mission_id = ? ORDER BY a.id",
+        [$missionId]
+    );
+    if (!$rings && !$sectors && !$manualRows) return $result;
 
     // The box everything is counted in: the outer ring and every sector.
     $lats = [];
@@ -319,6 +362,11 @@ function computeMissionRingArea(int $missionId): array {
         array_push($lngs, $center[1] - $dx, $center[1] + $dx);
     }
     foreach ($sectors as $geo) {
+        array_push($lats, ...array_column($geo, 0));
+        array_push($lngs, ...array_column($geo, 1));
+    }
+    foreach ($manualRows as $m) {
+        $geo = json_decode($m['geo'], true);
         array_push($lats, ...array_column($geo, 0));
         array_push($lngs, ...array_column($geo, 1));
     }
@@ -352,25 +400,48 @@ function computeMissionRingArea(int $missionId): array {
     $result['osm'] = ['cliffs_m2' => $add($cliffs), 'lakes_m2' => $add($lakes), 'missing' => $missing];
 
     $ground = coverageHeatGround($missionId);
-    $pings = dbFetchAll(
-        "SELECT vp.user_id, vp.lat, vp.lng, vp.accuracy_meters, vp.created_at FROM volunteer_pings vp
-         JOIN shifts s ON s.id = vp.shift_id
-         WHERE s.mission_id = ? AND (vp.accuracy_meters IS NULL OR vp.accuracy_meters <= ?)
-         ORDER BY vp.user_id, vp.created_at, vp.id",
-        [$missionId, coverageHeatLoosestAccuracy($ground['terrains'])]
-    );
-    $walked = [];
-    // No cap on the cells: a capped answer would grow them and overstate what was searched.
-    foreach (coverageHeatCells($pings, $ground, $cellM, PHP_INT_MAX)['cells'] as [$lat, $lng]) {
-        $walked[(int) floor($lat / $grid[0]) . ':' . (int) floor($lng / $grid[1])] = true;
+    $walkedOn = function (?string $d) use ($missionId, $ground, $cellM, $grid): array {
+        [$daySql, $dayParams] = searchDaySql($d);
+        $pings = dbFetchAll(
+            "SELECT vp.user_id, vp.lat, vp.lng, vp.accuracy_meters, vp.created_at FROM volunteer_pings vp
+             JOIN shifts s ON s.id = vp.shift_id
+             WHERE s.mission_id = ? AND (vp.accuracy_meters IS NULL OR vp.accuracy_meters <= ?)$daySql
+             ORDER BY vp.user_id, vp.created_at, vp.id",
+            [$missionId, coverageHeatLoosestAccuracy($ground['terrains']), ...$dayParams]
+        );
+        $set = [];
+        // No cap on the cells: a capped answer would grow them and overstate what was searched.
+        foreach (coverageHeatCells($pings, $ground, $cellM, PHP_INT_MAX)['cells'] as [$lat, $lng]) {
+            $set[(int) floor($lat / $grid[0]) . ':' . (int) floor($lng / $grid[1])] = true;
+        }
+        return $set;
+    };
+    $walked = $walkedOn($day);
+    $everWalked = $day === null ? $walked : $walkedOn(null);
+
+    $manualDay = [];
+    $manualAll = [];
+    foreach ($manualRows as $m) {
+        $geo = json_decode($m['geo'], true);
+        $set = [];
+        ringFillPolygon($set, $geo, $grid, $clip);
+        $manualAll += $set;
+        if ($day !== null && $m['searched_day'] !== $day) continue;
+        $manualDay += $set;
+        $result['manual'][] = [
+            'id' => (int) $m['id'], 'sector_id' => $m['sector_id'] !== null ? (int) $m['sector_id'] : null,
+            'label' => (string) $m['label'], 'geo' => $geo, 'm2' => count($set) * $cellArea,
+            'day' => date('d/m', strtotime($m['searched_day'])),
+        ];
     }
+    $ever = $everWalked + $manualAll;
 
     if ($rings) {
         $perHour = $assume['people'] * $assume['spacing'] * $assume['speed'] * 1000;
-        $result['rows'] = ringAreaRows($rings[1], $rings[0], $blocked, $walked, $grid, $cellM, $perHour);
+        $result['rows'] = ringAreaRows($rings[1], $rings[0], $blocked, $walked, $grid, $cellM, $perHour, $manualDay, $ever);
     }
     foreach ($sectors as $id => $geo) {
-        $result['sectors'][$id] = ringShapeStats($geo, $blocked, $walked, $grid, $cellM);
+        $result['sectors'][$id] = ringShapeStats($geo, $blocked, $walked, $grid, $cellM, $manualDay, $ever);
     }
     return $result;
 }
