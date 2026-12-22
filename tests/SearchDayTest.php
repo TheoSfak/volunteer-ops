@@ -57,4 +57,37 @@ final class SearchDayTest extends TestCase
             db()->rollBack();
         }
     }
+
+    public function testMarkedGroundAndTheFiguresOfOneDay(): void
+    {
+        db()->beginTransaction();
+        try {
+            ['mission' => $mid, 'user' => $user] = self::walkedMission();
+            $mission = ['id' => $mid];
+            $sum = fn(array $d, string $k) => array_sum(array_column($d['rows'], $k));
+
+            $all = computeMissionRingArea($mid);
+            $one = computeMissionRingArea($mid, '2026-12-21');
+            $this->assertLessThan($sum($all, 'searched_m2'), $sum($one, 'searched_m2'));
+            $this->assertSame($sum($all, 'left_m2'), $sum($one, 'left_m2'), 'what is left does not depend on the day looked at');
+
+            $this->assertFalse(createSearchedArea($mission, $user, null, '[[35,25]]', null)['ok']);
+            $this->assertFalse(createSearchedArea($mission, $user, 999999, '', null)['ok']);
+            $made = createSearchedArea($mission, $user, null, '[[35.002,25.002],[35.002,25.004],[35.004,25.004]]', '2026-12-20');
+            $this->assertTrue($made['ok']);
+
+            $after = computeMissionRingArea($mid);
+            $this->assertGreaterThan(0, $sum($after, 'manual_m2'));
+            $this->assertSame($sum($all, 'left_m2') - $sum($after, 'manual_m2'), $sum($after, 'left_m2'));
+            $this->assertSame($sum($all, 'searched_m2'), $sum($after, 'searched_m2'), 'a mark is not a GPS trail');
+            $this->assertSame('20/12', $after['manual'][0]['day']);
+            $this->assertSame(0, $sum(computeMissionRingArea($mid, '2026-12-21'), 'manual_m2'));
+            $this->assertNotSame($all['sig'], $after['sig']);
+
+            $this->assertFalse(deleteSearchedArea($mid + 999, $made['id']));
+            $this->assertTrue(deleteSearchedArea($mid, $made['id']));
+        } finally {
+            db()->rollBack();
+        }
+    }
 }
