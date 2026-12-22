@@ -221,6 +221,13 @@ final class SectorTacticTest extends TestCase
         $this->assertStringContainsString("sectorSelfAdvance(st.id, 'completed'", $js);
     }
 
+    public function testTheSectorListShowsCoverageAndTheTeamsNote(): void
+    {
+        $page = \WarRoomSource::full();
+        $this->assertStringContainsString('function sectorListCoverageRefresh(', $page);
+        $this->assertStringContainsString("l.to_status === 'completed'", $page);
+    }
+
     private function user(): int
     {
         return (int) dbInsert("INSERT INTO users (name, email, password) VALUES ('Tactic', ?, 'x')", ['tac-' . uniqid('', true) . '@example.invalid']);

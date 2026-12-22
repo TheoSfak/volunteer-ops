@@ -7631,6 +7631,16 @@ let sectors = WR_BOOT.sectors;
 // 5s poll) and must survive across normal sector re-renders.
 let coverageModeActive = false;
 let sectorCoverageById = {};
+// The percentage in the sector list, without «Επαληθευμένη Κάλυψη» being switched on.
+let sectorListCoverage = {};
+function sectorListCoverageRefresh() {
+    if (document.hidden || !sectors.some(s => s.can_manage && !['not_started', 'assigned'].includes(s.status))) return;
+    fetch('mission-sector-coverage.php?mission_id=' + WR_MISSION_ID).then(r => r.json()).then(result => {
+        if (result.ok) { sectorListCoverage = result.coverage || {}; renderSectorsList(sectors); }
+    }).catch(() => {});
+}
+setTimeout(sectorListCoverageRefresh, 3000);
+setInterval(sectorListCoverageRefresh, 120000);
 let media = WR_BOOT.media;
 let broadcastPhotos = WR_BOOT.broadcastPhotos;
 // Media re-renders every image tag from scratch (mission-photo-view.php is
@@ -11400,13 +11410,18 @@ function sectorListRowHtml(item) {
     // «Δεν μπορώ» from the assigned team, right above the team picker command
     // uses to hand it to someone else.
     const declinedHtml = item.declined ? declineNoticeHtml('sector', item.id, item.declined, !!item.can_decline) : '';
+    const listCov = sectorListCoverage[item.id];
+    const covBadge = sectorCoverageBadgeHtml(item) || (listCov && !['not_started', 'assigned'].includes(item.status)
+        ? ` <span class="badge bg-light text-dark border" title="${escapeHtml(t('coverage.badge_tooltip'))}">🛰️ ${listCov.percent}%</span>` : '');
+    const doneLog = item.status === 'completed' ? (item.status_log || []).filter(l => l.to_status === 'completed').pop() : null;
+    const doneNote = doneLog && doneLog.note ? `<div class="small fst-italic">«${escapeHtml(doneLog.note)}»</div>` : '';
     return `<div class="border rounded p-2 mb-2 sector-list-row" data-id="${item.id}" style="cursor:pointer;">
         <div class="d-flex justify-content-between align-items-start">
             <strong>${escapeHtml(item.label)}</strong>
-            <span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span>${sectorCoverageBadgeHtml(item)}
+            <span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span>${covBadge}
         </div>
         <div class="small text-muted">${escapeHtml(item.team_label)}${item.tactic_label ? ' · ' + escapeHtml(item.tactic_label) : ''}</div>
-        ${buildingsSummary}${item.declined ? '' : ackBtn + advanceBtn}${declinedHtml}${manageHtml}
+        ${doneNote}${buildingsSummary}${item.declined ? '' : ackBtn + advanceBtn}${declinedHtml}${manageHtml}
     </div>`;
 }
 // Grouped by area (every sector belongs to exactly one) rather than one flat
@@ -11421,7 +11436,7 @@ function renderSectorsList(items) {
     // coverage is fetched), so a concurrent 5s poll tick's own
     // coverage-unaware call can win the race and permanently mask the
     // badge-bearing render behind a matching-but-stale sig.
-    const sig = JSON.stringify(items) + '|' + JSON.stringify(areas) + '|' + JSON.stringify(sectorCoverageById);
+    const sig = JSON.stringify(items) + '|' + JSON.stringify(areas) + '|' + JSON.stringify(sectorCoverageById) + '|' + JSON.stringify(sectorListCoverage);
     if (sig === sectorsListRenderedSig) return;
     sectorsListRenderedSig = sig;
 
