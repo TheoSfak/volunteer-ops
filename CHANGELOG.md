@@ -2,7 +2,11 @@
 
 All notable changes to VolunteerOps.
 
-### v3.552.0 - 2026-12-22 (Latest)
+### v3.552.1 - 2026-12-22 (Latest)
+- Fix: in the dark console looks the sector drawing box had faint text on white and «Αποθήκευση» reached outside it.
+- Fix: the purple «χωρίς GPS» text is readable on dark backgrounds.
+
+### v3.552.0 - 2026-12-22
 - Feature: a search that runs over days can be read by «Σήμερα», «Χθες» or «Όλες» (the day changes at 06:00): ring figures, team coverage and heat layer.
 - Feature: «Ψάχτηκε χωρίς GPS» marks a whole sector or a drawn shape, in its own colour and figure.
 - Feature: «Συνέχεια αύριο» frees a half-searched sector's team and keeps it flagged until it is completed.

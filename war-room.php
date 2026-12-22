@@ -2694,10 +2694,17 @@ include __DIR__ . '/includes/header.php';
     /* Six numbers side by side in a narrow column. */
     #ringAreaTable table th, #ringAreaTable table td { padding: 3px 2px; font-size: .75rem; text-transform: none; letter-spacing: 0; vertical-align: top; }
     #ringAreaTable table span { display: block; font-size: .65rem; }
+    /* «Ψάχτηκε χωρίς GPS»: the map's purple, lightened where the background is dark. */
+    .wr-manual-ink { color: #7048e8; }
+    [data-bs-theme="dark"] .wr-manual-ink { color: #b197fc; }
     /* Drawing a sector: taps go to the map, not to what is drawn on it. */
     .wr-sector-drawing { cursor: crosshair; }
     .wr-sector-drawing .leaflet-interactive { pointer-events: none !important; }
-    .wr-draw-bar { background: #fff; padding: 8px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, .3); width: 280px; }
+    /* The theme's own colours, never a fixed white: the dark console looks write light text. */
+    .wr-draw-bar { background: var(--bs-body-bg, #fff); color: var(--bs-body-color, #212529); border: 1px solid var(--bs-border-color, #dee2e6); padding: 8px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, .3); box-sizing: border-box; width: min(300px, calc(100vw - 30px)); }
+    /* A look with larger buttons wraps them to a second row instead of pushing one out of the box. */
+    .wr-draw-bar .d-flex { flex-wrap: wrap; }
+    .wr-draw-bar .btn { flex: 1 1 auto; min-width: 0; margin: 0; }
     /* The team's sector screen (assets/js/war-room-sector-screen.js). Under the order popups (1905), so a new order still shows. */
     .wr-sector { position: fixed; inset: 0; top: var(--app-clock-h, 0px); z-index: 1904; background: #111418; color: #fff; display: flex; flex-direction: column; }
     .wr-sector[hidden], .wr-sector-actions[hidden], .wr-sector-finish[hidden], .wr-sector-map[hidden], .wr-sector-block[hidden] { display: none; }
