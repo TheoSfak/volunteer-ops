@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.545.11 - 2026-12-22 (Latest)
+### v3.546.0 - 2026-12-22 (Latest)
+- Change: the missing-person search rings are now information only. They are drawn faint and dashed and their popup gives the percentage and distance. The five ring actions (send team, perimeter route, interior sweep, divide into sectors, auto-assign) are gone: their routes put up to 30 numbered points on the map and their radial legs left kilometres of ground between them. Work is given out as sectors, routes and dispatches. Data created from rings earlier stays and "Reset search zones" still clears it.
+
+### v3.545.11 - 2026-12-22
 - Fix: volunteers approved or rejected from the Participations page (single or bulk) never received an email — that page only created in-app/push notifications and never called `sendNotificationEmail()`. It now sends the same `participation_approved` (with calendar link) / `participation_rejected` emails as the shift page; per-user and global opt-outs still apply, and a mail failure never blocks the decision.
 
 ### v3.545.10 - 2026-12-22
