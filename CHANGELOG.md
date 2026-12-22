@@ -2,7 +2,13 @@
 
 All notable changes to VolunteerOps.
 
-### v3.548.0 - 2026-12-22 (Latest)
+### v3.549.0 - 2026-12-22 (Latest)
+- Feature: «Σχεδίασε τομέα» draws a sector straight on the live map, from the sectors card or the map menu. Points snap to roads, paths, streams and neighbouring sectors.
+- Feature: hasty search. Draw a route along a path or stream and give it to a team; they see the line, where it starts, how much is left and whether they have strayed from it.
+- New setting: hasty search speed (3 km/h), for the time estimate.
+- Database: migration 235 adds two columns; it runs on the first page load.
+
+### v3.548.0 - 2026-12-22
 - Feature: a sweeping team now sees its sector cut into lanes, as wide as the team in line. The sector screen shows the outline, the lanes, where you are, the ground not yet covered and what to do in plain words, with "I found a clue" and "Finish sector". Finishing asks what was found, whether the spacing was kept and what was left out. The coordinator sees the lanes before sending, can turn them, and reads GPS coverage and the team's note in the sector list.
 
 ### v3.547.0 - 2026-12-22
