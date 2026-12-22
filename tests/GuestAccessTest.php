@@ -30,6 +30,8 @@ final class GuestAccessTest extends TestCase
         'api-suggest-replacement.php',
         // Ground per search ring and the impassable shapes (SAR phase 5a).
         'mission-ring-area.php',
+        // The printable summary of a search day (SAR phase 6), linked from the sectors card.
+        'mission-search-summary.php',
         'mission-action-room-gps.php',
         'mission-annotation.php',
         'mission-assistant.php',
