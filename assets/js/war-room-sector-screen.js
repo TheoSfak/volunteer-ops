@@ -89,8 +89,14 @@ function sectorScreenDraw() {
         : item.tactic_instruction || '';
 
     let now;
+    const along = item.path && fix ? sectorPathProgress(item.path, fix.latitude, fix.longitude) : null;
     if (!fix) {
         now = t('sector.screen.no_fix');
+    } else if (along) {
+        // The same 25 m each side the zone is made of.
+        now = along.distanceM > 25
+            ? t('sector.screen.off_route', {d: formatDistanceMeters(along.distanceM)})
+            : t('sector.screen.on_route', {d: formatDistanceMeters(along.remainingM)});
     } else if (!inside) {
         const nav = polygonNavPoint(item.geo);
         now = t('sector.screen.outside', {d: formatDistanceMeters(L.latLng(fix.latitude, fix.longitude).distanceTo([nav.lat, nav.lng]))});
@@ -101,7 +107,7 @@ function sectorScreenDraw() {
     }
     document.getElementById('sectorScreenNow').textContent = now;
 
-    const sig = JSON.stringify([item.geo, item.lane_width_m, item.lane_bearing, near ? near.lane.n : null]);
+    const sig = JSON.stringify([item.geo, item.lane_width_m, item.lane_bearing, item.path, near ? near.lane.n : null]);
     if (sig !== st.sig) {
         st.sig = sig;
         st.lines.clearLayers();
@@ -110,6 +116,10 @@ function sectorScreenDraw() {
             const mine = near && l.n === near.lane.n;
             l.segments.forEach(seg => L.polyline(seg, {color: mine ? '#0dcaf0' : '#0d6efd', weight: mine ? 6 : 2, interactive: false}).addTo(st.lines));
         });
+        if (item.path) {
+            L.polyline(item.path, {color: '#0dcaf0', weight: 6, interactive: false}).addTo(st.lines);
+            L.circleMarker(item.path[0], {radius: 9, color: '#fff', weight: 3, fillColor: '#198754', fillOpacity: 1, interactive: false}).addTo(st.lines);
+        }
     }
     st.me.clearLayers();
     if (fix) {

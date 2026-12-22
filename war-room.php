@@ -15954,7 +15954,8 @@ function opModelFromSector(sector) {
     const acked = !(sector.status === 'assigned' && !sector.acknowledged_at);
     const searching = sector.status === 'in_progress' || sector.status === 'needs_recheck';
     const area = (areas || []).find(a => a.id === sector.area_id);
-    const nav = opPolygonNav(sector.geo);
+    // A route is walked from its start, so that is where the team is sent.
+    const nav = sector.path ? {lat: sector.path[0][0], lng: sector.path[0][1]} : opPolygonNav(sector.geo);
     // Sent back by command for another pass: a new order about the same
     // sector, so it says so, with command's reason when there is one (the
     // log runs oldest to newest).
