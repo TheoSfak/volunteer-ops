@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.545.10 - 2026-12-22 (Latest)
+### v3.545.11 - 2026-12-22 (Latest)
+- Fix: volunteers approved or rejected from the Participations page (single or bulk) never received an email — that page only created in-app/push notifications and never called `sendNotificationEmail()`. It now sends the same `participation_approved` (with calendar link) / `participation_rejected` emails as the shift page; per-user and global opt-outs still apply, and a mail failure never blocks the decision.
+
+### v3.545.10 - 2026-12-22
 - Security fix: the chunked AJAX backup endpoint's CSRF check used a manual `empty()`/`hash_equals()` pattern instead of the project's standard `isValidCsrfToken()` helper. A malformed token (`csrf_token[]=x`) crashed it with an uncaught `TypeError` instead of returning the intended 403 — missed by the earlier sitewide CSRF sweep because this file assigned tokens to local variables first. Now uses the same helper as every other endpoint.
 
 ### v3.545.9 - 2026-12-22
