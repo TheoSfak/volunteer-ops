@@ -171,4 +171,12 @@ final class RingAreaTest extends TestCase
         $this->assertStringContainsString('createImpassableReport(', file_get_contents("$root/mission-photo.php"));
         $this->assertStringContainsString('reviewImpassableReport(', file_get_contents("$root/mission-ring-area.php"));
     }
+
+    public function testTheSectorScreenHasTheReportButton(): void
+    {
+        $page = \WarRoomSource::full();
+        foreach (['data-block="open"', 'id="sectorBlockForm"', 'data-block="send"', 'war-room-impassable.js', 'id="ringAreaReports"'] as $needle) {
+            $this->assertStringContainsString($needle, $page);
+        }
+    }
 }

@@ -28,6 +28,18 @@ function ringAreaSectorLineHtml(id) {
 
 function ringAreaRender() {
     const d = ringAreaData;
+    const reports = d.reports || [];
+    document.getElementById('ringAreaReports').innerHTML = reports.length
+        ? `<div class="alert alert-warning py-2 px-2 small mb-2"><div class="fw-semibold mb-1">${escapeHtml(t('ring_area.pending_title'))}</div>${reports.map(r => `
+            <div class="border-top pt-1 mt-1">
+                <div><strong>${escapeHtml(t('ring_area.reason_' + r.reason))}</strong> · ${r.radius_m} m · ${escapeHtml([r.team_label, r.user_name, r.time].filter(Boolean).join(' · '))}</div>
+                <div class="d-flex gap-1 flex-wrap mt-1">
+                    <button type="button" class="btn btn-sm btn-success" data-ring-review="approve" data-id="${r.id}">${escapeHtml(t('ring_area.approve'))}</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" data-ring-review="reject" data-id="${r.id}">${escapeHtml(t('ring_area.reject'))}</button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-ring-show="${r.id}">${escapeHtml(t('ring_area.show'))}</button>
+                    ${r.photo_id ? `<a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener" href="mission-photo-view.php?id=${r.photo_id}">${escapeHtml(t('ring_area.photo'))}</a>` : ''}
+                </div>
+            </div>`).join('')}</div>` : '';
     const rings = document.getElementById('ringAreaRings');
     rings.classList.toggle('d-none', !d.rows.length);
     const head = ['zone', 'total', 'blocked', 'searched', 'left', 'hours'].map(k => `<th>${escapeHtml(t('ring_area.' + k))}</th>`).join('');
@@ -58,6 +70,24 @@ function ringAreaRenderLayer() {
         L.polygon(b.geo, {color: '#495057', weight: 2, dashArray: '4 4', fillColor: '#495057', fillOpacity: 0.35})
             .bindTooltip(escapeHtml(t('ring_area.reason_' + b.reason)), {sticky: true}).addTo(ringAreaLayer);
     });
+    (ringAreaData.reports || []).forEach(r => {
+        L.polygon(r.geo, {color: '#fd7e14', weight: 3, dashArray: '6 4', fillOpacity: 0.15})
+            .bindTooltip(escapeHtml(t('ring_area.reason_' + r.reason) + ' · ' + t('ring_area.waiting')), {sticky: true}).addTo(ringAreaLayer);
+    });
+}
+
+function ringAreaReview(action, id) {
+    const body = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action, id});
+    fetch('mission-ring-area.php', {method: 'POST', body}).then(r => r.json())
+        .then(data => { if (data.ok) ringAreaApply(data); else alert(data.error || t('common.send_failed')); })
+        .catch(() => alert(t('common.send_failed')));
+}
+
+function ringAreaShow(id) {
+    const r = (ringAreaData.reports || []).find(x => x.id === id);
+    if (!r || !map) return;
+    map.fitBounds(L.latLngBounds(r.geo), {maxZoom: 17, padding: [40, 40]});
+    document.getElementById('warRoomMap')?.scrollIntoView({block: 'center'});
 }
 
 // One tile at a time: the server asks Overpass for one piece per request.
@@ -96,6 +126,10 @@ function ringAreaDelete(id) {
 }
 
 document.getElementById('ringAreaBox')?.addEventListener('click', event => {
+    const review = event.target.closest('[data-ring-review]');
+    const show = event.target.closest('[data-ring-show]');
+    if (review) { ringAreaReview(review.dataset.ringReview, Number(review.dataset.id)); return; }
+    if (show) { ringAreaShow(Number(show.dataset.ringShow)); return; }
     const del = event.target.closest('[data-ring-del]');
     if (del) ringAreaDelete(Number(del.dataset.ringDel));
     else if (event.target.closest('#ringAreaOsmBtn')) ringAreaLoadOsm();
@@ -103,5 +137,5 @@ document.getElementById('ringAreaBox')?.addEventListener('click', event => {
 });
 if (document.getElementById('ringAreaBox')) {
     setTimeout(ringAreaLoad, 3000);
-    setInterval(ringAreaLoad, 60000);
+    setInterval(ringAreaLoad, 30000);
 }

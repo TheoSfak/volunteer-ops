@@ -46,6 +46,7 @@ function sectorScreenOpen(id) {
 function sectorScreenClose() {
     const st = sectorScreenState;
     if (!st) return;
+    if (typeof impassableScreenReset === 'function') impassableScreenReset();
     sectorScreenState = null;
     if (st.watchId !== undefined) navigator.geolocation.clearWatch(st.watchId);
     if (st.wakeLock) st.wakeLock.release().catch(() => {});
@@ -60,6 +61,7 @@ function sectorScreenClose() {
 function sectorScreenCoverage() {
     const st = sectorScreenState;
     if (!st || document.hidden) return;
+    if (typeof impassableScreenLoad === 'function') impassableScreenLoad();
     fetch('mission-sector-coverage.php?mission_id=' + WR_MISSION_ID + '&sector_id=' + st.id).then(r => r.json()).then(result => {
         const cov = result.ok && result.coverage ? result.coverage[st.id] : null;
         if (sectorScreenState !== st || !cov) return;
@@ -183,6 +185,7 @@ function sectorFinishOpen(id, typedNote) {
     document.getElementById('sectorFinishKept').hidden = !sweep;
     form.querySelectorAll('[name="kept"]').forEach(r => { r.required = sweep; });
     document.getElementById('sectorFinishSend').disabled = false;
+    if (typeof impassableScreenReset === 'function') impassableScreenReset();
     sectorScreenShowForm(true);
 }
 
