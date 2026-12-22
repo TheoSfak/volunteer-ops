@@ -120,7 +120,7 @@ function wrCovLoad() {
     const layer = wrCovEnsureLayer();
     if (!layer) return;
     wrCovBusy = true;
-    fetch('mission-coverage-heat.php?mission_id=' + encodeURIComponent(wrCovMissionId) + '&by=team&sig=' + encodeURIComponent(wrCovSig), {credentials: 'same-origin'})
+    fetch('mission-coverage-heat.php?mission_id=' + encodeURIComponent(wrCovMissionId) + '&by=team' + (typeof wrDayQuery === 'function' ? wrDayQuery() : '') + '&sig=' + encodeURIComponent(wrCovSig), {credentials: 'same-origin'})
         .then(r => r.ok ? r.json() : null)
         .then(res => {
             if (!wrCovOn) return;
@@ -188,7 +188,7 @@ function wrCovUi() {
         }
     });
     // The line of the fold says what is on, so a closed section is never a hidden state.
-    const sum = [wrCovOn ? t('map.cov_sum_gps') : '', wrFocusTeam !== null ? wrFocusLabel() : ''].filter(Boolean).join(' · ');
+    const sum = [wrCovOn ? t('map.cov_sum_gps') : '', wrCovOn && typeof wrDayLabel === 'function' ? wrDayLabel() : '', wrFocusTeam !== null ? wrFocusLabel() : ''].filter(Boolean).join(' · ');
     document.querySelectorAll('.wr-cov-sum').forEach(e => { e.textContent = sum ? '· ' + sum : ''; });
     const msg = document.querySelector('.wr-cov-msg');
     if (msg) {

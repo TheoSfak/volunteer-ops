@@ -694,6 +694,8 @@ if (typeof module !== 'undefined' && module.exports) {
         const msg = $('.wrc-ov-heat-msg', heatLegend);
         const hi = $('.wrc-ov-heat-hi', heatLegend);
         heatLegend.hidden = !heat.on || !engaged;
+        const day = typeof wrDayLabel === 'function' ? wrDayLabel() : '';
+        $('.wrc-ov-heat-t', heatLegend).textContent = t('console.ov_heat_title') + (day ? ' · ' + day : '');
         heatLegend.classList.toggle('empty', state === 'none' || state === 'failed');
         msg.textContent = state === 'failed' ? t('console.ov_heat_failed') : (state === 'none' ? t('console.ov_heat_none') : '');
         hi.textContent = state === 'ok' && heat.data ? t('console.ov_heat_high', {n: wrcOvHeatMinutes(heat.data.p95)}) : '';
@@ -706,7 +708,7 @@ if (typeof module !== 'undefined' && module.exports) {
         const layer = heatLayer();
         if (!layer) return;
         heat.busy = true;
-        fetch('mission-coverage-heat.php?mission_id=' + encodeURIComponent(root.dataset.mission) + '&sig=' + encodeURIComponent(heat.sig), {credentials: 'same-origin'})
+        fetch('mission-coverage-heat.php?mission_id=' + encodeURIComponent(root.dataset.mission) + (typeof wrDayQuery === 'function' ? wrDayQuery() : '') + '&sig=' + encodeURIComponent(heat.sig), {credentials: 'same-origin'})
             .then(r => r.ok ? r.json() : null)
             .then(res => {
                 if (!heat.on || !engaged) return;
@@ -744,6 +746,7 @@ if (typeof module !== 'undefined' && module.exports) {
         paintMapTools();
         if (heat.on) heatStart(); else heatStop();
     });
+    document.addEventListener('wr-day-changed', () => heatLoad());
 
     // ── the ruler: the page's measuring tool, started from the map tools column ──
     // Two clicks on the map measure a distance, with everything the right-click menu's measuring has (the

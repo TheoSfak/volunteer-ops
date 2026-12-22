@@ -6162,14 +6162,29 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
             <div class="card-body">
                 <p class="small text-muted"><?= t('sector.note') ?></p>
                 <div id="ringAreaBox">
+    public function testThePageHasTheDayAndMarkingControls(): void
+    {
+        $page = \WarRoomSource::full();
+        foreach (['id="searchDayBox"', 'war-room-search-day.js', 'id="ringAreaManual"', 'id="ringAreaSearchedBtn"', 'id="searchSummaryLink"',
+                  'sector-searched-btn', 'sector-continue-btn', 'item.continue'] as $needle) {
+            $this->assertStringContainsString($needle, $page);
+        }
+        $js = dirname(__DIR__) . '/assets/js';
+        $this->assertStringContainsString("shape === 'searched'", file_get_contents("$js/war-room-sector-draw.js"));
+        foreach (['war-room-ring-area.js', 'war-room-team-coverage.js', 'war-room-console-overlay.js'] as $file) {
+            $this->assertStringContainsString('wrDayQuery()', file_get_contents("$js/$file"), $file);
+        }
+    }
                     <div id="ringAreaReports"></div>
                     <div id="ringAreaRings" class="d-none">
                         <div class="small fw-semibold mb-1"><?= t('ring_area.title') ?></div>
                         <div id="ringAreaTable" class="table-responsive"></div>
                     </div>
                     <div id="ringAreaOther"></div>
+                    <div id="ringAreaManual"></div>
                     <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2 d-none" id="ringAreaOsmBtn"><?= t('ring_area.load_osm') ?></button>
                     <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2" id="ringAreaDrawBtn"><i class="bi bi-slash-circle me-1"></i><?= t('ring_area.draw_btn') ?></button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2" id="ringAreaSearchedBtn"><i class="bi bi-check2-square me-1"></i><?= t('search_day.manual_btn') ?></button>
                 </div>
                 <button type="button" class="btn btn-success w-100 fw-semibold mb-2" id="sectorDrawAreaBtn">
                     <i class="bi bi-pencil-square me-1"></i><?= t('sector.draw.area_btn') ?>
@@ -7221,6 +7236,7 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/training-case-find.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/training-case-find.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-team-arcs.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-team-arcs.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-time-machine.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-time-machine.js') ?>"></script>
+<script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-search-day.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-search-day.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-team-coverage.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-team-coverage.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-done-orders.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-done-orders.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-sector-screen.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-sector-screen.js') ?>"></script>
@@ -10438,6 +10454,16 @@ function areaSetTerrain(id, terrain, selectEl) {
     }).catch(e => actionRequestFailed(selectEl, e));
 }
 
+function sectorContinue(id, on, btnEl) {
+    const item = sectors.find(s => String(s.id) === String(id));
+    if (on === '1' && !confirm(t('search_day.continue_confirm', {label: item.label}))) return;
+    btnEl.disabled = true;
+    const data = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'continue', id, on});
+    fetch('mission-sector.php', {method: 'POST', body: data}).then(r => r.json()).then(result => {
+        if (result.ok) sectorRefreshAfter(result.sectors, result.areas);
+        else { alert(result.error || t('common.send_failed')); btnEl.disabled = false; }
+    }).catch(e => actionRequestFailed(btnEl, e));
+}
 function sectorAdminSetStatus(id, status, selectEl) {
     if (selectEl) selectEl.disabled = true;
     const data = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'status', id, status});
@@ -11361,7 +11387,7 @@ function renderSectorLayer(items) {
             // polygon on the map by eye.
             const navBtn = item.path ? navigationPairHtml(item.path[0][0], item.path[0][1], 'block') : polygonNavigationBtnHtml(item.geo, {block: true});
             const popupHtml = `<strong>${escapeHtml(item.label)}</strong><br>` +
-                `<span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span> ${escapeHtml(item.team_label)}${item.tactic_label ? ' · ' + escapeHtml(item.tactic_label) : ''}${sectorCoverageBadgeHtml(item)}` +
+                `<span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span>${sectorContinueBadge(item)} ${escapeHtml(item.team_label)}${item.tactic_label ? ' · ' + escapeHtml(item.tactic_label) : ''}${sectorCoverageBadgeHtml(item)}` +
                 sizeLine +
                 (item.tactic_instruction ? `<div class="small fw-semibold mt-1">${escapeHtml(item.tactic_instruction)}</div>` : '') +
                 buildingsSummary + completePrompt + navBtn + ackBtn + selfReportBtn + manageHtml;
@@ -11453,6 +11479,7 @@ sectorBuildingLayer?.on('popupopen', event => {
 // the map too), for command staff who'd rather scan a list than click
 // through polygons one at a time.
 let sectorsListRenderedSig = null;
+const sectorContinueBadge = item => item.continue ? ` <span class="badge bg-primary">${t('search_day.continue_badge')}</span>` : '';
 function sectorListRowHtml(item) {
     const buildingsSummary = item.buildings.length
         ? `<div class="small">🏢 ${item.buildings.filter(b => b.all_required_checked).length}/${item.buildings.length}</div>` : '';
@@ -11471,6 +11498,9 @@ function sectorListRowHtml(item) {
             ${['not_started','en_route','in_progress','completed','needs_recheck'].map(s => `<option value="${s}" ${s === item.status ? 'selected' : ''}>${escapeHtml(t('sector.status.' + s))}</option>`).join('')}
         </select>
         ${item.status === 'not_started' && !item.buildings.length && !item.path ? `<button type="button" class="btn btn-sm btn-outline-secondary mt-1 sector-split-btn" data-id="${item.id}"><i class="bi bi-scissors me-1"></i>${t('sector.split_btn')}</button>` : ''}
+        ${typeof ringAreaData !== 'undefined' && ringAreaData ? `<button type="button" class="btn btn-sm btn-outline-secondary mt-1 sector-searched-btn" data-id="${item.id}">${t('search_day.manual_sector_btn')}</button>` : ''}
+        ${item.continue ? `<button type="button" class="btn btn-sm btn-outline-secondary mt-1 sector-continue-btn" data-id="${item.id}" data-on="0">${t('search_day.continue_undo')}</button>`
+            : (item.status !== 'completed' && item.status !== 'not_started' ? `<button type="button" class="btn btn-sm btn-outline-primary mt-1 sector-continue-btn" data-id="${item.id}" data-on="1">${t('search_day.continue_btn')}</button>` : '')}
         <button type="button" class="btn btn-sm btn-outline-danger mt-1 sector-delete-btn" data-id="${item.id}">${t('common.delete')}</button>` : '';
     // «Δεν μπορώ» from the assigned team, right above the team picker command
     // uses to hand it to someone else.
@@ -11483,7 +11513,7 @@ function sectorListRowHtml(item) {
     return `<div class="border rounded p-2 mb-2 sector-list-row" data-id="${item.id}" style="cursor:pointer;">
         <div class="d-flex justify-content-between align-items-start">
             <strong>${escapeHtml(item.label)}</strong>
-            <span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span>${covBadge}
+            <span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span>${sectorContinueBadge(item)}${covBadge}
         </div>
         <div class="small text-muted">${escapeHtml(item.team_label)}${item.tactic_label ? ' · ' + escapeHtml(item.tactic_label) : ''}</div>
         ${doneNote}${typeof ringAreaSectorLineHtml === 'function' ? ringAreaSectorLineHtml(item.id) : ''}${buildingsSummary}${item.declined ? '' : ackBtn + advanceBtn}${declinedHtml}${manageHtml}
@@ -11542,6 +11572,8 @@ function renderSectorsList(items) {
     list.querySelectorAll('.sector-advance-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); sectorSelfAdvance(btn.dataset.id, btn.dataset.status, btn); }));
     list.querySelectorAll('.sector-assign-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); openSectorAssignModal(btn.dataset.id); }));
     list.querySelectorAll('.sector-status-select').forEach(sel => sel.addEventListener('change', () => sectorAdminSetStatus(sel.dataset.id, sel.value, sel)));
+    list.querySelectorAll('.sector-searched-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); searchedSector(btn.dataset.id); }));
+    list.querySelectorAll('.sector-continue-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); sectorContinue(btn.dataset.id, btn.dataset.on, btn); }));
     list.querySelectorAll('.sector-split-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); openSplitSectorModal(parseInt(btn.dataset.id, 10)); }));
     list.querySelectorAll('.sector-delete-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); sectorDelete(btn.dataset.id); }));
 
@@ -14147,7 +14179,7 @@ function renderMySectors(items) {
             ${areaTag}
             <div class="d-flex justify-content-between align-items-center">
                 <strong>${escapeHtml(item.label)}</strong>
-                <span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span>
+                <span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span>${sectorContinueBadge(item)}
             </div>
             ${howHtml}${screenBtn}${buildingsHtml}${completePrompt}${polygonNavigationBtnHtml(item.geo, {block: true})}${stepsHtml}
         </div>`;

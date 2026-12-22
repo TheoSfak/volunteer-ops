@@ -9,11 +9,12 @@ const ringAreaStr = m2 => Math.round(m2 / 1000).toLocaleString(jsLocale);
 function ringAreaLoad(force) {
     if (!document.getElementById('ringAreaBox') || document.hidden) return;
     const sig = !force && ringAreaData ? ringAreaData.sig : '';
-    fetch('mission-ring-area.php?mission_id=' + WR_MISSION_ID + '&sig=' + encodeURIComponent(sig)).then(r => r.json())
+    fetch('mission-ring-area.php?mission_id=' + WR_MISSION_ID + wrDayQuery() + '&sig=' + encodeURIComponent(sig)).then(r => r.json())
         .then(data => { if (data.ok && !data.unchanged) ringAreaApply(data); }).catch(() => {});
 }
 
 function ringAreaApply(data) {
+    if (data.day_param && data.day_param !== wrSearchDay) return; // an answer for the day just left
     ringAreaData = data;
     ringAreaRender();
     ringAreaRenderLayer();
@@ -23,7 +24,7 @@ function ringAreaApply(data) {
 function ringAreaSectorLineHtml(id) {
     const s = ringAreaData && ringAreaData.sectors[id];
     if (!s || !s.total_m2) return '';
-    return `<div class="small text-muted">${escapeHtml(t('ring_area.sector_line', {blocked: ringAreaStr(s.blocked_m2), searched: ringAreaStr(s.searched_m2), left: ringAreaStr(s.left_m2)}))}</div>`;
+    return `<div class="small text-muted">${escapeHtml(t('ring_area.sector_line', {blocked: ringAreaStr(s.blocked_m2), searched: ringAreaStr(s.searched_m2), left: ringAreaStr(s.left_m2)})) + (s.manual_m2 ? ' · ' + escapeHtml(t('search_day.manual')) + ' ' + ringAreaStr(s.manual_m2) : '')}</div>`;
 }
 
 function ringAreaRender() {
@@ -44,7 +45,7 @@ function ringAreaRender() {
     rings.classList.toggle('d-none', !d.rows.length);
     const head = ['zone', 'total', 'blocked', 'searched', 'left', 'hours'].map(k => `<th>${escapeHtml(t('ring_area.' + k))}</th>`).join('');
     const rows = d.rows.map(r => `<tr><th>${r.pct}%</th><td>${ringAreaStr(r.total_m2)}</td><td>${ringAreaStr(r.blocked_m2)}</td>
-        <td>${ringAreaStr(r.searched_m2)} <span class="text-muted">${r.percent}%</span></td><td class="fw-semibold">${ringAreaStr(r.left_m2)}</td>
+        <td>${ringAreaStr(r.searched_m2)} <span class="text-muted">${r.percent}%</span>${r.manual_m2 ? `<div style="color:#7048e8">+${ringAreaStr(r.manual_m2)} ${escapeHtml(t('search_day.manual'))}</div>` : ''}</td><td class="fw-semibold">${ringAreaStr(r.left_m2)}</td>
         <td>${r.team_hours === null ? '' : '~' + Math.ceil(r.team_hours)}</td></tr>`).join('');
     document.getElementById('ringAreaTable').innerHTML = d.rows.length
         ? `<table class="table table-sm small text-end mb-1"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>
@@ -58,6 +59,11 @@ function ringAreaRender() {
         .concat(d.osm.lakes_m2 ? [line(t('ring_area.osm_lakes'), d.osm.lakes_m2, '')] : []);
     document.getElementById('ringAreaOther').innerHTML = items.length
         ? `<div class="small fw-semibold">${escapeHtml(t('ring_area.other_means'))}</div><ul class="list-unstyled small mb-2">${items.join('')}</ul>` : '';
+    const manual = d.manual || [];
+    document.getElementById('ringAreaManual').innerHTML = manual.length
+        ? `<div class="small fw-semibold" style="color:#7048e8">${escapeHtml(t('search_day.manual_title'))}</div><ul class="list-unstyled small mb-2">${manual.map(m =>
+            line((m.label || t('search_day.manual_shape')) + ' · ' + m.day, m.m2,
+                ` <button type="button" class="btn btn-link btn-sm text-danger p-0 ms-1" data-searched-del="${m.id}"><i class="bi bi-x-lg"></i></button>`)).join('')}</ul>` : '';
     const btn = document.getElementById('ringAreaOsmBtn');
     if (!ringAreaLoadingOsm) btn.classList.toggle('d-none', !d.osm.missing.length || !d.rows.length);
 }
@@ -70,6 +76,9 @@ function ringAreaRenderLayer() {
         L.polygon(b.geo, {color: '#495057', weight: 2, dashArray: '4 4', fillColor: '#495057', fillOpacity: 0.35})
             .bindTooltip(escapeHtml(t('ring_area.reason_' + b.reason)), {sticky: true}).addTo(ringAreaLayer);
     });
+    (ringAreaData.manual || []).forEach(m => {
+        L.polygon(m.geo, {color: '#7048e8', weight: 2, dashArray: '2 6', fillColor: '#7048e8', fillOpacity: 0.25, interactive: false}).addTo(ringAreaLayer);
+    });
     (ringAreaData.reports || []).forEach(r => {
         L.polygon(r.geo, {color: '#fd7e14', weight: 3, dashArray: '6 4', fillOpacity: 0.15})
             .bindTooltip(escapeHtml(t('ring_area.reason_' + r.reason) + ' · ' + t('ring_area.waiting')), {sticky: true}).addTo(ringAreaLayer);
@@ -77,7 +86,7 @@ function ringAreaRenderLayer() {
 }
 
 function ringAreaReview(action, id) {
-    const body = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action, id});
+    const body = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, day: wrSearchDay, action, id});
     fetch('mission-ring-area.php', {method: 'POST', body}).then(r => r.json())
         .then(data => { if (data.ok) ringAreaApply(data); else alert(data.error || t('common.send_failed')); })
         .catch(() => alert(t('common.send_failed')));
@@ -116,10 +125,27 @@ async function ringAreaLoadOsm() {
     ringAreaLoad(true);
 }
 
+function searchedPost(fields) {
+    const body = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, day: wrSearchDay, ...fields});
+    return fetch('mission-ring-area.php', {method: 'POST', body}).then(r => r.json())
+        .then(data => { if (data.ok) ringAreaApply(data); else alert(data.error || t('common.send_failed')); return !!data.ok; })
+        .catch(() => { alert(t('common.send_failed')); return false; });
+}
+
+function searchedSector(id) {
+    const item = sectors.find(s => String(s.id) === String(id));
+    if (item && confirm(t('search_day.manual_confirm', {label: item.label}))) searchedPost({action: 'searched', sector_id: id});
+}
+
+function searchedDelete(id) {
+    const m = (ringAreaData.manual || []).find(x => x.id === id);
+    if (m && confirm(t('search_day.manual_delete_confirm', {label: m.label || t('search_day.manual_shape')}))) searchedPost({action: 'searched_delete', id});
+}
+
 function ringAreaDelete(id) {
     const b = ringAreaData.blocked.find(x => x.id === id);
     if (!b || !confirm(t('ring_area.delete_confirm', {reason: t('ring_area.reason_' + b.reason)}))) return;
-    const body = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'delete', id});
+    const body = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, day: wrSearchDay, action: 'delete', id});
     fetch('mission-ring-area.php', {method: 'POST', body}).then(r => r.json())
         .then(data => { if (data.ok) ringAreaApply(data); else alert(data.error || t('common.send_failed')); })
         .catch(() => alert(t('common.send_failed')));
@@ -130,6 +156,9 @@ document.getElementById('ringAreaBox')?.addEventListener('click', event => {
     const show = event.target.closest('[data-ring-show]');
     if (review) { ringAreaReview(review.dataset.ringReview, Number(review.dataset.id)); return; }
     if (show) { ringAreaShow(Number(show.dataset.ringShow)); return; }
+    const unmark = event.target.closest('[data-searched-del]');
+    if (unmark) { searchedDelete(Number(unmark.dataset.searchedDel)); return; }
+    if (event.target.closest('#ringAreaSearchedBtn')) { sectorDrawFromCard('searched'); return; }
     const del = event.target.closest('[data-ring-del]');
     if (del) ringAreaDelete(Number(del.dataset.ringDel));
     else if (event.target.closest('#ringAreaOsmBtn')) ringAreaLoadOsm();

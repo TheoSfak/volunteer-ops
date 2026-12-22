@@ -23,10 +23,11 @@ function sectorDrawStart(shape, firstPoint) {
             L.DomEvent.disableClickPropagation(div);
             L.DomEvent.disableScrollPropagation(div);
             const block = shape === 'block';
+            const searched = shape === 'searched';
             const count = (sectors || []).filter(s => !!s.path === (shape === 'line')).length + 1;
-            const name = block ? '' : t(shape === 'line' ? 'sector.draw.default_line' : 'sector.draw.default_area', {n: count});
-            const hint = block ? 'ring_area.draw_hint' : shape === 'line' ? 'sector.draw.hint_line' : 'sector.draw.hint_area';
-            const field = block
+            const name = block || searched ? '' : t(shape === 'line' ? 'sector.draw.default_line' : 'sector.draw.default_area', {n: count});
+            const hint = searched ? 'search_day.manual_draw_hint' : block ? 'ring_area.draw_hint' : shape === 'line' ? 'sector.draw.hint_line' : 'sector.draw.hint_area';
+            const field = searched ? '' : block
                 ? `<select class="form-select form-select-sm mb-1" data-draw="reason">${['cliff', 'fence', 'vegetation', 'water', 'other']
                     .map(r => `<option value="${r}">${escapeHtml(t('ring_area.reason_' + r))}</option>`).join('')}</select>`
                 : `<input type="text" class="form-control form-control-sm mb-1" maxlength="255" data-draw="name" value="${escapeHtml(name)}">`;
@@ -142,8 +143,18 @@ async function sectorDrawLoadSnap() {
 function sectorDrawSave() {
     const st = sectorDraw;
     if (!st || st.saving || st.points.length < (st.shape === 'line' ? 2 : 3)) return;
+    if (st.shape === 'searched') {
+        st.saving = true;
+        sectorDrawRender();
+        // A refused save keeps the drawing, so it can be sent again.
+        searchedPost({action: 'searched', points: JSON.stringify(st.points)}).then(ok => {
+            if (ok) sectorDrawStop();
+            else { st.saving = false; sectorDrawRender(); }
+        });
+        return;
+    }
     if (st.shape === 'block') {
-        const body = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'create',
+        const body = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, day: wrSearchDay, action: 'create',
             reason: st.bar.getContainer().querySelector('[data-draw="reason"]').value, points: JSON.stringify(st.points)});
         st.saving = true;
         sectorDrawRender();

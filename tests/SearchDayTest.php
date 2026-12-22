@@ -120,4 +120,18 @@ final class SearchDayTest extends TestCase
             db()->rollBack();
         }
     }
+
+    public function testThePageHasTheDayAndMarkingControls(): void
+    {
+        $page = \WarRoomSource::full();
+        foreach (['id="searchDayBox"', 'war-room-search-day.js', 'id="ringAreaManual"', 'id="ringAreaSearchedBtn"', 'id="searchSummaryLink"',
+                  'sector-searched-btn', 'sector-continue-btn', 'item.continue'] as $needle) {
+            $this->assertStringContainsString($needle, $page);
+        }
+        $js = dirname(__DIR__) . '/assets/js';
+        $this->assertStringContainsString("shape === 'searched'", file_get_contents("$js/war-room-sector-draw.js"));
+        foreach (['war-room-ring-area.js', 'war-room-team-coverage.js', 'war-room-console-overlay.js'] as $file) {
+            $this->assertStringContainsString('wrDayQuery()', file_get_contents("$js/$file"), $file);
+        }
+    }
 }
