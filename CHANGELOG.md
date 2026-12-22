@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.545.8 - 2026-12-22 (Latest)
+### v3.545.9 - 2026-12-22 (Latest)
+- Fix: media streaming (voice messages, photos, highlight videos) mishandled RFC 7233 suffix-length Range requests (`bytes=-500`, meaning "the last 500 bytes") — serving the first 501 bytes of the file instead of the actual last 500. Affected `mission-voice-play.php`, `mission-photo-view.php` and `mission-highlight-video-view.php` whenever a player seeks near the end of a clip.
+
+### v3.545.8 - 2026-12-22
 - Security fix: bulk CSV volunteer import generated each new volunteer's initial account password with `rand()`/`uniqid()`/`md5` — non-cryptographic, timestamp-influenced, and truncated to ~40 bits — instead of the `random_bytes()` CSPRNG already used for every other generated secret in the codebase. Now uses a proper 64-bit random value.
 
 ### v3.545.7 - 2026-12-21
