@@ -1,0 +1,78 @@
+<?php
+
+declare(strict_types=1);
+
+require_once __DIR__ . '/../includes/functions-ring-area.php';
+
+use PHPUnit\Framework\TestCase;
+
+final class RingAreaTest extends TestCase
+{
+    private const LAT = 35.0;
+    private const LNG = 25.0;
+
+    /** A square $side metres wide whose south-west corner is $x,$y metres from the centre. */
+    private function square(float $x, float $y, float $side): array
+    {
+        $at = fn(float $e, float $n): array => [self::LAT + $n / 111320, self::LNG + $e / (111320 * cos(deg2rad(35.0)))];
+        return [$at($x, $y), $at($x + $side, $y), $at($x + $side, $y + $side), $at($x, $y + $side)];
+    }
+
+    private function grid(): array
+    {
+        return coverageHeatCellDegrees(20, self::LAT);
+    }
+
+    private function clip(): array
+    {
+        return [34.9, 35.1, 24.9, 25.1];
+    }
+
+    public function testAShapeFillsItsOwnGroundOnceHoweverOftenItOverlaps(): void
+    {
+        $set = [];
+        ringFillPolygon($set, $this->square(0, 0, 200), $this->grid(), $this->clip());
+        $this->assertEqualsWithDelta(100, count($set), 15); // 40 000 m² in 400 m² cells
+        $n = count($set);
+        ringFillPolygon($set, $this->square(0, 0, 200), $this->grid(), $this->clip());
+        $this->assertCount($n, $set);
+    }
+
+    public function testALineCountsFifteenMetresEachSide(): void
+    {
+        $set = [];
+        [$a, $b] = $this->square(0, 0, 400);
+        ringFillLine($set, [$a, $b], 15, $this->grid(), $this->clip());
+        $this->assertEqualsWithDelta(400 * 30 / 400, count($set), 12);
+    }
+
+    public function testEachRingCountsOnlyItsOwnAnnulusAndNothingTwice(): void
+    {
+        $blocked = [];
+        ringFillPolygon($blocked, $this->square(-40, -40, 80), $this->grid(), $this->clip());
+        $walked = $blocked; // somebody stood on the blocked ground too
+        ringFillPolygon($walked, $this->square(200, -40, 80), $this->grid(), $this->clip());
+
+        $rows = ringAreaRows([100, 300, 600, 900], [self::LAT, self::LNG], $blocked, $walked, $this->grid(), 20, 75000);
+        $this->assertSame([25, 50, 75, 95], array_column($rows, 'pct'));
+        $this->assertEqualsWithDelta(M_PI * 100 ** 2, $rows[0]['total_m2'], 1);
+        $this->assertEqualsWithDelta(M_PI * (300 ** 2 - 100 ** 2), $rows[1]['total_m2'], 1);
+        $this->assertGreaterThan(0, $rows[0]['blocked_m2']);
+        $this->assertSame(0, $rows[0]['searched_m2'], 'blocked ground is not also searched');
+        $this->assertGreaterThan(0, $rows[1]['searched_m2']);
+        foreach ($rows as $r) {
+            $this->assertSame($r['total_m2'] - $r['blocked_m2'] - $r['searched_m2'], $r['left_m2']);
+        }
+        $this->assertEqualsWithDelta($rows[1]['left_m2'] / 75000, $rows[1]['team_hours'], 0.1);
+    }
+
+    public function testASectorsOwnFigures(): void
+    {
+        $blocked = [];
+        ringFillPolygon($blocked, $this->square(0, 0, 100), $this->grid(), $this->clip());
+        $s = ringShapeStats($this->square(0, 0, 200), $blocked, [], $this->grid(), 20);
+        $this->assertEqualsWithDelta(40000, $s['total_m2'], 6000);
+        $this->assertEqualsWithDelta(10000, $s['blocked_m2'], 3000);
+        $this->assertSame($s['total_m2'] - $s['blocked_m2'], $s['left_m2']);
+    }
+}
