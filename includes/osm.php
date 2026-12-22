@@ -38,7 +38,7 @@ const OSM_MAX_TILES = 12;
 const OSM_CHUNK_TILES = 4;
 
 /** The groups a page may ask for. Each is one Overpass query per tile. */
-const OSM_GROUPS = ['points', 'paths', 'tracks', 'cliffs', 'roads', 'water'];
+const OSM_GROUPS = ['points', 'paths', 'tracks', 'cliffs', 'roads', 'water', 'lakes'];
 
 /** How long an answer is trusted, and how soon a failed refresh is retried. */
 const OSM_CACHE_TTL = 31536000;  // 365 days: a downloaded tile is kept, and refreshed by hand (osm-bulk.php)
@@ -55,7 +55,7 @@ const OSM_BUNDLES = [
     'core'   => ['points', 'paths', 'cliffs'],
     'tracks' => ['tracks'],
     // What a hand-drawn sector snaps to (SAR phase 4). Asked only while drawing, never in the bulk download.
-    'ground' => ['roads', 'water'],
+    'ground' => ['roads', 'water', 'lakes'],
 ];
 
 /** Overpass' own server-side limit for one query, and ours for the call. */
@@ -219,6 +219,8 @@ function osmGroupStatements(string $group, string $bb): ?array {
             return ['way["highway"~"^(' . implode('|', OSM_ROAD_TYPES) . ')$"]' . $bb, 'out geom tags;'];
         case 'water':
             return ['way["waterway"~"^(river|stream|canal|ditch|drain)$"]' . $bb, 'out geom tags;'];
+        case 'lakes':
+            return ['way["natural"="water"]' . $bb, 'out geom tags;'];
     }
     return null;
 }
@@ -339,8 +341,8 @@ function osmParseAll(?string $body): ?array {
     if (!is_array($data) || !isset($data['elements']) || !is_array($data['elements'])) return null;
     if (isset($data['remark']) && stripos((string) $data['remark'], 'runtime error') !== false) return null;
 
-    $groupOfLine = ['path' => 'paths', 'track' => 'tracks', 'cliff' => 'cliffs', 'road' => 'roads', 'water' => 'water'];
-    $out = ['points' => [], 'paths' => [], 'tracks' => [], 'cliffs' => [], 'roads' => [], 'water' => []];
+    $groupOfLine = ['path' => 'paths', 'track' => 'tracks', 'cliff' => 'cliffs', 'road' => 'roads', 'water' => 'water', 'lake' => 'lakes'];
+    $out = ['points' => [], 'paths' => [], 'tracks' => [], 'cliffs' => [], 'roads' => [], 'water' => [], 'lakes' => []];
 
     foreach ($data['elements'] as $el) {
         if (!is_array($el) || empty($el['tags']) || !is_array($el['tags']) || !isset($el['id'], $el['type'])) continue;
@@ -352,6 +354,7 @@ function osmParseAll(?string $body): ?array {
         $highway = $tags['highway'] ?? '';
         $lineCategory = ($highway === 'path' || $highway === 'track') ? $highway : null;
         if ($lineCategory === null && ($tags['natural'] ?? '') === 'cliff') $lineCategory = 'cliff';
+        if ($lineCategory === null && $type === 'w' && ($tags['natural'] ?? '') === 'water') $lineCategory = 'lake';
         if ($lineCategory === null && $type === 'w' && isset($tags['waterway'])) $lineCategory = 'water';
         if ($lineCategory === null && $type === 'w' && in_array($highway, OSM_ROAD_TYPES, true)) $lineCategory = 'road';
 
