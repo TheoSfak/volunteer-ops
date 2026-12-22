@@ -96,6 +96,15 @@ final class SectorTacticTest extends TestCase
         }
     }
 
+    public function testTheSettingsPageCarriesTheFiveValues(): void
+    {
+        $src = (string) file_get_contents(__DIR__ . '/../settings.php');
+        foreach (['war_room_spacing_clear_m', 'war_room_spacing_medium_m', 'war_room_spacing_dense_m', 'war_room_sweep_speed_kmh', 'war_room_sector_warn_stremmata'] as $key) {
+            // default, saved-field list, form control
+            $this->assertGreaterThanOrEqual(3, substr_count($src, $key), $key);
+        }
+    }
+
     private function user(): int
     {
         return (int) dbInsert("INSERT INTO users (name, email, password) VALUES ('Tactic', ?, 'x')", ['tac-' . uniqid('', true) . '@example.invalid']);
