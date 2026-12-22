@@ -162,4 +162,13 @@ final class RingAreaTest extends TestCase
         $this->assertNull(impassableReportInput('cliff', 50, '', 25));
         $this->assertNull(impassableReportInput('cliff', 50, 0, 0));
     }
+
+    public function testTheReportEndpointsAreWired(): void
+    {
+        $root = dirname(__DIR__);
+        $this->assertContains('mission-impassable-report.php', WAR_ROOM_ACTION_SCRIPTS);
+        $this->assertStringContainsString('createImpassableReport(', file_get_contents("$root/mission-impassable-report.php"));
+        $this->assertStringContainsString('createImpassableReport(', file_get_contents("$root/mission-photo.php"));
+        $this->assertStringContainsString('reviewImpassableReport(', file_get_contents("$root/mission-ring-area.php"));
+    }
 }

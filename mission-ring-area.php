@@ -14,7 +14,7 @@ header('Cache-Control: no-store');
 $userId = (int) getCurrentUserId();
 $missionId = (int) (isPost() ? post('mission_id') : get('mission_id'));
 $mission = dbFetchOne(
-    "SELECT id, status, show_in_ops, responsible_user_id FROM missions WHERE id = ? AND deleted_at IS NULL",
+    "SELECT id, title, status, show_in_ops, responsible_user_id FROM missions WHERE id = ? AND deleted_at IS NULL",
     [$missionId]
 );
 if (!$mission || $mission['status'] !== STATUS_OPEN || empty($mission['show_in_ops'])) {
@@ -37,6 +37,9 @@ if (isPost()) {
             echo json_encode($made);
             exit;
         }
+    } elseif (in_array(post('action'), ['approve', 'reject'], true)) {
+        // Somebody else may have decided it a moment ago: answer with what is true now.
+        reviewImpassableReport($mission, $userId, (int) post('id'), post('action') === 'approve');
     } elseif (post('action') !== 'delete' || !deleteImpassableArea($missionId, (int) post('id'))) {
         echo json_encode(['ok' => false, 'error' => t('common.invalid_request')]);
         exit;

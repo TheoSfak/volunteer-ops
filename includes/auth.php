@@ -90,6 +90,8 @@ define('WAR_ROOM_ACTION_SCRIPTS', [
     // from within a long-open war-room.php tab like every other endpoint on
     // this list, same background-throttling force-logout risk.
     'mission-sector-coverage.php',
+    // «Δεν περνιέται εδώ» (SAR phase 5b): the sector screen's GET and POST.
+    'mission-impassable-report.php',
     // war-room-keepalive.php — the ONE poll on this page that isn't gated on
     // `!document.hidden` (see its own docblock), so it's also the one whose
     // exemption matters most: a delayed ping landing right as the timeout
