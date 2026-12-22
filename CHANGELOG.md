@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.545.9 - 2026-12-22 (Latest)
+### v3.545.10 - 2026-12-22 (Latest)
+- Security fix: the chunked AJAX backup endpoint's CSRF check used a manual `empty()`/`hash_equals()` pattern instead of the project's standard `isValidCsrfToken()` helper. A malformed token (`csrf_token[]=x`) crashed it with an uncaught `TypeError` instead of returning the intended 403 — missed by the earlier sitewide CSRF sweep because this file assigned tokens to local variables first. Now uses the same helper as every other endpoint.
+
+### v3.545.9 - 2026-12-22
 - Fix: media streaming (voice messages, photos, highlight videos) mishandled RFC 7233 suffix-length Range requests (`bytes=-500`, meaning "the last 500 bytes") — serving the first 501 bytes of the file instead of the actual last 500. Affected `mission-voice-play.php`, `mission-photo-view.php` and `mission-highlight-video-view.php` whenever a player seeks near the end of a clip.
 
 ### v3.545.8 - 2026-12-22
