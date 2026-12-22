@@ -1015,8 +1015,16 @@ function osmRetryDelayMs(retryAts, now) {
     return future.length ? Math.min(...future) - now + 500 : 1000;
 }
 
+// Minutes for a team in line abreast to sweep an area: it clears a strip
+// people × spacing wide. null when there is nothing to estimate from.
+function sectorSweepMinutes(areaM2, people, spacingM, speedKmh) {
+    if (!(areaM2 > 0 && people > 0 && spacingM > 0 && speedKmh > 0)) return null;
+    return Math.round(areaM2 / (people * spacingM) / (speedKmh * 1000 / 60));
+}
+
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
+        sectorSweepMinutes,
         osmRetryDelayMs,
         shareablePayload,
         isPointerOnlyComputer,
