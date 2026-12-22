@@ -195,6 +195,14 @@ final class SectorTacticTest extends TestCase
         return $team;
     }
 
+    public function testTheAssignWindowShowsTheLanes(): void
+    {
+        $page = \WarRoomSource::full();
+        $this->assertStringContainsString('assets/js/sector-lanes.js', $page);
+        $this->assertStringContainsString('id="sectorAssignLanes"', $page);
+        $this->assertStringContainsString("data.append('lane_bearing'", $page);
+    }
+
     private function user(): int
     {
         return (int) dbInsert("INSERT INTO users (name, email, password) VALUES ('Tactic', ?, 'x')", ['tac-' . uniqid('', true) . '@example.invalid']);
