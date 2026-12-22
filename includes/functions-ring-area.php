@@ -7,7 +7,6 @@
 
 require_once __DIR__ . '/functions-coverage-heat.php';
 require_once __DIR__ . '/lpb-rings.php';
-require_once __DIR__ . '/osm.php';
 
 const RING_BLOCK_LINE_HALF_M = 15;
 const RING_PERCENTILES = [25, 50, 75, 95];
@@ -287,43 +286,11 @@ function ringAreaSignature(int $missionId, ?string $day = null): string {
         "SELECT (SELECT COALESCE(SUM(CRC32(CONCAT(id, reason, geo, status, COALESCE(photo_id, 0)))), 0) FROM mission_impassable_areas WHERE mission_id = ?) AS i,
                 (SELECT COALESCE(SUM(CRC32(CONCAT(id, searched_day, geo))), 0) FROM mission_searched_areas WHERE mission_id = ?) AS h,
                 (SELECT COALESCE(SUM(CRC32(CONCAT(id, shape, geo, label))), 0) FROM mission_restricted_areas WHERE mission_id = ?) AS r,
-                (SELECT COUNT(*) FROM mission_team_members WHERE mission_id = ?) AS m,
-                (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(fetched_at), '')) FROM osm_feature_cache WHERE layer_group IN ('cliffs', 'lakes')) AS o",
+                (SELECT COUNT(*) FROM mission_team_members WHERE mission_id = ?) AS m",
         [$missionId, $missionId, $missionId, $missionId]
     );
     // All days in the heat part: «left» moves with every fix, whichever day is looked at.
     return coverageHeatSignature($missionId) . '-' . dechex(crc32(json_encode([$rings, $rows]))) . '-' . ($day ?? 'all');
-}
-
-/** Cached cliffs and lakes of a box: [items by group, tiles still to load]. */
-function ringAreaOsm(array $clip): array {
-    $d = OSM_TILE_DIVISOR;
-    $keys = [];
-    for ($r = (int) floor($clip[0] * $d); $r <= (int) floor($clip[1] * $d); $r++) {
-        for ($c = (int) floor($clip[2] * $d); $c <= (int) floor($clip[3] * $d); $c++) $keys[$r . '_' . $c] = [$r, $c];
-    }
-    if (!$keys || count($keys) > 200) return [['cliffs' => [], 'lakes' => []], []];
-    $in = implode(',', array_fill(0, count($keys), '?'));
-    $items = ['cliffs' => [], 'lakes' => []];
-    $have = [];
-    foreach (dbFetchAll(
-        "SELECT tile_key, layer_group, payload, TIMESTAMPDIFF(SECOND, fetched_at, NOW()) AS age
-         FROM osm_feature_cache WHERE layer_group IN ('cliffs', 'lakes') AND tile_key IN ($in)",
-        array_keys($keys)
-    ) as $row) {
-        $list = json_decode((string) $row['payload'], true) ?: [];
-        foreach ($list as $it) $items[$row['layer_group']][$it['t'] . $it['id']] = $it;
-        // An empty row that is about to expire is the «try again later» marker of a failed load.
-        if ($list || (int) $row['age'] < OSM_CACHE_TTL - OSM_RETRY_AFTER) $have[$row['tile_key']][$row['layer_group']] = true;
-    }
-    $missing = [];
-    foreach ($keys as $key => [$r, $c]) {
-        if (count($have[$key] ?? []) < 2) {
-            // Just inside the tile, so the request maps to this tile alone.
-            $missing[] = [($r + 0.01) / $d, ($c + 0.01) / $d, ($r + 0.99) / $d, ($c + 0.99) / $d];
-        }
-    }
-    return [$items, $missing];
 }
 
 function computeMissionRingArea(int $missionId, ?string $day = null): array {
@@ -341,8 +308,7 @@ function computeMissionRingArea(int $missionId, ?string $day = null): array {
     )) ?: 5;
     $assume = ['people' => $people, 'spacing' => $config['spacing']['medium'], 'speed' => $config['sweepSpeedKmh']];
     $result = ['sig' => $sig, 'rows' => [], 'sectors' => [], 'blocked' => [], 'restricted' => [], 'manual' => [],
-        'reports' => impassablePendingReports($missionId),
-        'osm' => ['cliffs_m2' => 0, 'lakes_m2' => 0, 'missing' => []], 'assume' => $assume];
+        'reports' => impassablePendingReports($missionId), 'assume' => $assume];
     $manualRows = dbFetchAll(
         "SELECT a.id, a.sector_id, a.geo, a.searched_day, s.label FROM mission_searched_areas a
          LEFT JOIN mission_search_sectors s ON s.id = a.sector_id WHERE a.mission_id = ? ORDER BY a.id",
@@ -392,12 +358,6 @@ function computeMissionRingArea(int $missionId, ?string $day = null): array {
         else ringFillPolygon($set, $area['geo'], $grid, $clip);
         if ($set) $result['restricted'][] = ['label' => $area['label'], 'm2' => $add($set)];
     }
-    [$osm, $missing] = ringAreaOsm($clip);
-    $cliffs = [];
-    foreach ($osm['cliffs'] as $it) ringFillLine($cliffs, $it['p'] ?? [], RING_BLOCK_LINE_HALF_M, $grid, $clip);
-    $lakes = [];
-    foreach ($osm['lakes'] as $it) ringFillPolygon($lakes, $it['p'] ?? [], $grid, $clip);
-    $result['osm'] = ['cliffs_m2' => $add($cliffs), 'lakes_m2' => $add($lakes), 'missing' => $missing];
 
     $ground = coverageHeatGround($missionId);
     $walkedOn = function (?string $d) use ($missionId, $ground, $cellM, $grid): array {

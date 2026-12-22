@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.552.2 - 2026-12-22 (Latest)
+### v3.553.0 - 2026-12-22 (Latest)
+- Removed: «Φόρτωση γκρεμών και νερού». The search rings no longer count cliffs and water from OpenStreetMap; impassable ground is what you mark or a team reports, and the restricted areas. The map's OpenStreetMap layer is unchanged.
+
+### v3.552.2 - 2026-12-22
 - Fix: a volunteer whose team had a sector got an empty «Οι Τομείς μου» and the rest of the page's loading stopped (since v3.552.0).
 
 ### v3.552.1 - 2026-12-22
