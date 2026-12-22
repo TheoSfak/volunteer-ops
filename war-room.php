@@ -6538,6 +6538,40 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
     </div>
 </div>
 
+<div class="modal fade" id="sectorAssignModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h5 class="modal-title" id="sectorAssignTitle"></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="small text-muted mb-2" id="sectorAssignSize"></div>
+                <label class="form-label small mb-1" for="sectorAssignTeam"><?= t('sector.assign.team') ?></label>
+                <select class="form-select mb-2" id="sectorAssignTeam"></select>
+                <div id="sectorAssignHow">
+                    <div id="sectorAssignTravel" class="mb-2"></div>
+                    <div class="btn-group w-100 mb-2" role="group">
+                        <input type="radio" class="btn-check" name="sectorAssignTactic" id="sectorTacticSweep" value="sweep">
+                        <label class="btn btn-outline-primary" for="sectorTacticSweep"><?= t('sector.tactic.sweep') ?></label>
+                        <input type="radio" class="btn-check" name="sectorAssignTactic" id="sectorTacticVillage" value="village">
+                        <label class="btn btn-outline-primary" for="sectorTacticVillage"><?= t('sector.tactic.village') ?></label>
+                    </div>
+                    <div id="sectorAssignSpacingRow" class="mb-2">
+                        <label class="form-label small mb-1" for="sectorAssignSpacing"><?= t('sector.assign.visibility') ?></label>
+                        <select class="form-select" id="sectorAssignSpacing"></select>
+                    </div>
+                    <div class="small" id="sectorAssignEstimate"></div>
+                    <div class="alert alert-warning py-1 px-2 small mt-2 mb-0 d-none" id="sectorAssignWarn"></div>
+                </div>
+            </div>
+            <div class="modal-footer py-2">
+                <button type="button" class="btn btn-success w-100" id="sectorAssignSend"><i class="bi bi-send-fill me-1"></i><?= t('sector.assign.send') ?></button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="modal fade" id="splitSectorModal" tabindex="-1">
     <div class="modal-dialog modal-fullscreen">
         <div class="modal-content">
@@ -7139,6 +7173,7 @@ $__wrExt = $__wrExtUrl !== ''; ?>
 const WR_BOOT = {
     csrf: '<?= csrfToken() ?>',
     areaUnit: '<?= areaUnitSetting() ?>',
+    sectorSearch: <?= json_encode(sectorSearchConfig()) ?>,
     myUserId: <?= (int) $user['id'] ?>,
     serverTime: <?= time() ?>,
     jsLocale: <?= json_encode($__viewerLang === 'en' ? 'en-US' : 'el-GR') ?>,
@@ -7281,6 +7316,7 @@ const csrfToken = WR_BOOT.csrf;
 // property of something: that file has no access to anything this page
 // scopes, exactly as it already reads t().
 const AREA_UNIT_PREFERENCE = WR_BOOT.areaUnit;
+const SECTOR_SEARCH = WR_BOOT.sectorSearch;
 // The viewer's own user id. First top-level mirror of it in this file - the
 // chat IIFE had the only copy, embedded at its own call site - and it is here
 // rather than duplicated again because renderTeamRosters() now needs it too,
@@ -7516,8 +7552,7 @@ let pendingRouteSeed = null;
 // search-area window then draws a SECTOR inside that existing area (given to the team when there is one)
 // instead of a new area. teamId/teamLabel are empty for a sector that is only laid out.
 let pendingAreaSeed = null;
-// Team assignment moved from the (now-removed) sector composer's own select
-// to a per-sector control in its popup/list row instead (see sectorAdminSetTeam
+// Team assignment happens in the sector's assign window (openSectorAssignModal
 // below) — needs the team roster available client-side for that <select>'s
 // options, same id+label shape mission-history.php/etc. already compute
 // server-side via teamLabel().
@@ -10296,31 +10331,68 @@ function sectorAdminSetStatus(id, status, selectEl) {
         else { alert(result.error || t('common.send_failed')); if (selectEl) selectEl.disabled = false; }
     }).catch(e => actionRequestFailed(selectEl, e));
 }
-// The foot / vehicle choice next to a sector's team (v3.438.0): choosing it
-// marks it as chosen, and on a sector that already has a team it takes effect
-// at once, the same way picking the team does.
-function sectorTravelChanged(sel) {
-    sel.dataset.touched = '1';
-    const teamSel = sel.parentElement ? sel.parentElement.querySelector('.sector-team-select') : null;
-    if (teamSel && teamSel.value) sectorAdminSetTeam(teamSel.dataset.id, teamSel.value, teamSel);
+// The one way a team is put on a sector (and how to search it) after it is drawn.
+let sectorAssignId = null;
+function openSectorAssignModal(id) {
+    const item = sectors.find(s => String(s.id) === String(id));
+    const modalEl = document.getElementById('sectorAssignModal');
+    if (!item || !modalEl) return;
+    sectorAssignId = item.id;
+    if (map) map.closePopup();
+    document.getElementById('sectorAssignTitle').textContent = item.label;
+    document.getElementById('sectorAssignSize').textContent = t('sector.area_size', {size: formatAreaSquareMeters(polygonAreaSquareMeters(item.geo))});
+    document.getElementById('sectorAssignTeam').innerHTML = `<option value="">${escapeHtml(t('sector.unassigned_option'))}</option>`
+        + teams.map(tm => `<option value="${tm.id}"${String(tm.id) === String(item.team_id) ? ' selected' : ''}>${escapeHtml(tm.label)}</option>`).join('');
+    document.getElementById('sectorAssignTravel').innerHTML = travelSelectHtml('sector-travel-select', item.travel_mode || travelDefaultFor(item.team_id), `onchange="this.dataset.touched='1'"`);
+    // A sector with buildings is most likely a village; anything else a sweep.
+    const tactic = item.tactic || (item.buildings.length ? 'village' : 'sweep');
+    document.getElementById(tactic === 'village' ? 'sectorTacticVillage' : 'sectorTacticSweep').checked = true;
+    const chosen = item.spacing_m || SECTOR_SEARCH.spacing.medium;
+    document.getElementById('sectorAssignSpacing').innerHTML = Object.entries(SECTOR_SEARCH.spacing)
+        .map(([key, m]) => `<option value="${m}"${m === chosen ? ' selected' : ''}>${escapeHtml(t('sector.assign.' + key, {m}))}</option>`).join('');
+    sectorAssignRefresh();
+    bootstrap.Modal.getOrCreateInstance(modalEl).show();
 }
-// Only client-side entry point to the `assign` action — sectors created by
-// the divide tool start unassigned on purpose (team choice is per-wedge,
-// made here rather than duplicated into that tool), so this is the sole way
-// to ever put a team on a sector post-creation.
-function sectorAdminSetTeam(id, teamId, selectEl) {
-    if (selectEl) selectEl.disabled = true;
-    const data = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'assign', id, team_id: teamId});
-    // On foot or with a vehicle (v3.438.0), asked next to the team: what was
-    // chosen if it was chosen, otherwise the way the new team itself moves.
-    // Nothing goes with «—» (no team): there is nobody to travel.
-    const travelSel = selectEl && selectEl.parentElement ? selectEl.parentElement.querySelector('.sector-travel-select') : null;
-    if (teamId) data.append('travel_mode', travelSel && travelSel.dataset.touched === '1' ? travelSel.value : travelDefaultFor(teamId));
+function sectorAssignRefresh() {
+    const item = sectors.find(s => String(s.id) === String(sectorAssignId));
+    if (!item) return;
+    const teamId = document.getElementById('sectorAssignTeam').value;
+    const sweep = document.getElementById('sectorTacticSweep').checked;
+    document.getElementById('sectorAssignHow').classList.toggle('d-none', !teamId);
+    document.getElementById('sectorAssignSpacingRow').classList.toggle('d-none', !sweep);
+    const travelSel = document.querySelector('#sectorAssignTravel select');
+    if (travelSel && travelSel.dataset.touched !== '1' && teamId) travelSel.value = travelDefaultFor(teamId);
+    const area = polygonAreaSquareMeters(item.geo);
+    const team = teams.find(tm => String(tm.id) === String(teamId));
+    const people = team ? (team.members || []).length : 0;
+    const minutes = sweep ? sectorSweepMinutes(area, people, Number(document.getElementById('sectorAssignSpacing').value), SECTOR_SEARCH.sweepSpeedKmh) : null;
+    document.getElementById('sectorAssignEstimate').textContent = !sweep ? ''
+        : minutes === null ? t('sector.assign.no_members')
+        : t('sector.assign.estimate', {time: t('sector.assign.duration', {h: Math.floor(minutes / 60), m: minutes % 60}), n: people});
+    const warn = document.getElementById('sectorAssignWarn');
+    warn.textContent = t('sector.assign.too_big', {size: formatAreaSquareMeters(SECTOR_SEARCH.warnM2)});
+    warn.classList.toggle('d-none', area <= SECTOR_SEARCH.warnM2);
+}
+document.getElementById('sectorAssignModal')?.addEventListener('change', sectorAssignRefresh);
+document.getElementById('sectorAssignSend')?.addEventListener('click', event => {
+    const btn = event.currentTarget;
+    const teamId = document.getElementById('sectorAssignTeam').value;
+    const data = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'assign', id: sectorAssignId, team_id: teamId});
+    if (teamId) {
+        const sweep = document.getElementById('sectorTacticSweep').checked;
+        data.append('travel_mode', document.querySelector('#sectorAssignTravel select').value);
+        data.append('tactic', sweep ? 'sweep' : 'village');
+        if (sweep) data.append('spacing_m', document.getElementById('sectorAssignSpacing').value);
+    }
+    btn.disabled = true;
     fetch('mission-sector.php', {method:'POST', body:data}).then(r => r.json()).then(result => {
-        if (result.ok) { if (map) map.closePopup(); sectorRefreshAfter(result.sectors, result.areas); }
-        else { alert(result.error || t('common.send_failed')); if (selectEl) selectEl.disabled = false; }
-    }).catch(e => actionRequestFailed(selectEl, e));
-}
+        btn.disabled = false;
+        if (result.ok) {
+            bootstrap.Modal.getInstance(document.getElementById('sectorAssignModal')).hide();
+            sectorRefreshAfter(result.sectors, result.areas);
+        } else { alert(result.error || t('common.send_failed')); }
+    }).catch(e => actionRequestFailed(btn, e));
+});
 // «Αυτόματη Ανάθεση» hands each team three separate things: an area, a sector
 // on it, and a ROUTE whose numbered points were already sent to the team's
 // phones. The route hangs off neither of the other two, so deleting the area
@@ -11128,11 +11200,7 @@ function renderSectorLayer(items) {
             // to a not_started sector), so it's deliberately not an option here.
             const manageHtml = item.can_manage ? `
                 <div class="mt-2">
-                    <select class="form-select form-select-sm sector-team-select mb-1" data-id="${item.id}">
-                        <option value="">${escapeHtml(t('sector.unassigned_option'))}</option>
-                        ${teams.map(tm => `<option value="${tm.id}" ${String(tm.id) === String(item.team_id) ? 'selected' : ''}>${escapeHtml(tm.label)}</option>`).join('')}
-                    </select>
-                    ${travelSelectHtml('sector-travel-select mb-1', item.travel_mode || travelDefaultFor(item.team_id), `onchange="sectorTravelChanged(this)"`)}
+                    <button type="button" class="btn btn-sm btn-primary w-100 mb-1 sector-assign-btn" data-id="${item.id}"><i class="bi bi-send-fill me-1"></i>${t('sector.assign.open')}</button>
                     <select class="form-select form-select-sm sector-status-select" data-id="${item.id}">
                         ${['not_started','en_route','in_progress','completed','needs_recheck'].map(s => `<option value="${s}" ${s === item.status ? 'selected' : ''}>${escapeHtml(t('sector.status.' + s))}</option>`).join('')}
                     </select>
@@ -11148,7 +11216,7 @@ function renderSectorLayer(items) {
             // polygon on the map by eye.
             const navBtn = polygonNavigationBtnHtml(item.geo, {block: true});
             const popupHtml = `<strong>${escapeHtml(item.label)}</strong><br>` +
-                `<span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span> ${escapeHtml(item.team_label)}${sectorCoverageBadgeHtml(item)}` +
+                `<span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span> ${escapeHtml(item.team_label)}${item.tactic_label ? ' · ' + escapeHtml(item.tactic_label) : ''}${sectorCoverageBadgeHtml(item)}` +
                 sizeLine + buildingsSummary + completePrompt + navBtn + ackBtn + selfReportBtn + manageHtml;
 
             const archived = donePhase === 'archived';
@@ -11198,8 +11266,8 @@ sectorLayer?.on('popupopen', event => {
     if (ackBtn) ackBtn.addEventListener('click', () => sectorAcknowledge(ackBtn.dataset.id, ackBtn));
     const advBtn = popupEl.querySelector('.sector-advance-btn');
     if (advBtn) advBtn.addEventListener('click', () => sectorSelfAdvance(advBtn.dataset.id, advBtn.dataset.status, advBtn));
-    const teamSelect = popupEl.querySelector('.sector-team-select');
-    if (teamSelect) teamSelect.addEventListener('change', () => sectorAdminSetTeam(teamSelect.dataset.id, teamSelect.value, teamSelect));
+    const assignBtn = popupEl.querySelector('.sector-assign-btn');
+    if (assignBtn) assignBtn.addEventListener('click', () => openSectorAssignModal(assignBtn.dataset.id));
     const statusSelect = popupEl.querySelector('.sector-status-select');
     if (statusSelect) statusSelect.addEventListener('change', () => sectorAdminSetStatus(statusSelect.dataset.id, statusSelect.value, statusSelect));
     const delBtn = popupEl.querySelector('.sector-delete-btn');
@@ -11244,11 +11312,7 @@ function sectorListRowHtml(item) {
         </div>`
         : '';
     const manageHtml = item.can_manage ? `
-        <select class="form-select form-select-sm mt-1 sector-team-select" data-id="${item.id}">
-            <option value="">${escapeHtml(t('sector.unassigned_option'))}</option>
-            ${teams.map(tm => `<option value="${tm.id}" ${String(tm.id) === String(item.team_id) ? 'selected' : ''}>${escapeHtml(tm.label)}</option>`).join('')}
-        </select>
-        ${travelSelectHtml('sector-travel-select mt-1', item.travel_mode || travelDefaultFor(item.team_id), `onchange="sectorTravelChanged(this)"`)}
+        <button type="button" class="btn btn-sm btn-primary w-100 mt-1 sector-assign-btn" data-id="${item.id}"><i class="bi bi-send-fill me-1"></i>${t('sector.assign.open')}</button>
         <select class="form-select form-select-sm mt-1 sector-status-select" data-id="${item.id}">
             ${['not_started','en_route','in_progress','completed','needs_recheck'].map(s => `<option value="${s}" ${s === item.status ? 'selected' : ''}>${escapeHtml(t('sector.status.' + s))}</option>`).join('')}
         </select>
@@ -11262,7 +11326,7 @@ function sectorListRowHtml(item) {
             <strong>${escapeHtml(item.label)}</strong>
             <span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span>${sectorCoverageBadgeHtml(item)}
         </div>
-        <div class="small text-muted">${escapeHtml(item.team_label)}</div>
+        <div class="small text-muted">${escapeHtml(item.team_label)}${item.tactic_label ? ' · ' + escapeHtml(item.tactic_label) : ''}</div>
         ${buildingsSummary}${item.declined ? '' : ackBtn + advanceBtn}${declinedHtml}${manageHtml}
     </div>`;
 }
@@ -11314,7 +11378,7 @@ function renderSectorsList(items) {
     }));
     list.querySelectorAll('.sector-ack-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); sectorAcknowledge(btn.dataset.id, btn); }));
     list.querySelectorAll('.sector-advance-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); sectorSelfAdvance(btn.dataset.id, btn.dataset.status, btn); }));
-    list.querySelectorAll('.sector-team-select').forEach(sel => sel.addEventListener('change', () => sectorAdminSetTeam(sel.dataset.id, sel.value, sel)));
+    list.querySelectorAll('.sector-assign-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); openSectorAssignModal(btn.dataset.id); }));
     list.querySelectorAll('.sector-status-select').forEach(sel => sel.addEventListener('change', () => sectorAdminSetStatus(sel.dataset.id, sel.value, sel)));
     list.querySelectorAll('.sector-split-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); openSplitSectorModal(parseInt(btn.dataset.id, 10)); }));
     list.querySelectorAll('.sector-delete-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); sectorDelete(btn.dataset.id); }));
@@ -29602,7 +29666,7 @@ window.addEventListener('online', () => { if (!document.hidden) restartPoll(); }
             // DIFFERENT teams, so there's no one sensible upfront team to
             // preselect here. Same value-preservation-across-re-renders
             // treatment as the label input just above, same unassigned
-            // default as .sector-team-select elsewhere (renderSectorLayer).
+            // default as the assign window's team select.
             const teamSelect = document.createElement('select');
             teamSelect.className = 'form-select wedge-team-select';
             teamSelect.style.cssText = 'max-width:40%;';
@@ -29703,8 +29767,8 @@ window.addEventListener('online', () => { if (!document.hidden) restartPoll(); }
             // mission-sector.php's create action already accepts team_id and
             // sets status to 'assigned' when it's present (same as any
             // hand-drawn sector assigned at creation) - blank/unassigned
-            // just omits it, same as leaving .sector-team-select on "—" does
-            // elsewhere, so no extra branching needed here.
+            // just omits it, same as leaving the assign window's team on "—"
+            // does, so no extra branching needed here.
             const teamId = teamSelects[i] ? teamSelects[i].value : '';
             if (teamId) data.set('team_id', teamId);
             return fetch('mission-sector.php', {method: 'POST', body: data}).then(r => r.json());

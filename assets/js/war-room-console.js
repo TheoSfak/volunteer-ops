@@ -1480,7 +1480,7 @@ if (typeof module !== 'undefined' && module.exports) {
     function failed(e) { toast(t('common.send_failed'), 'bad'); if (window.console) console.error(e); }
 
     /**
-     * A sector goes to a team through mission-sector.php, as the page's own sectorAdminSetTeam()
+     * A sector goes to a team through mission-sector.php, as the page's own openSectorAssignModal()
      * does - same request, same redraw of the map - but says what happened. That function answers
      * only with an alert() on failure and nothing at all on success: the sector shows up as one
      * more order under a team that may already have several, so «Αποστολή» looked like it did

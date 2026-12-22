@@ -590,8 +590,8 @@ final class TeamArcsTest extends TestCase
         // The route composer.
         $this->assertStringContainsString('id="routeTravelSelect"', $page);
         $this->assertStringContainsString("travel_mode: teamSelect.value === '' || !routeTravelSelect ? '' : routeTravelSelect.value", $page);
-        // A sector's team picker, in its popup and in the list.
-        $this->assertSame(2, substr_count($page, "travelSelectHtml('sector-travel-select"));
+        // A sector's assign window (its popup and its list row open it).
+        $this->assertSame(1, substr_count($page, "travelSelectHtml('sector-travel-select"));
         $this->assertStringContainsString("data.append('travel_mode'", $page);
         // The console's «Αποστολή» for a sector.
         $console = $this->source('assets/js/war-room-console.js');

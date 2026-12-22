@@ -31,6 +31,7 @@ const {
     isPointerOnlyComputer,
     bearing,
     destinationPoint,
+    sectorSweepMinutes,
     escapeHtml,
     parseCoordsInput,
     polygonAreaSquareMeters,
@@ -1023,4 +1024,12 @@ test('with every pause already run out the map layer looks again in a second, ne
     assert.equal(osmRetryDelayMs([1000], 1000), 1000, 'a time that is exactly now has run out too');
     assert.equal(osmRetryDelayMs([], 1000), 1000);
     assert.equal(osmRetryDelayMs(undefined, 1000), 1000);
+});
+
+test('sectorSweepMinutes(): area over the strip the team covers, at walking speed', () => {
+    assert.equal(sectorSweepMinutes(75000, 5, 10, 1.5), 60);
+    assert.equal(sectorSweepMinutes(150000, 5, 10, 1.5), 120);
+    for (const bad of [[0, 5, 10, 1.5], [75000, 0, 10, 1.5], [75000, 5, 0, 1.5], [75000, 5, 10, 0]]) {
+        assert.equal(sectorSweepMinutes(...bad), null);
+    }
 });
