@@ -7,6 +7,7 @@
  */
 
 require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/includes/functions-ring-area.php';
 requireLogin();
 
 header('Content-Type: application/json');
@@ -184,11 +185,26 @@ if ($action === 'upload') {
     if ($clientUuid !== '' && !preg_match('/^[A-Za-z0-9-]{8,64}$/', $clientUuid)) {
         $clientUuid = '';
     }
+    // «Δεν περνιέται εδώ» with a photo (SAR phase 5b): refused before anything is stored.
+    $report = null;
+    if ((string) post('imp_reason') !== '') {
+        $report = impassableReportInput((string) post('imp_reason'), post('imp_radius'), post('imp_lat'), post('imp_lng'));
+        if (!$report || $clientUuid === '') {
+            echo json_encode(['ok' => false, 'error' => t('common.invalid_request')]);
+            exit;
+        }
+        if (!impassableMayReport($missionId, (int) $userId)) {
+            echo json_encode(['ok' => false, 'error' => t('ring_area.report_no_sector')]);
+            exit;
+        }
+    }
     $storedByUuid = "SELECT id, media_type, thumb_stored_name, lat, lng, accuracy_m, poi_id, created_at
                      FROM mission_photos WHERE mission_id = ? AND user_id = ? AND client_uuid = ?";
     if ($clientUuid !== '') {
         $already = dbFetchOne($storedByUuid, [$missionId, $userId, $clientUuid]);
         if ($already) {
+            // The photo landed but the report may not have: same uuid, so this is safe to repeat.
+            if ($report) createImpassableReport($mission, (int) $userId, $report, (int) $already['id'], $clientUuid);
             echo json_encode(['ok' => true, 'media' => $uploadPayload($already)]);
             exit;
         }
@@ -217,6 +233,10 @@ if ($action === 'upload') {
         $maxSize = VIDEO_MAX_SIZE;
     } else {
         echo json_encode(['ok' => false, 'error' => t('photo.invalid_type')]);
+        exit;
+    }
+    if ($report && $mediaType !== 'photo') {
+        echo json_encode(['ok' => false, 'error' => t('ring_area.report_photo_only')]);
         exit;
     }
     if ($file['size'] > $maxSize) {
@@ -378,8 +398,13 @@ if ($action === 'upload') {
     }
     logAudit('upload_mission_photo', 'mission_photos', $photoId, null, ['mission_id' => $missionId, 'media_type' => $mediaType, 'route_waypoint_id' => $routeWaypointId, 'poi_id' => $poiId]);
 
+    // A report's photo answers no «send a photo» order and is announced as a report.
+    if ($report) {
+        createImpassableReport($mission, (int) $userId, $report, (int) $photoId, $clientUuid);
+    }
+
     // Auto-fulfill any outstanding War Room "send a photo/video" orders of this type for this user.
-    $fulfilled = dbExecute(
+    $fulfilled = $report ? 0 : dbExecute(
         "UPDATE mission_order_recipients r
          JOIN mission_orders o ON o.id = r.order_id
          SET r.fulfilled_at = NOW()
@@ -391,7 +416,9 @@ if ($action === 'upload') {
         resolveFulfilledOrderDeclines((int) $userId);
     }
 
-    if ($isPoi) {
+    if ($report) {
+        // createImpassableReport() has told command already.
+    } elseif ($isPoi) {
         notifyPoiReported($missionId, $mission['title'], $mission['responsible_user_id'] ? (int) $mission['responsible_user_id'] : null, $user['name'], $userId, $poiIsMerge);
     } else {
         notifyPhotoReceived($missionId, $mission['title'], $mission['responsible_user_id'] ? (int) $mission['responsible_user_id'] : null, $user['name'], $userId, $mediaType);
