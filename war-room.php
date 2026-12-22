@@ -13938,6 +13938,7 @@ function sectorStepOffline(id, action, status, note) {
     if (map) map.closePopup();
     renderMySectors(sectors);
     renderSectorLayer(sectors); renderSectorsList(sectors);
+    if (typeof sectorScreenDraw === 'function') sectorScreenDraw();
     enqueueAction({kind: 'sector', action, id: Number(id), status: status || '', from, note: note || ''});
     const mb = window.MeshBle;
     const viaRadio = !mb ? Promise.resolve(false)
@@ -13946,13 +13947,20 @@ function sectorStepOffline(id, action, status, note) {
     viaRadio.then(sent => opToast(t(sent ? 'dispatch.offline_step_radio' : 'dispatch.offline_step_queued'), {ms: 8000}));
     return true;
 }
-function sectorSelfAdvance(id, status, btnEl) {
-    if (btnEl) btnEl.disabled = true;
+function sectorSelfAdvance(id, status, btnEl, finishNote) {
     // Optional note, entered in the sibling input right next to the button —
     // deliberately not a separate popup/step, so the fast "just tap to
     // advance" case stays exactly one click; the note is purely additive.
     const noteInput = btnEl ? btnEl.closest('.sector-advance-group')?.querySelector('.sector-advance-note') : null;
-    const note = noteInput ? noteInput.value.trim() : '';
+    const typed = noteInput ? noteInput.value.trim() : '';
+    const sec = (sectors || []).find(s => String(s.id) === String(id));
+    if (status === 'completed' && finishNote === undefined && sec && sec.is_my_team && sec.tactic && typeof sectorFinishOpen === 'function') {
+        if (map) map.closePopup();
+        sectorFinishOpen(id, typed);
+        return;
+    }
+    if (btnEl) btnEl.disabled = true;
+    const note = finishNote !== undefined ? finishNote : typed;
     const data = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'status', id, status});
     if (note) data.set('note', note);
     fetch('mission-sector.php', {method:'POST', body:data}).then(r => r.json()).then(result => {

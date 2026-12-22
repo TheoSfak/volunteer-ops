@@ -213,6 +213,14 @@ final class SectorTacticTest extends TestCase
         $this->assertStringContainsString('mission-sector-coverage.php?mission_id=', $js);
     }
 
+    public function testFinishingASweptSectorAsksWhatHappened(): void
+    {
+        $this->assertStringContainsString('sectorFinishOpen(', \WarRoomSource::full());
+        $js = (string) file_get_contents(__DIR__ . '/../assets/js/war-room-sector-screen.js');
+        $this->assertStringContainsString('function sectorFinishOpen(', $js);
+        $this->assertStringContainsString("sectorSelfAdvance(st.id, 'completed'", $js);
+    }
+
     private function user(): int
     {
         return (int) dbInsert("INSERT INTO users (name, email, password) VALUES ('Tactic', ?, 'x')", ['tac-' . uniqid('', true) . '@example.invalid']);

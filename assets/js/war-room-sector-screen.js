@@ -157,3 +157,31 @@ if (!document.querySelector('[data-card-id="incidentFormCard"]')) {
     const clue = document.querySelector('#sectorScreen [data-sector="clue"]');
     if (clue) clue.hidden = true;
 }
+
+// «Τέλος τομέα»: what was found, whether the line held, what was left out.
+function sectorFinishOpen(id, typedNote) {
+    if (!sectorScreenState || String(sectorScreenState.id) !== String(id)) sectorScreenOpen(id);
+    const st = sectorScreenState;
+    const item = st && sectorScreenItem(st.id);
+    if (!item) return;
+    // The order popup sits above this screen and would cover the form.
+    if (opMode !== 'closed') opMinimize();
+    const form = document.getElementById('sectorFinishForm');
+    form.reset();
+    form.elements.missed.value = typedNote || '';
+    const sweep = item.tactic === 'sweep';
+    document.getElementById('sectorFinishKept').hidden = !sweep;
+    form.querySelectorAll('[name="kept"]').forEach(r => { r.required = sweep; });
+    document.getElementById('sectorFinishSend').disabled = false;
+    sectorScreenShowForm(true);
+}
+
+document.getElementById('sectorFinishForm')?.addEventListener('submit', event => {
+    event.preventDefault();
+    const st = sectorScreenState;
+    if (!st) return;
+    const data = new FormData(event.target);
+    const note = sectorFinishNote({found: data.get('found'), kept: data.get('kept'), missed: data.get('missed')}, t);
+    // Sent, or queued when there is no signal; either way the sector reads completed and the screen closes.
+    sectorSelfAdvance(st.id, 'completed', document.getElementById('sectorFinishSend'), note);
+});
