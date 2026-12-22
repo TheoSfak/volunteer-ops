@@ -304,6 +304,14 @@ final class SectorTacticTest extends TestCase
         $this->assertStringContainsString('war_room_hasty_speed_kmh', file_get_contents(__DIR__ . '/../settings.php'));
     }
 
+    public function testTheTeamFollowsTheRoute(): void
+    {
+        $js = file_get_contents(__DIR__ . '/../assets/js/war-room-sector-screen.js');
+        $this->assertStringContainsString('sectorPathProgress(item.path', $js);
+        $this->assertStringContainsString('L.polyline(item.path', $js);
+        $this->assertStringContainsString('lat: sector.path[0][0]', \WarRoomSource::full());
+    }
+
     private function user(): int
     {
         return (int) dbInsert("INSERT INTO users (name, email, password) VALUES ('Tactic', ?, 'x')", ['tac-' . uniqid('', true) . '@example.invalid']);
