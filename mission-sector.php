@@ -487,6 +487,17 @@ if ($action === 'assign') {
     exit;
 }
 
+if ($action === 'continue') {
+    $result = continueSectorTomorrow($mission, (int) $userId, (int) post('id'), post('on') === '1');
+    if (!$result['ok']) {
+        echo json_encode($result);
+        exit;
+    }
+    notifyOrdersWithdrawn($missionId, $mission['title'], $result['withdrawn'], 'mission_sector_assigned');
+    echo json_encode(['ok' => true] + loadSectorPollPayload($missionId, $userId, $canManageWarRoom, $isApprovedParticipant));
+    exit;
+}
+
 if ($action === 'delete') {
     $sectorId = (int) post('id');
     $row = dbFetchOne("SELECT id, area_id FROM mission_search_sectors WHERE id = ? AND mission_id = ?", [$sectorId, $missionId]);

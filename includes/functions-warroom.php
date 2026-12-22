@@ -1821,7 +1821,7 @@ function loadMissionSectorsForUser(int $missionId, int $userId, bool $canManageW
         "SELECT s.id, s.area_id, s.team_id, s.label, s.geo, s.status, s.status_updated_at,
                 su.name AS status_updated_by_name, s.acknowledged_at, au.name AS acknowledged_by_name,
                 s.created_at, cu.name AS created_by_name, s.travel_mode, s.tactic, s.spacing_m, s.lane_width_m, s.lane_bearing, s.path,
-                mt.codename, mt.team_number, mt.color
+                mt.codename, mt.team_number, mt.color, s.continue_at
          FROM mission_search_sectors s
          LEFT JOIN mission_teams mt ON mt.id = s.team_id
          LEFT JOIN users su ON su.id = s.status_updated_by
@@ -1987,6 +1987,7 @@ function loadMissionSectorsForUser(int $missionId, int $userId, bool $canManageW
             // so handing the sector to another team leaves them undeclined.
             'declined'               => $teamId !== null ? ($declines['sector:' . $sectorId]['t' . $teamId] ?? null) : null,
             'can_decline'            => $isApprovedParticipant && $isMyTeam && $row['status'] !== 'completed',
+            'continue'               => sectorContinues($row['continue_at'], $logBySector[$sectorId] ?? []),
             'next_status'            => $nextStatus,
             'next_status_label'      => $nextStatus ? sectorStatusLabel($nextStatus) : null,
             'buildings'              => $buildings,
