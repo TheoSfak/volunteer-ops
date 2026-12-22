@@ -124,6 +124,8 @@ final class SearchDayTest extends TestCase
     public function testThePageHasTheDayAndMarkingControls(): void
     {
         $page = \WarRoomSource::full();
+        // The markup itself, not only a mention of it.
+        $this->assertStringContainsString('data-day="<?= $day ?>"', $page);
         foreach (['id="searchDayBox"', 'war-room-search-day.js', 'id="ringAreaManual"', 'id="ringAreaSearchedBtn"', 'id="searchSummaryLink"',
                   'sector-searched-btn', 'sector-continue-btn', 'item.continue'] as $needle) {
             $this->assertStringContainsString($needle, $page);

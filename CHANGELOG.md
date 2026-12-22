@@ -2,7 +2,14 @@
 
 All notable changes to VolunteerOps.
 
-### v3.551.0 - 2026-12-22 (Latest)
+### v3.552.0 - 2026-12-22 (Latest)
+- Feature: a search that runs over days can be read by «Σήμερα», «Χθες» or «Όλες» (the day changes at 06:00): ring figures, team coverage and heat layer.
+- Feature: «Ψάχτηκε χωρίς GPS» marks a whole sector or a drawn shape, in its own colour and figure.
+- Feature: «Συνέχεια αύριο» frees a half-searched sector's team and keeps it flagged until it is completed.
+- Feature: «Σύνοψη ημέρας», a printable page with map, rings, sectors, impassable ground and team notes.
+- Database: migration 238 adds one table and two columns; it runs on the first page load.
+
+### v3.551.0 - 2026-12-22
 - Feature: «Δεν περνιέται εδώ» on the sector screen. A team reports impassable ground (point, radius, reason, photo), also with no signal.
 - Feature: the coordinator approves or rejects each report; only approved ones are counted out of the search rings.
 - Database: migration 237 adds columns to one table; it runs on the first page load.

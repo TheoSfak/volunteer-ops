@@ -1,5 +1,7 @@
 /* Which day of a long search the map and the figures show (SAR phase 6). Command only. */
-const WR_DAY_KEY = 'wr-search-day-' + (typeof WR_MISSION_ID !== 'undefined' ? WR_MISSION_ID : 0);
+// Read from the card: the page declares WR_MISSION_ID after this file has run.
+const wrDayMission = document.getElementById('searchDayBox')?.dataset.mission || '0';
+const WR_DAY_KEY = 'wr-search-day-' + wrDayMission;
 let wrSearchDay = 'all';
 try { wrSearchDay = sessionStorage.getItem(WR_DAY_KEY) || 'all'; } catch (e) { /* starts on all */ }
 
@@ -13,7 +15,7 @@ function wrDayPaint() {
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
     const link = document.getElementById('searchSummaryLink');
-    if (link) link.href = 'mission-search-summary.php?mission_id=' + WR_MISSION_ID + wrDayQuery();
+    if (link) link.href = 'mission-search-summary.php?mission_id=' + wrDayMission + wrDayQuery();
 }
 
 document.getElementById('searchDayBox')?.addEventListener('click', e => {
