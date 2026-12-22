@@ -10,6 +10,8 @@
  * includes/migrations.php.
  */
 
+require_once __DIR__ . '/functions-sector-tactic.php';
+
 if (!defined('VOLUNTEEROPS')) {
     die('Direct access not permitted');
 }
