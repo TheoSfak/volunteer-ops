@@ -3777,6 +3777,20 @@ ALTER TABLE mission_impassable_areas
     ADD COLUMN reviewed_by INT UNSIGNED NULL,
     ADD COLUMN reviewed_at DATETIME NULL,
     ADD UNIQUE KEY uk_impassable_report (mission_id, created_by, client_uuid);
+
+CREATE TABLE IF NOT EXISTS mission_searched_areas (
+    id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    mission_id INT UNSIGNED NOT NULL,
+    sector_id INT UNSIGNED NULL,
+    geo MEDIUMTEXT NOT NULL,
+    searched_day DATE NOT NULL,
+    created_by INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL,
+    KEY idx_mission (mission_id),
+    CONSTRAINT fk_searched_mission FOREIGN KEY (mission_id) REFERENCES missions(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE `mission_search_sectors`  ADD COLUMN `continue_at` DATETIME NULL, ADD COLUMN `continue_by` INT UNSIGNED NULL;
 ALTER TABLE `mission_routes`          ADD COLUMN `travel_mode` ENUM('foot','vehicle') NULL DEFAULT NULL COMMENT 'How the team was told to go; NULL = its own transport';
 ALTER TABLE `dispatch_eta_cache`      ADD COLUMN `route_m` INT UNSIGNED NULL DEFAULT NULL COMMENT 'Metres of the routed path (not the straight line)';
 

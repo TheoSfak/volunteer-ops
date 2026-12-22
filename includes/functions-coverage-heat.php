@@ -43,6 +43,7 @@
  */
 
 require_once __DIR__ . '/functions-sector-tactic.php';
+require_once __DIR__ . '/functions-search-day.php';
 
 /** The smallest cell, in metres: what the GPS of a phone in a hand can tell apart. */
 const COVERAGE_HEAT_CELL_M = 20;
@@ -391,14 +392,15 @@ function coverageHeatGround(int $missionId): array
  * on (the sectors, the areas with their terrain, the buildings), so that neither a new fix nor a change of an
  * area's ground leaves the page with an old picture.
  */
-function coverageHeatSignature(int $missionId): string
+function coverageHeatSignature(int $missionId, ?string $day = null): string
 {
+    [$daySql, $dayParams] = searchDaySql($day);
     $pings = dbFetchOne(
         "SELECT COUNT(*) AS c, COALESCE(MAX(vp.id), 0) AS m
          FROM volunteer_pings vp
          JOIN shifts s ON s.id = vp.shift_id
-         WHERE s.mission_id = ? AND (vp.accuracy_meters IS NULL OR vp.accuracy_meters <= ?)",
-        [$missionId, coverageHeatLoosestAccuracy()]
+         WHERE s.mission_id = ? AND (vp.accuracy_meters IS NULL OR vp.accuracy_meters <= ?)$daySql",
+        [$missionId, coverageHeatLoosestAccuracy(), ...$dayParams]
     );
     $sectors = dbFetchOne(
         "SELECT COUNT(*) AS c, COALESCE(SUM(CRC32(CONCAT(id, ':', area_id, ':', geo))), 0) AS h FROM mission_search_sectors WHERE mission_id = ?",
@@ -413,7 +415,7 @@ function coverageHeatSignature(int $missionId): string
         [$missionId]
     );
     $ground = implode(':', [$sectors['c'] ?? 0, $sectors['h'] ?? 0, $areas['c'] ?? 0, $areas['h'] ?? 0, $buildings['c'] ?? 0, $buildings['m'] ?? 0]);
-    return ((int) ($pings['c'] ?? 0)) . '-' . ((int) ($pings['m'] ?? 0)) . '-' . dechex(crc32($ground));
+    return ((int) ($pings['c'] ?? 0)) . '-' . ((int) ($pings['m'] ?? 0)) . '-' . dechex(crc32($ground)) . ($day === null ? '' : '-d' . $day);
 }
 
 /** The most cells one TEAM's answer carries: a few teams share one request that the page repeats every half minute. */
@@ -423,7 +425,7 @@ const COVERAGE_TEAM_MAX_CELLS = 2500;
  * What the per-team picture was made from: everything coverageHeatSignature() looks at, and who belongs to which
  * team (moving a person to another team moves their ground with them) and how each team is named and coloured.
  */
-function coverageTeamSignature(int $missionId): string
+function coverageTeamSignature(int $missionId, ?string $day = null): string
 {
     $members = dbFetchOne(
         "SELECT COUNT(*) AS c, COALESCE(SUM(CRC32(CONCAT(team_id, ':', user_id))), 0) AS h FROM mission_team_members WHERE mission_id = ?",
@@ -435,7 +437,7 @@ function coverageTeamSignature(int $missionId): string
         [$missionId]
     );
     $who = implode(':', [$members['c'] ?? 0, $members['h'] ?? 0, $teams['c'] ?? 0, $teams['h'] ?? 0]);
-    return coverageHeatSignature($missionId) . '-t' . dechex(crc32($who));
+    return coverageHeatSignature($missionId, $day) . '-t' . dechex(crc32($who));
 }
 
 /**
@@ -449,9 +451,10 @@ function coverageTeamSignature(int $missionId): string
  *
  * @return array{teams: list<array{id: int, label: string, color: string, cells: list<array{0: float, 1: float}>, cell_m: int, people: int, fixes: int}>, sig: string}
  */
-function computeMissionTeamCoverage(int $missionId): array
+function computeMissionTeamCoverage(int $missionId, ?string $day = null): array
 {
-    $sig = coverageTeamSignature($missionId);
+    $sig = coverageTeamSignature($missionId, $day);
+    [$daySql, $dayParams] = searchDaySql($day);
     $ground = coverageHeatGround($missionId);
     $teams = dbFetchAll("SELECT id, codename, team_number, color FROM mission_teams WHERE mission_id = ? ORDER BY id", [$missionId]);
     $rows = dbFetchAll(
@@ -459,9 +462,9 @@ function computeMissionTeamCoverage(int $missionId): array
          FROM volunteer_pings vp
          JOIN shifts s ON s.id = vp.shift_id
          JOIN mission_team_members mtm ON mtm.mission_id = s.mission_id AND mtm.user_id = vp.user_id
-         WHERE s.mission_id = ? AND (vp.accuracy_meters IS NULL OR vp.accuracy_meters <= ?)
+         WHERE s.mission_id = ? AND (vp.accuracy_meters IS NULL OR vp.accuracy_meters <= ?)$daySql
          ORDER BY vp.user_id, vp.created_at, vp.id",
-        [$missionId, coverageHeatLoosestAccuracy($ground['terrains'])]
+        [$missionId, coverageHeatLoosestAccuracy($ground['terrains']), ...$dayParams]
     );
     $byTeam = [];
     foreach ($rows as $row) {
@@ -492,17 +495,18 @@ function computeMissionTeamCoverage(int $missionId): array
  *
  * @return array{cells: list<array{0: float, 1: float, 2: int}>, cell_m: int, max: int, p95: int, people: int, fixes: int, terrains: list<string>, sig: string}
  */
-function computeMissionCoverageHeat(int $missionId): array
+function computeMissionCoverageHeat(int $missionId, ?string $day = null): array
 {
-    $sig = coverageHeatSignature($missionId);
+    $sig = coverageHeatSignature($missionId, $day);
+    [$daySql, $dayParams] = searchDaySql($day);
     $ground = coverageHeatGround($missionId);
     $pings = dbFetchAll(
         "SELECT vp.user_id, vp.lat, vp.lng, vp.accuracy_meters, vp.created_at
          FROM volunteer_pings vp
          JOIN shifts s ON s.id = vp.shift_id
-         WHERE s.mission_id = ? AND (vp.accuracy_meters IS NULL OR vp.accuracy_meters <= ?)
+         WHERE s.mission_id = ? AND (vp.accuracy_meters IS NULL OR vp.accuracy_meters <= ?)$daySql
          ORDER BY vp.user_id, vp.created_at, vp.id",
-        [$missionId, coverageHeatLoosestAccuracy($ground['terrains'])]
+        [$missionId, coverageHeatLoosestAccuracy($ground['terrains']), ...$dayParams]
     );
     return coverageHeatCells($pings, $ground) + ['sig' => $sig];
 }

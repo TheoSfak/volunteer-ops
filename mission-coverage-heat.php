@@ -39,10 +39,11 @@ session_write_close();
 // `by=team` (v3.440.0): the same ground kept apart per team, for the «Κάλυψη ομάδων» layer of the
 // layers menu, which every skin has. Same gate, same «anything new?» answer.
 $byTeam = (string) get('by') === 'team';
-$sig = $byTeam ? coverageTeamSignature($missionId) : coverageHeatSignature($missionId);
+$day = searchDayInput((string) get('day'));
+$sig = $byTeam ? coverageTeamSignature($missionId, $day) : coverageHeatSignature($missionId, $day);
 if ($sig === (string) get('sig')) {
     echo json_encode(['ok' => true, 'unchanged' => true, 'sig' => $sig]);
     exit;
 }
 
-echo json_encode(['ok' => true] + ($byTeam ? computeMissionTeamCoverage($missionId) : computeMissionCoverageHeat($missionId)));
+echo json_encode(['ok' => true] + ($byTeam ? computeMissionTeamCoverage($missionId, $day) : computeMissionCoverageHeat($missionId, $day)));

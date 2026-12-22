@@ -207,8 +207,8 @@ final class TeamCoverageFocusTest extends TestCase
     {
         $src = $this->source('mission-coverage-heat.php');
         $this->assertStringContainsString("(string) get('by') === 'team'", $src);
-        $this->assertStringContainsString('coverageTeamSignature($missionId)', $src);
-        $this->assertStringContainsString('computeMissionTeamCoverage($missionId)', $src);
+        $this->assertStringContainsString('coverageTeamSignature($missionId, $day)', $src);
+        $this->assertStringContainsString('computeMissionTeamCoverage($missionId, $day)', $src);
         $this->assertLessThan(strpos($src, 'coverageTeamSignature'), strpos($src, 'canManageActionRoom('), 'the gate comes first');
         $this->assertLessThan(strpos($src, 'computeMissionTeamCoverage'), strpos($src, "'unchanged' => true"), 'and the cheap answer before the work');
     }

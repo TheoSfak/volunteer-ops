@@ -9039,6 +9039,28 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
                 );
             },
         ],
+        [
+            'version'     => 238,
+            'description' => 'Multi-day search: ground marked as searched without GPS (mission_searched_areas) and sectors flagged to be continued.',
+            'up' => function () {
+                dbExecute(
+                    "CREATE TABLE IF NOT EXISTS mission_searched_areas (
+                        id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                        mission_id INT UNSIGNED NOT NULL,
+                        sector_id INT UNSIGNED NULL,
+                        geo MEDIUMTEXT NOT NULL,
+                        searched_day DATE NOT NULL,
+                        created_by INT UNSIGNED NULL,
+                        created_at DATETIME NOT NULL,
+                        KEY idx_mission (mission_id),
+                        CONSTRAINT fk_searched_mission FOREIGN KEY (mission_id) REFERENCES missions(id) ON DELETE CASCADE
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+                );
+                if (!dbColumnExists('mission_search_sectors', 'continue_at')) {
+                    dbExecute("ALTER TABLE mission_search_sectors ADD COLUMN continue_at DATETIME NULL, ADD COLUMN continue_by INT UNSIGNED NULL");
+                }
+            },
+        ],
 
     ];
     // ────────────────────────────────────────────────────────────────────────
