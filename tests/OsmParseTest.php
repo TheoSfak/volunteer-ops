@@ -284,4 +284,21 @@ final class OsmParseTest extends TestCase
         $this->assertNull(osmElevation(['ele' => 'high']));
         $this->assertNull(osmElevation([]));
     }
+
+    public function testRoadsAndWaterAreABundleOfTheirOwn(): void
+    {
+        $this->assertSame('ground', osmBundleOf('roads'));
+        $this->assertSame('ground', osmBundleOf('water'));
+        $this->assertNotContains('roads', OSM_BUNDLES['core'], 'the bulk download stays as it was');
+
+        $line = [['lat' => 35.2, 'lon' => 24.8], ['lat' => 35.21, 'lon' => 24.81]];
+        $all = osmParseAll(json_encode(['elements' => [
+            ['type' => 'way', 'id' => 1, 'geometry' => $line, 'tags' => ['highway' => 'residential']],
+            ['type' => 'way', 'id' => 2, 'geometry' => $line, 'tags' => ['waterway' => 'stream']],
+            ['type' => 'node', 'id' => 3, 'lat' => 35.2, 'lon' => 24.8, 'tags' => ['highway' => 'trailhead']],
+        ]]));
+        $this->assertSame([1], array_column($all['roads'], 'id'));
+        $this->assertSame([2], array_column($all['water'], 'id'));
+        $this->assertSame([3], array_column($all['points'], 'id'));
+    }
 }
