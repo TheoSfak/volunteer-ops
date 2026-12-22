@@ -3,6 +3,7 @@
 All notable changes to VolunteerOps.
 
 ### v3.553.0 - 2026-12-22 (Latest)
+- Change: one sector card for command. It shows «Σχεδίασε τομέα» and the sectors with how much of each was searched; a sector's actions are under «Ενέργειες» and everything else under «Περισσότερα». The day filter appears from the second day of a search.
 - Removed: «Φόρτωση γκρεμών και νερού». The search rings no longer count cliffs and water from OpenStreetMap; impassable ground is what you mark or a team reports, and the restricted areas. The map's OpenStreetMap layer is unchanged.
 
 ### v3.552.2 - 2026-12-22

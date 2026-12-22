@@ -367,7 +367,7 @@ function wrcReadiness(f) {
         {key: 'teamgps', tone: f.teamsNoGps > 0 ? 'bad' : 'ok', n: f.teamsNoGps || 0, of: f.teams, names: (f.teamsNoGpsNames || []).join(', '), card: 'participantsCard'},
         {key: 'gps', tone: f.noGps > 0 ? 'warn' : 'ok', n: f.noGps, of: f.people, card: 'participantsCard'},
         {key: 'sectors', tone: f.sectors > 0 ? 'ok' : 'warn', n: f.sectors, of: 0, card: 'sectorsCard'},
-        {key: 'assigned', tone: f.sectorsFree > 0 ? 'warn' : 'ok', n: f.sectors - f.sectorsFree, of: f.sectors, card: 'sectorsListCard'},
+        {key: 'assigned', tone: f.sectorsFree > 0 ? 'warn' : 'ok', n: f.sectors - f.sectorsFree, of: f.sectors, card: 'sectorsCard'},
         {key: 'contact', tone: f.stale > 0 ? 'warn' : 'ok', n: f.stale, of: f.gpsPeople, card: 'participantsCard'},
     ];
     // Sectors that are not there cannot be assigned, and with nobody on GPS there is
@@ -527,7 +527,7 @@ if (typeof module !== 'undefined' && module.exports) {
     // old layout showed may vanish from this one.
     const PLAN_SECTIONS = [
         ['teams', 'console.plan_teams', ['teamsCard', 'participantsCard', 'shiftsCard']],
-        ['areas', 'console.plan_areas', ['sectorsListCard', 'sectorsCard', 'restrictedAreasCard', 'missingPersonCard', 'weatherCard', 'poiListCard']],
+        ['areas', 'console.plan_areas', ['sectorsCard', 'restrictedAreasCard', 'missingPersonCard', 'weatherCard', 'poiListCard']],
         ['orders', 'console.plan_orders', ['teamRoutesAdminCard', 'dispatchCard', 'scenarioCard', 'trainingCasesCard', 'routeOrderCard', 'requestLocationCard', 'requestPhotoCard', 'requestVideoCard', 'requestLiveCard', 'requestTaskCard', 'requestSpeakCard', 'broadcastCard', 'broadcastPhotoCard']],
         ['field', 'console.plan_field', ['shortageListCard', 'incidentsListCard', 'activityCard', 'trailEventsCard', 'sosAlertsCard', 'voiceMessagesCard']],
         ['mission', 'console.plan_mission', ['triageCard', 'briefingCard', 'missionVisitorsCard', 'missionMgmtCard', 'endMissionCard']],
@@ -726,7 +726,7 @@ if (typeof module !== 'undefined' && module.exports) {
         incidents: 'console.chk_close_incidents', shortages: 'console.chk_close_shortages', overdue: 'console.chk_close_overdue',
     };
     const CLOSE_GO = {
-        sos: {go: 'queue'}, orders: {go: 'teams'}, sectors: {card: 'sectorsListCard'},
+        sos: {go: 'queue'}, orders: {go: 'teams'}, sectors: {card: 'sectorsCard'},
         incidents: {filterTo: 'incident'}, shortages: {filterTo: 'shortage'}, overdue: {go: 'queue'},
     };
     const CHECK_ICON = {ok: 'bi-check-circle-fill', warn: 'bi-exclamation-triangle-fill', bad: 'bi-x-circle-fill'};

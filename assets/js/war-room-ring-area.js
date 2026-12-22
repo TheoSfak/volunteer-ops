@@ -24,7 +24,12 @@ function ringAreaApply(data) {
 function ringAreaSectorLineHtml(id) {
     const s = ringAreaData && ringAreaData.sectors[id];
     if (!s || !s.total_m2) return '';
-    return `<div class="small text-muted">${escapeHtml(t('ring_area.sector_line', {blocked: ringAreaStr(s.blocked_m2), searched: ringAreaStr(s.searched_m2), left: ringAreaStr(s.left_m2)})) + (s.manual_m2 ? ' · ' + escapeHtml(t('search_day.manual')) + ' ' + ringAreaStr(s.manual_m2) : '')}</div>`;
+    const walkable = Math.max(0, s.total_m2 - s.blocked_m2);
+    const done = Math.min(walkable, s.searched_m2 + (s.manual_m2 || 0));
+    const more = (s.blocked_m2 ? ' · ' + t('sector.progress_blocked', {blocked: ringAreaStr(s.blocked_m2)}) : '')
+        + (s.manual_m2 ? ' · ' + t('search_day.manual') + ' ' + ringAreaStr(s.manual_m2) : '');
+    return `<div class="progress mt-1" style="height:6px"><div class="progress-bar bg-success" style="width:${walkable ? Math.round(done / walkable * 100) : 0}%"></div></div>
+        <div class="small text-muted">${escapeHtml(t('sector.progress', {done: ringAreaStr(done), total: ringAreaStr(walkable)}) + more)}</div>`;
 }
 
 function ringAreaRender() {
