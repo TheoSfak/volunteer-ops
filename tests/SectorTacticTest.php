@@ -43,4 +43,61 @@ final class SectorTacticTest extends TestCase
         $this->assertGreaterThan(0, $c['sweepSpeedKmh']);
         $this->assertGreaterThan(0, $c['warnM2']);
     }
+
+    public function testAssigningWithATacticStoresItAndTellsTheTeamAgainWhenItChanges(): void
+    {
+        db()->beginTransaction();
+        try {
+            $admin = $this->user();
+            $member = $this->user();
+            $type = (int) dbFetchValue("SELECT id FROM mission_types ORDER BY id LIMIT 1");
+            $mid = (int) dbInsert(
+                "INSERT INTO missions (title, location, start_datetime, end_datetime, mission_type_id) VALUES ('Tactic', 'x', NOW(), NOW() + INTERVAL 2 HOUR, ?)",
+                [$type]
+            );
+            $mission = ['id' => $mid, 'title' => 'Tactic'];
+            $shift = (int) dbInsert("INSERT INTO shifts (mission_id, start_time, end_time) VALUES (?, NOW(), NOW() + INTERVAL 1 HOUR)", [$mid]);
+            dbInsert("INSERT INTO participation_requests (shift_id, volunteer_id, status) VALUES (?, ?, ?)", [$shift, $member, PARTICIPATION_APPROVED]);
+            dbInsert("INSERT INTO mission_action_room_participants (mission_id, user_id) VALUES (?, ?)", [$mid, $member]);
+            $team = (int) dbInsert("INSERT INTO mission_teams (mission_id, codename, team_number, created_by) VALUES (?, 'ΑΛΦΑ', 1, ?)", [$mid, $admin]);
+            dbInsert("INSERT INTO mission_team_members (team_id, mission_id, user_id) VALUES (?, ?, ?)", [$team, $mid, $member]);
+            $area = (int) dbInsert(
+                "INSERT INTO mission_search_areas (mission_id, label, geo, created_by, created_at) VALUES (?, 'Π', ?, ?, NOW())",
+                [$mid, json_encode([[35.0, 24.8], [35.0, 25.0], [35.2, 25.0]]), $admin]
+            );
+            $id = createMissionSector($mission, $admin, ['label' => 'Α', 'area_id' => (string) $area, 'geo' => json_encode([[35.0, 24.8], [35.0, 24.9], [35.1, 24.9]])])['id'];
+            $notes = fn(): int => (int) dbFetchValue("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND data LIKE ?", [$member, '%"sectorId":' . $id . '}%']);
+
+            assignMissionSector($mission, $admin, $id, $team, null, sectorTacticInput('sweep', '10'));
+            $row = dbFetchOne("SELECT tactic, spacing_m, status FROM mission_search_sectors WHERE id = ?", [$id]);
+            $this->assertSame(['sweep', 10, 'assigned'], [$row['tactic'], (int) $row['spacing_m'], $row['status']]);
+            $this->assertSame(1, $notes());
+            $message = (string) dbFetchValue("SELECT message FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 1", [$member]);
+            $this->assertStringContainsString(sectorTacticInstruction('sweep', 10), $message);
+
+            // Acknowledged, then the order changes: it has to be confirmed again.
+            dbExecute("UPDATE mission_search_sectors SET acknowledged_at = NOW(), acknowledged_by = ? WHERE id = ?", [$member, $id]);
+            assignMissionSector($mission, $admin, $id, $team, null, sectorTacticInput('sweep', '10'));
+            $this->assertSame(1, $notes(), 'the same order again is not news');
+            assignMissionSector($mission, $admin, $id, $team, null, sectorTacticInput('village', null));
+            $this->assertSame(2, $notes());
+            $this->assertNull(dbFetchValue("SELECT acknowledged_at FROM mission_search_sectors WHERE id = ?", [$id]));
+
+            // No tactic sent (scenario, console): what was chosen stays.
+            assignMissionSector($mission, $admin, $id, $team, null);
+            $this->assertSame('village', dbFetchValue("SELECT tactic FROM mission_search_sectors WHERE id = ?", [$id]));
+
+            $loaded = loadMissionSectorsForUser($mid, $admin, true, false)[0];
+            $this->assertSame('village', $loaded['tactic']);
+            $this->assertSame(t('sector.tactic.village'), $loaded['tactic_label']);
+            $this->assertSame(t('sector.tactic.village_instruction'), $loaded['tactic_instruction']);
+        } finally {
+            db()->rollBack();
+        }
+    }
+
+    private function user(): int
+    {
+        return (int) dbInsert("INSERT INTO users (name, email, password) VALUES ('Tactic', ?, 'x')", ['tac-' . uniqid('', true) . '@example.invalid']);
+    }
 }
