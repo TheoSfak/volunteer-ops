@@ -38,7 +38,7 @@ const OSM_MAX_TILES = 12;
 const OSM_CHUNK_TILES = 4;
 
 /** The groups a page may ask for. Each is one Overpass query per tile. */
-const OSM_GROUPS = ['points', 'paths', 'tracks', 'cliffs'];
+const OSM_GROUPS = ['points', 'paths', 'tracks', 'cliffs', 'roads', 'water'];
 
 /** How long an answer is trusted, and how soon a failed refresh is retried. */
 const OSM_CACHE_TTL = 31536000;  // 365 days: a downloaded tile is kept, and refreshed by hand (osm-bulk.php)
@@ -54,6 +54,8 @@ const OSM_RETRY_AFTER = 120;     // 2 minutes: Overpass itself asks for a pause 
 const OSM_BUNDLES = [
     'core'   => ['points', 'paths', 'cliffs'],
     'tracks' => ['tracks'],
+    // What a hand-drawn sector snaps to (SAR phase 4). Asked only while drawing, never in the bulk download.
+    'ground' => ['roads', 'water'],
 ];
 
 /** Overpass' own server-side limit for one query, and ours for the call. */
@@ -86,6 +88,8 @@ const OSM_BACKGROUND_WAIT = 10;
 
 /** Most features one response carries; a guard, not a tuned figure. */
 const OSM_MAX_ITEMS = 6000;
+
+const OSM_ROAD_TYPES = ['trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'living_street', 'service', 'pedestrian', 'footway', 'steps', 'bridleway'];
 
 /**
  * Public Overpass servers, tried in order; a second one goes here when there is
@@ -211,6 +215,10 @@ function osmGroupStatements(string $group, string $bb): ?array {
             return ['way["highway"="track"]' . $bb, 'out geom tags;'];
         case 'cliffs':
             return ['way["natural"="cliff"]' . $bb, 'out geom tags;'];
+        case 'roads':
+            return ['way["highway"~"^(' . implode('|', OSM_ROAD_TYPES) . ')$"]' . $bb, 'out geom tags;'];
+        case 'water':
+            return ['way["waterway"~"^(river|stream|canal|ditch|drain)$"]' . $bb, 'out geom tags;'];
     }
     return null;
 }
@@ -331,8 +339,8 @@ function osmParseAll(?string $body): ?array {
     if (!is_array($data) || !isset($data['elements']) || !is_array($data['elements'])) return null;
     if (isset($data['remark']) && stripos((string) $data['remark'], 'runtime error') !== false) return null;
 
-    $groupOfLine = ['path' => 'paths', 'track' => 'tracks', 'cliff' => 'cliffs'];
-    $out = ['points' => [], 'paths' => [], 'tracks' => [], 'cliffs' => []];
+    $groupOfLine = ['path' => 'paths', 'track' => 'tracks', 'cliff' => 'cliffs', 'road' => 'roads', 'water' => 'water'];
+    $out = ['points' => [], 'paths' => [], 'tracks' => [], 'cliffs' => [], 'roads' => [], 'water' => []];
 
     foreach ($data['elements'] as $el) {
         if (!is_array($el) || empty($el['tags']) || !is_array($el['tags']) || !isset($el['id'], $el['type'])) continue;
@@ -344,6 +352,8 @@ function osmParseAll(?string $body): ?array {
         $highway = $tags['highway'] ?? '';
         $lineCategory = ($highway === 'path' || $highway === 'track') ? $highway : null;
         if ($lineCategory === null && ($tags['natural'] ?? '') === 'cliff') $lineCategory = 'cliff';
+        if ($lineCategory === null && $type === 'w' && isset($tags['waterway'])) $lineCategory = 'water';
+        if ($lineCategory === null && $type === 'w' && in_array($highway, OSM_ROAD_TYPES, true)) $lineCategory = 'road';
 
         if ($lineCategory !== null) {
             $points = osmThin((array) ($el['geometry'] ?? []));
