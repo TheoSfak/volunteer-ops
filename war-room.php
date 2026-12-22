@@ -2702,6 +2702,7 @@ include __DIR__ . '/includes/header.php';
     .wr-sector-finish { flex: 1; overflow-y: auto; padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 12px); }
     .wr-sector-finish legend { font-size: 1rem; font-weight: 600; margin-bottom: 4px; }
     .wr-sector-finish fieldset { margin-bottom: 12px; }
+    .wr-sector-finish .form-label { color: #fff; }
     body.wr-sector-open .wr-op-strip { display: none; }
     /* «AR Προβολή Πεδίου» (assets/js/war-room-ar.js): the camera view. Fixed dark glass on a camera picture, so no theme tokens.
        It starts below the clock bar like every other fixed layer of this page. */
