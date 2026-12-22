@@ -11217,7 +11217,9 @@ function renderSectorLayer(items) {
             const navBtn = polygonNavigationBtnHtml(item.geo, {block: true});
             const popupHtml = `<strong>${escapeHtml(item.label)}</strong><br>` +
                 `<span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span> ${escapeHtml(item.team_label)}${item.tactic_label ? ' · ' + escapeHtml(item.tactic_label) : ''}${sectorCoverageBadgeHtml(item)}` +
-                sizeLine + buildingsSummary + completePrompt + navBtn + ackBtn + selfReportBtn + manageHtml;
+                sizeLine +
+                (item.tactic_instruction ? `<div class="small fw-semibold mt-1">${escapeHtml(item.tactic_instruction)}</div>` : '') +
+                buildingsSummary + completePrompt + navBtn + ackBtn + selfReportBtn + manageHtml;
 
             const archived = donePhase === 'archived';
             const outline = archived ? wrDoneSectorOutline(item, color) : color;
@@ -11692,6 +11694,7 @@ function openMapContextMenu(point, touch) {
         ? [
             document.getElementById('dispatchMapModal') ? item('cmd-dispatch', 'bi-send-fill', t(point.incident ? 'measure.cmd_dispatch_incident' : 'measure.cmd_dispatch'), point.incident ? ' wr-ctx-primary' : '') : '',
             document.getElementById('routeComposerModal') ? item('cmd-route', 'bi-signpost-split', t('measure.cmd_route')) : '',
+            document.getElementById('dispatchMapModal') && !point.incident ? item('cmd-post', 'bi-binoculars-fill', t('measure.cmd_post')) : '',
             document.getElementById('mapIncidentModal') ? item('cmd-incident', 'bi-heart-pulse-fill', t('measure.cmd_incident')) : '',
             item('cmd-note', 'bi-fonts', t('measure.cmd_note')),
             item('cmd-cp', 'bi-house-gear-fill', t(commandPost ? 'cp.ctx_move' : 'cp.ctx_set')),
@@ -11728,6 +11731,7 @@ function openMapContextMenu(point, touch) {
         else if (action === 'team-distances') measureTeamDistances();
         else if (action === 'cmd-dispatch') mapCommandDispatch(point);
         else if (action === 'cmd-route') mapCommandRoute(point);
+        else if (action === 'cmd-post') mapCommandPost(point);
         else if (action === 'cmd-incident') mapCommandIncident(point);
         else if (action === 'cmd-note') openTextAnnotationPopup(L.latLng(point.lat, point.lng));
         else if (action === 'cmd-cp') cpPlace(point.lat, point.lng);
@@ -12503,6 +12507,11 @@ function mapCommandDispatch(point) {
     if (!modalEl) return;
     pendingDispatchSeed = {points: [[point.lat, point.lng]], label: point.label || '', closed: false};
     bootstrap.Modal.getOrCreateInstance(modalEl).show();
+}
+
+// A lookout post: an ordinary point dispatch that already says what it is for.
+function mapCommandPost(point) {
+    mapCommandDispatch({lat: point.lat, lng: point.lng, label: t('sector.post_label')});
 }
 
 // «Στείλε ομάδα» to a casualty: from a right-click on its pin, its card in
@@ -13948,6 +13957,7 @@ function renderMySectors(items) {
                 <div class="small fw-semibold">${escapeHtml(b.label)}${b.all_required_checked ? ' ✅' : ''}</div>
                 ${sectorFloorChecklistHtml(b, item.can_self_report)}
             </div>`).join('');
+        const howHtml = item.tactic_instruction ? `<div class="small fw-semibold text-primary mt-1">${escapeHtml(item.tactic_instruction)}</div>` : '';
         // Area label only, not full grouping (unlike sectorsListCard) — a
         // volunteer only ever sees their own team's handful of assigned
         // sectors here, not enough of them to need a grouped view.
@@ -13964,7 +13974,7 @@ function renderMySectors(items) {
                 <strong>${escapeHtml(item.label)}</strong>
                 <span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span>
             </div>
-            ${buildingsHtml}${completePrompt}${polygonNavigationBtnHtml(item.geo, {block: true})}${stepsHtml}
+            ${howHtml}${buildingsHtml}${completePrompt}${polygonNavigationBtnHtml(item.geo, {block: true})}${stepsHtml}
         </div>`;
     }).join('');
 

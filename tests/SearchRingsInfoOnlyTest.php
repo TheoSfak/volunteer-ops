@@ -7,7 +7,7 @@ final class SearchRingsInfoOnlyTest extends TestCase
 {
     private function source(string $file): string
     {
-        return (string) file_get_contents(dirname(__DIR__) . '/' . $file);
+        return (string) \WarRoomSource::read($file);
     }
 
     public function testTheRingActionsAreGone(): void
