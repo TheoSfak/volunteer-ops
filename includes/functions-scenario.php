@@ -202,7 +202,7 @@ function loadMissionScenario(int $missionId): array {
     $areaLabels = [];
     foreach ($items as $row) {
         if ($row['kind'] === 'sector') {
-            foreach (dbFetchAll("SELECT id, label FROM mission_search_areas WHERE mission_id = ?", [$missionId]) as $area) {
+            foreach (dbFetchAll("SELECT id, label FROM mission_search_areas WHERE mission_id = ? AND is_solo = 0", [$missionId]) as $area) {
                 $areaLabels[(int) $area['id']] = (string) $area['label'];
             }
             break;

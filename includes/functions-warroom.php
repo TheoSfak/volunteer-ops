@@ -1754,7 +1754,7 @@ function loadMissionDispatchesForUser(int $missionId, int $userId, bool $canMana
  */
 function loadMissionSearchAreasForUser(int $missionId, bool $canManageWarRoom): array {
     $rows = dbFetchAll(
-        "SELECT a.id, a.label, a.geo, a.ring_index, a.terrain, a.created_at, cu.name AS created_by_name
+        "SELECT a.id, a.label, a.geo, a.ring_index, a.terrain, a.is_solo, a.created_at, cu.name AS created_by_name
          FROM mission_search_areas a
          LEFT JOIN users cu ON cu.id = a.created_by
          WHERE a.mission_id = ?
@@ -1791,6 +1791,7 @@ function loadMissionSearchAreasForUser(int $missionId, bool $canManageWarRoom): 
             // 'rural' | 'mountain' | 'urban', or null = not chosen. What
             // Verified Coverage measures this area's sectors as.
             'terrain'         => $row['terrain'],
+            'is_solo'         => (bool) $row['is_solo'],
             'sector_count'    => $rollup['total'],
             'completed_count' => $rollup['completed_count'],
             'can_manage'      => $canManageWarRoom,
@@ -1819,7 +1820,7 @@ function loadMissionSectorsForUser(int $missionId, int $userId, bool $canManageW
     $rows = dbFetchAll(
         "SELECT s.id, s.area_id, s.team_id, s.label, s.geo, s.status, s.status_updated_at,
                 su.name AS status_updated_by_name, s.acknowledged_at, au.name AS acknowledged_by_name,
-                s.created_at, cu.name AS created_by_name, s.travel_mode, s.tactic, s.spacing_m, s.lane_width_m, s.lane_bearing,
+                s.created_at, cu.name AS created_by_name, s.travel_mode, s.tactic, s.spacing_m, s.lane_width_m, s.lane_bearing, s.path,
                 mt.codename, mt.team_number, mt.color
          FROM mission_search_sectors s
          LEFT JOIN mission_teams mt ON mt.id = s.team_id
@@ -1968,6 +1969,7 @@ function loadMissionSectorsForUser(int $missionId, int $userId, bool $canManageW
             'team_id'                => $teamId,
             // Foot or vehicle, as the sector was given (null = the team's own transport).
             'travel_mode'            => normalizeTravelMode($row['travel_mode']),
+            'path'                   => $row['path'] !== null ? json_decode($row['path'], true) : null,
             'tactic'                 => $row['tactic'],
             'spacing_m'              => $row['spacing_m'] !== null ? (int) $row['spacing_m'] : null,
             'lane_width_m'           => $row['lane_width_m'] !== null ? (int) $row['lane_width_m'] : null,
@@ -4803,7 +4805,7 @@ function cancelMissionRoute(array $mission, int $userId, int $routeId, string $r
  */
 function assignMissionSector(array $mission, int $userId, int $sectorId, ?int $newTeamId, ?string $travelModeRaw, ?array $tactic = null): array {
     $missionId = (int) $mission['id'];
-    $sector = dbFetchOne("SELECT id, team_id, status, label, tactic, spacing_m FROM mission_search_sectors WHERE id = ? AND mission_id = ?", [$sectorId, $missionId]);
+    $sector = dbFetchOne("SELECT id, team_id, status, label, tactic, spacing_m, path FROM mission_search_sectors WHERE id = ? AND mission_id = ?", [$sectorId, $missionId]);
     if (!$sector) {
         return ['ok' => false, 'error' => t('common.not_found')];
     }
@@ -4813,6 +4815,11 @@ function assignMissionSector(array $mission, int $userId, int $sectorId, ?int $n
         if (!$team) {
             return ['ok' => false, 'error' => t('common.team_not_found')];
         }
+    }
+
+    // A drawn line is searched as a line; a piece of ground is not.
+    if ($newTeamId && $tactic !== null && $tactic['tactic'] !== null && ($tactic['tactic'] === 'hasty') !== ($sector['path'] !== null)) {
+        return ['ok' => false, 'error' => t('common.invalid_request')];
     }
 
     $oldTeamId = $sector['team_id'] ? (int) $sector['team_id'] : null;
@@ -6571,6 +6578,58 @@ function createMissionSector(array $mission, int $userId, array $input): array {
 }
 
 /**
+ * A sector or a hasty-search line drawn straight on the map (SAR phase 4). It gets an area of its own,
+ * hidden everywhere (is_solo), so that everything that expects a sector to lie in an area still holds.
+ * No team yet: the assign window gives it one.
+ */
+function createFreeMissionSector(array $mission, int $userId, array $input): array {
+    $missionId = (int) $mission['id'];
+    $label = mb_substr(trim((string) ($input['label'] ?? '')), 0, 255);
+    if ($label === '') {
+        return ['ok' => false, 'error' => t('sector.invalid_label')];
+    }
+    $isLine = ($input['shape'] ?? '') === 'line';
+    $points = sectorPointsInput((string) ($input['points'] ?? ''), $isLine ? 2 : 3);
+    $geo = $points === null ? [] : ($isLine ? sectorLineZone($points) : $points);
+    if (count($geo) < 3) {
+        return ['ok' => false, 'error' => t($isLine ? 'sector.draw.need_two' : 'dispatch.polygon_needs_3_points')];
+    }
+
+    $own = !db()->inTransaction();
+    if ($own) db()->beginTransaction();
+    try {
+        $areaId = insertMissionSearchArea($missionId, $label, $geo, null, $userId, true);
+        $sectorId = (int) dbInsert(
+            "INSERT INTO mission_search_sectors (mission_id, area_id, label, geo, tactic, path, status, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, 'not_started', ?, NOW())",
+            [$missionId, $areaId, $label, json_encode($geo), $isLine ? 'hasty' : null, $isLine ? json_encode($points) : null, $userId]
+        );
+        logAudit('create_mission_sector', 'mission_search_sectors', $sectorId, null, ['mission_id' => $missionId, 'drawn' => $isLine ? 'line' : 'area']);
+        if ($own) db()->commit();
+    } catch (Throwable $e) {
+        if ($own) db()->rollBack();
+        throw $e;
+    }
+    return ['ok' => true, 'id' => $sectorId];
+}
+
+/** A hidden area lives only as long as its sector. */
+function deleteSoloSearchArea(int $areaId): void {
+    dbExecute(
+        "DELETE FROM mission_search_areas WHERE id = ? AND is_solo = 1
+         AND NOT EXISTS (SELECT 1 FROM mission_search_sectors WHERE area_id = ?)",
+        [$areaId, $areaId]
+    );
+}
+
+/** The one place a search area row is written; $solo = the hidden area of a hand-drawn sector. */
+function insertMissionSearchArea(int $missionId, string $label, array $geo, ?int $ringIndex, int $userId, bool $solo = false): int {
+    return (int) dbInsert(
+        "INSERT INTO mission_search_areas (mission_id, label, geo, ring_index, is_solo, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())",
+        [$missionId, $label, json_encode($geo), $ringIndex, (int) $solo, $userId]
+    );
+}
+
+/**
  * Everything createMissionSearchArea() checks about a search area, and nothing it does (v3.459.0): the checks of
  * mission-sector.php's `create_area`, moved here unchanged so that the window's save and a scenario's staged area are held
  * to the same rules. Pure: it reads nothing and writes nothing. The checks run in the order the endpoint always ran
@@ -6631,10 +6690,7 @@ function createMissionSearchArea(array $mission, int $userId, array $input): arr
     $missionId = (int) $mission['id'];
     $ringIndex = $prepared['ring_index'];
 
-    $areaId = dbInsert(
-        "INSERT INTO mission_search_areas (mission_id, label, geo, ring_index, created_by, created_at) VALUES (?, ?, ?, ?, ?, NOW())",
-        [$missionId, $prepared['label'], json_encode($prepared['geo']), $ringIndex, $userId]
-    );
+    $areaId = insertMissionSearchArea($missionId, $prepared['label'], $prepared['geo'], $ringIndex, $userId);
     logAudit('create_mission_search_area', 'mission_search_areas', $areaId, null, ['mission_id' => $missionId, 'ring_index' => $ringIndex]);
 
     return ['ok' => true, 'id' => (int) $areaId];
@@ -14498,7 +14554,7 @@ function loadMissionActivityEventsForReport(int $missionId, bool $includeStaffOn
         "SELECT a.label, a.created_at, cu.name AS actor_name
          FROM mission_search_areas a
          LEFT JOIN users cu ON cu.id = a.created_by
-         WHERE a.mission_id = ?",
+         WHERE a.mission_id = ? AND a.is_solo = 0",
         [$missionId]
     );
     foreach ($areaCreatedRows as $row) {

@@ -95,7 +95,7 @@ foreach ($dispatchRows as $row) {
 }
 
 $areas = [];
-foreach (dbFetchAll("SELECT label, geo FROM mission_search_areas WHERE mission_id = ? ORDER BY created_at", [$missionId]) as $row) {
+foreach (dbFetchAll("SELECT label, geo FROM mission_search_areas WHERE mission_id = ? AND is_solo = 0 ORDER BY created_at", [$missionId]) as $row) {
     $geo = $decodeGeo($row['geo']);
     if ($geo !== null) $areas[] = ['label' => (string) $row['label'], 'geo' => $geo];
 }
