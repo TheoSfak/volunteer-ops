@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.546.0 - 2026-12-22 (Latest)
+### v3.547.0 - 2026-12-22 (Latest)
+- Feature: a search sector is now given to a team in one window that says how to search it. Sweep (with the gap between searchers chosen by visibility, and a time estimate) or village (walk the streets, check yards and sheds). The team gets that instruction with the notification and on its sector card, and Verified Coverage measures a village sector as a town. Large sectors raise a warning. The map menu gains "Lookout post here". Spacing, speed and the warning size are settings.
+
+### v3.546.0 - 2026-12-22
 - Change: the missing-person search rings are now information only. They are drawn faint and dashed and their popup gives the percentage and distance. The five ring actions (send team, perimeter route, interior sweep, divide into sectors, auto-assign) are gone: their routes put up to 30 numbered points on the map and their radial legs left kilometres of ground between them. Work is given out as sectors, routes and dispatches. Data created from rings earlier stays and "Reset search zones" still clears it.
 
 ### v3.545.11 - 2026-12-22
