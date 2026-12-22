@@ -3767,6 +3767,16 @@ CREATE TABLE IF NOT EXISTS mission_impassable_areas (
     KEY idx_mission (mission_id),
     CONSTRAINT fk_impassable_mission FOREIGN KEY (mission_id) REFERENCES missions(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE mission_impassable_areas
+    ADD COLUMN status VARCHAR(8) NOT NULL DEFAULT 'approved',
+    ADD COLUMN lat DECIMAL(10,7) NULL, ADD COLUMN lng DECIMAL(10,7) NULL,
+    ADD COLUMN radius_m SMALLINT UNSIGNED NULL,
+    ADD COLUMN photo_id INT UNSIGNED NULL,
+    ADD COLUMN client_uuid VARCHAR(64) NULL,
+    ADD COLUMN reviewed_by INT UNSIGNED NULL,
+    ADD COLUMN reviewed_at DATETIME NULL,
+    ADD UNIQUE KEY uk_impassable_report (mission_id, created_by, client_uuid);
 ALTER TABLE `mission_routes`          ADD COLUMN `travel_mode` ENUM('foot','vehicle') NULL DEFAULT NULL COMMENT 'How the team was told to go; NULL = its own transport';
 ALTER TABLE `dispatch_eta_cache`      ADD COLUMN `route_m` INT UNSIGNED NULL DEFAULT NULL COMMENT 'Metres of the routed path (not the straight line)';
 
