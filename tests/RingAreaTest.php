@@ -129,6 +129,8 @@ final class RingAreaTest extends TestCase
             $area = (int) dbInsert("INSERT INTO mission_search_areas (mission_id, label, geo) VALUES (?, 'a', '[[35,25],[35.001,25],[35.001,25.001]]')", [$mid]);
             dbInsert("INSERT INTO mission_search_sectors (mission_id, area_id, team_id, label, geo) VALUES (?, ?, ?, 's', '[[35,25],[35.001,25],[35.001,25.001]]')", [$mid, $area, $team]);
             $this->assertTrue(impassableMayReport($mid, $user));
+            $boss = (int) dbInsert("INSERT INTO users (name, email, password, role, is_active) VALUES ('boss', 'boss-5b@example.test', 'x', 'SYSTEM_ADMIN', 1)");
+            $told = fn(int $id) => (int) dbFetchValue("SELECT COUNT(*) FROM notifications WHERE user_id = ?", [$id]);
 
             $mission = ['id' => $mid, 'title' => '5b', 'responsible_user_id' => null];
             $in = impassableReportInput('cliff', '50', '35.0', '25.0');
@@ -137,14 +139,16 @@ final class RingAreaTest extends TestCase
             $again = createImpassableReport($mission, $user, $in, null, 'uuid-5b-0001');
             $this->assertFalse($again['new'], 'a replay is the same report');
             $this->assertSame($made['id'], $again['id']);
+            $this->assertSame(1, $told($boss), 'command hears of a new report once');
 
             $sig = ringAreaSignature($mid);
             $this->assertSame(0, computeMissionRingArea($mid)['rows'][0]['blocked_m2']);
             $this->assertCount(1, impassablePendingReports($mid));
             $this->assertTrue(impassableShapesForUser($mid, $user)[0]['pending']);
 
-            $this->assertTrue(reviewImpassableReport($mission, $user, $made['id'], true));
-            $this->assertFalse(reviewImpassableReport($mission, $user, $made['id'], false), 'already reviewed');
+            $this->assertTrue(reviewImpassableReport($mission, $boss, $made['id'], true));
+            $this->assertSame(1, $told($user), 'the reporter hears the decision');
+            $this->assertFalse(reviewImpassableReport($mission, $boss, $made['id'], false), 'already reviewed');
             $this->assertNotSame($sig, ringAreaSignature($mid));
             $blocked = computeMissionRingArea($mid)['rows'][0]['blocked_m2'];
             // 20 m cells under a 50 m circle: about 7.850 m2, give or take the cells on its edge.
