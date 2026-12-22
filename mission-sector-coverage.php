@@ -49,7 +49,7 @@ if (!$canManageWarRoom) {
         exit;
     }
     $mine = computeMissionSectorCoverage($missionId)[$sectorId] ?? null;
-    echo json_encode(['ok' => true, 'coverage' => $mine ? [$sectorId => $mine] : [], 'rings' => []]);
+    echo json_encode(['ok' => true, 'coverage' => $mine ? [$sectorId => $mine] : []]);
     exit;
 }
 
@@ -58,5 +58,4 @@ echo json_encode([
     'coverage' => computeMissionSectorCoverage($missionId),
     // Always present, even as [] when the feature's off, so the client never
     // has to special-case a missing key.
-    'rings' => getSetting('search_rings_enabled', '0') === '1' ? computeMissionRingCoverage($missionId) : [],
 ]);

@@ -7505,9 +7505,8 @@ let pendingDivideStagedArea = null;
 // openSplitSectorModal() (inside the map block) and read by the
 // splitSectorModal IIFE (a separate top-level scope further down the file).
 let pendingSplitSectorId = null;
-// Same cross-scope requirement again — set by openDispatchForRing()/
-// openRouteForRing() (near openDivideSectorsForArea(), inside the map
-// block) and consumed once, one-shot, inside dispatchMapModal's/
+// Same cross-scope requirement again — set by the console
+// (assets/js/war-room-console.js) and consumed once, one-shot, inside dispatchMapModal's/
 // routeComposerModal's own shown.bs.modal handlers (separate top-level IIFE
 // scopes further down the file). Shape: null, or {points: [[lat,lng],...],
 // label: string}.
@@ -7543,10 +7542,6 @@ let sectors = WR_BOOT.sectors;
 // 5s poll) and must survive across normal sector re-renders.
 let coverageModeActive = false;
 let sectorCoverageById = {};
-// Same idea as sectorCoverageById, but for the 4 LPB search rings — keyed by
-// ring index (0-3, matching pct=[25,50,75,95] elsewhere), not a DB id, since
-// rings have no row of their own. See computeMissionRingCoverage().
-let ringCoverageById = {};
 let media = WR_BOOT.media;
 let broadcastPhotos = WR_BOOT.broadcastPhotos;
 // Media re-renders every image tag from scratch (mission-photo-view.php is
@@ -10267,16 +10262,6 @@ function sectorCoverageBadgeHtml(item) {
         ? ` <span title="${escapeHtml(t('coverage.low_coverage_warning'))}">⚠️</span>` : '';
     return ` ${groundBadge}${warn}`;
 }
-// Same badge idiom as sectorCoverageBadgeHtml(), reusing the same generic
-// coverage.badge_tooltip key — no ring-specific translation needed. Returns
-// '' when coverage mode is off or this particular ring has no percent (e.g.
-// its radius exceeded RING_COVERAGE_MAX_RADIUS_METERS server-side).
-function ringCoverageBadgeHtml(ringIndex) {
-    const cov = ringCoverageById[ringIndex];
-    if (!coverageModeActive || !cov) return '';
-    return ` <span class="badge bg-light text-dark border" title="${escapeHtml(t('coverage.badge_tooltip'))}">🛰️ ${cov.percent}%</span>`;
-}
-
 // The kind of ground a search area lies on, which is what its sectors' Verified
 // Coverage is measured against. Chosen per AREA, not per sector: one area is one
 // kind of ground, a village at the foot of a mountain is two areas, and the 120
@@ -10422,367 +10407,6 @@ function openSplitSectorModal(sectorId) {
     const modalEl = document.getElementById('splitSectorModal');
     if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
 }
-// How many boundary points to sample a ring's circumference into — a fixed
-// count breaks down badly across the radius range (12,000m radius is ~75km
-// around, 12 points would be ~6.3km apart and wouldn't remotely trace a
-// circle). Targets one point roughly every 280m instead, clamped to
-// [8, 30] — 30 is mission-route.php's real hard server-side waypoint cap
-// (dispatch's polygon path has no such cap, but using the same clamp keeps
-// the two visually/operationally consistent).
-function ringPolygonPointCount(radiusMeters) {
-    return Math.min(30, Math.max(8, Math.round(2 * Math.PI * radiusMeters / 280)));
-}
-// "Send a team to this ring" — seeds the dispatch composer with a polygon of
-// the ring's own BAND (annularWedgePolygonPoints(), war-room-utils.js: the
-// area between the previous ring's radius and this one), then opens it
-// exactly like clicking the normal "New Dispatch" button
-// would. teamId comes from the ring popup's own team select (required —
-// the button that calls this stays disabled until one is chosen, see the
-// popupopen listener below) and is carried on pendingDispatchSeed so the
-// dispatch modal's own team select ends up pre-set to match, same one-shot
-// consume-then-null pattern the points/label already use.
-function openDispatchForRing(ringIndex, teamId) {
-    if (!missingPerson || !missingPerson.subject_category) return;
-    const radii = LPB_RING_TABLE[missingPerson.subject_category];
-    if (!radii) return;
-    const radius = radii[ringIndex];
-    const innerRadius = ringIndex > 0 ? radii[ringIndex - 1] : 0;
-    const center = {lat: missingPerson.last_seen_lat, lng: missingPerson.last_seen_lng};
-    // Ring 0 has no ring inside it, so its band IS the whole disc — kept on
-    // circleToPolygonPoints() so that case stays exactly what it was.
-    const points = innerRadius > 0
-        ? annularWedgePolygonPoints(center, innerRadius, radius, 0, 360, ringPolygonPointCount(radius))
-        : circleToPolygonPoints(center, radius, ringPolygonPointCount(radius));
-    const pct = [25, 50, 75, 95][ringIndex];
-    pendingDispatchSeed = {points, label: t('missing_person.ring_generated_label', {pct}), teamId, ringIndex};
-    map.closePopup();
-    const modalEl = document.getElementById('dispatchMapModal');
-    if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
-}
-// "Sweep this ring's perimeter" — seeds the route composer with waypoints
-// sampled around the ring's circumference (a boundary-sweep search pattern),
-// then opens it like the normal "New Route" flow. Same team-preselection
-// scope as openDispatchForRing() above.
-function openRouteForRing(ringIndex, teamId) {
-    if (!missingPerson || !missingPerson.subject_category) return;
-    const radii = LPB_RING_TABLE[missingPerson.subject_category];
-    if (!radii) return;
-    const radius = radii[ringIndex];
-    const center = {lat: missingPerson.last_seen_lat, lng: missingPerson.last_seen_lng};
-    const points = circleToPolygonPoints(center, radius, ringPolygonPointCount(radius));
-    const pct = [25, 50, 75, 95][ringIndex];
-    pendingRouteSeed = {points, label: t('missing_person.ring_generated_label', {pct}), closed: true, teamId, ringIndex};
-    map.closePopup();
-    const modalEl = document.getElementById('routeComposerModal');
-    if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
-}
-// "Sweep this ring's band" — seeds the route composer with a sector-search
-// pattern (sectorSearchLegPoints(), war-room-utils.js): straight radial legs
-// from the previous ring's radius (0 for the first ring) out to this ring's
-// own radius, stepping to the next bearing and back, like spokes on a
-// wheel. This is the actual SAR-doctrine pattern for a circular area
-// radiating from a known datum — an LPB ring IS exactly that, a probability
-// contour computed from a known last-seen point — not a homegrown pattern;
-// see sectorSearchLegPoints()'s own comment for the full reasoning and an
-// earlier concentric-arc attempt that read as scattered numbers rather than
-// a path (confirmed live) because it wasn't grounded in that doctrine.
-// Deliberately NOT a center-to-edge spiral either: that always starts at
-// radius 0 no matter which ring it's sweeping, so for ring 2/3/4 it would
-// re-walk ground already assigned to the smaller ring(s) inside it — legs
-// confined to [innerRadius, radius] can't do that by construction.
-// Open path, not a loop, same as before — ends out at the radius with
-// nothing sensible to close back to, unlike the perimeter trace.
-function openInteriorSweepForRing(ringIndex, teamId) {
-    if (!missingPerson || !missingPerson.subject_category) return;
-    const radii = LPB_RING_TABLE[missingPerson.subject_category];
-    if (!radii) return;
-    const innerRadius = ringIndex > 0 ? radii[ringIndex - 1] : 0;
-    const radius = radii[ringIndex];
-    const center = {lat: missingPerson.last_seen_lat, lng: missingPerson.last_seen_lng};
-    const legCount = sectorSearchLegCount(360);
-    const points = sectorSearchLegPoints(center, innerRadius, radius, legCount);
-    const pct = [25, 50, 75, 95][ringIndex];
-    pendingRouteSeed = {points, label: t('missing_person.ring_interior_generated_label', {pct}), closed: false, teamId, ringIndex};
-    map.closePopup();
-    const modalEl = document.getElementById('routeComposerModal');
-    if (modalEl) bootstrap.Modal.getOrCreateInstance(modalEl).show();
-}
-// Angular granularity (15°) for "divide this ring into sectors" below — NOT
-// ringPolygonPointCount()'s arc-length-scaled count. That function targets
-// roughly-constant distance between points, which matters once points
-// become an actual patrol boundary/route; here what matters is how fine an
-// angular cut an admin can make, which has nothing to do with the ring's
-// physical radius. 24 also matches the divideSectorsModal IIFE's own
-// GREEK_LETTERS.length, so wedge lettering never wraps even if every
-// available cut is used.
-const RING_SECTOR_DIVISION_POINTS = 24;
-// "Divide this ring into sectors" — creates a mission_search_areas row
-// shaped like the ring's own BAND (annularWedgePolygonPoints(), war-room-
-// utils.js) and immediately opens the existing, unmodified divide-into-
-// sectors tool (openDivideSectorsForArea() above) against it. Automates
-// only the geometry, same scope as the three ring buttons above — from here
-// the admin uses the normal chord-drawing tool, and the sectors it saves are
-// ordinary mission_search_sectors rows with the app's existing assign/
-// self-report/coverage-tracking, no different from a hand-drawn sector.
-//
-// Ring 0 keeps ringDiscPolygonPoints() and its seam-duplicate trick: it has
-// no ring inside it, so its band IS the full disc, and the cutting gesture
-// there stays center-to-boundary-vertex (a radial spoke). For rings 1-3 the
-// area is now an annulus with no center vertex, so the equivalent cut is
-// outer-vertex to the inner vertex facing it — still a radial cut producing
-// true annular sectors, but a different gesture, and the chord tool needs no
-// changes of its own either way since it is generic over any simple polygon's
-// vertex ring. One rough edge inherited from that generality: at sweepDeg 360
-// the annulus' first and last outer vertices are the same physical point, so
-// a chord drawn between those two indices is zero-length. isValidChord()'s
-// adjacency test is index-based and won't reject it.
-//
-// var + async function expression, not a plain declaration: this needs to
-// await the already-generated check below, and Annex B block-hoisting — which
-// is what makes every other helper in this block visible to the popup's button
-// handler outside it — explicitly excludes async functions. Same reasoning as
-// openAutoAssignForRing() further down.
-//
-// Unlike the three buttons above, this one needs a real
-// round trip before there's anything to act on, so it disables itself and
-// reports failure inline instead of closing the popup optimistically.
-var openDivideRingIntoSectors = async function(ringIndex, btnEl) {
-    if (!missingPerson || !missingPerson.subject_category) return;
-    const radii = LPB_RING_TABLE[missingPerson.subject_category];
-    if (!radii) return;
-    const radius = radii[ringIndex];
-    const innerRadius = ringIndex > 0 ? radii[ringIndex - 1] : 0;
-    const center = {lat: missingPerson.last_seen_lat, lng: missingPerson.last_seen_lng};
-    const geo = innerRadius > 0
-        ? annularWedgePolygonPoints(center, innerRadius, radius, 0, 360, RING_SECTOR_DIVISION_POINTS)
-        : ringDiscPolygonPoints(center, radius, RING_SECTOR_DIVISION_POINTS);
-    const pct = [25, 50, 75, 95][ringIndex];
-    // Running this twice on one ring used to leave two identical overlapping
-    // areas, each with their own sectors, and no way to clear just one of them.
-    if (!await confirmRingEmptyOrReplace(ringIndex, pct)) return;
-    if (btnEl) btnEl.disabled = true;
-    const data = new URLSearchParams({
-        csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'create_area',
-        geo: JSON.stringify(geo), label: t('missing_person.ring_sectors_area_label', {pct}),
-        ring_index: ringIndex,
-    });
-    fetch('mission-sector.php', {method: 'POST', body: data}).then(r => r.json()).then(result => {
-        if (result.ok) {
-            map.closePopup();
-            // Required, not just cleanup: openDivideSectorsForArea()'s own
-            // shown.bs.modal handler resolves currentArea via a synchronous
-            // areas.find(a => a.id === pendingDivideAreaId) — without
-            // refreshing the client-side areas array first, that lookup
-            // returns null and the modal opens against nothing.
-            sectorRefreshAfter(result.sectors, result.areas);
-            openDivideSectorsForArea(result.id);
-        } else {
-            alert(result.error || t('common.send_failed'));
-            if (btnEl) btnEl.disabled = false;
-        }
-    }).catch(() => { alert(t('common.send_failed')); if (btnEl) btnEl.disabled = false; });
-};
-// "Auto-assign this ring" — the smart version of openDivideRingIntoSectors()
-// above: instead of the admin manually cutting wedges, this divides the
-// ring itself, sizing each team's angular share proportionally to how many
-// members it has (a 5-person team gets ~2.5x the width of a 2-person team),
-// and for each team creates BOTH an annular-wedge sector
-// (annularWedgePolygonPoints(), war-room-utils.js) assigned to that team, AND
-// a sector-search route (sectorSearchLegPoints(), war-room-utils.js) — both
-// confined to that team's wedge AND to the band between the previous ring's
-// radius and this one, the same "don't re-walk the smaller ring(s)" reasoning
-// openInteriorSweepForRing() already applies, just per-team here. The sector
-// used to be a full-disc wedge (center out to this ring's radius) while its
-// route only ever swept the band, so verified coverage measured the team's
-// GPS against ground they were never routed through — under-reporting real
-// coverage and tripping the <60% low-coverage warning on a correctly
-// executed search. Area and route now describe the same ground. Teams
-// with 0 members are skipped entirely (nothing to meaningfully assign);
-// ties in member count resolve by team creation order (missionTeamsForRoute's
-// own natural order), no extra logic needed.
-//
-// Sequential, not Promise.all: each team's sector needs the area id its own
-// create_area call just returned, and sequential-with-stop keeps a partial
-// failure legible (report which team failed and how many succeeded before
-// it, point at the Reset button above to clean up and retry) rather than
-// needing any client-side rollback — every step here already reuses fully
-// audited, notification-sending create actions, so there's nothing to roll
-// back that the server doesn't already know about.
-// var, not `async function ...` — this whole region turns out to sit
-// inside the bare scoped block opened way above (its real
-// closing brace is 1300+ lines down, near updateMissingPersonLocationPreview
-// — the block is far bigger than several nearby comments assume). Plain
-// `function` declarations there still end up global via legacy sloppy-mode
-// Annex B block-hoisting, which is how every other ring helper here already
-// gets away with it, but Annex B explicitly excludes async functions, so a
-// same-shape `async function` declaration stays invisible to the popup's
-// button handler outside the block. `var` sidesteps that: it hoists to the
-// enclosing script scope regardless of which block it's textually inside.
-// Wipes exactly ONE ring's generated content, leaving the other three rings
-// and anything hand-drawn alone, via the three clear_ring_generated actions'
-// optional ring_index. Two callers want this: undoing a half-finished
-// auto-assign, and replacing what a ring already holds before running a
-// shortcut over it again. Before it existed the only cleanup was the global
-// Reset button, which takes all four rings with it.
-// var + async function expression for the same Annex B reason documented on
-// openAutoAssignForRing() below.
-var clearRingGenerated = async function(ringIndex, pct) {
-    const body = () => new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'clear_ring_generated', ring_index: ringIndex});
-    const [sectorResult, dispatchResult, routeResult] = await Promise.all([
-        fetch('mission-sector.php', {method: 'POST', body: body()}).then(r => r.json()).catch(() => ({ok: false})),
-        fetch('mission-dispatch.php', {method: 'POST', body: body()}).then(r => r.json()).catch(() => ({ok: false})),
-        fetch('mission-route.php', {method: 'POST', body: body()}).then(r => r.json()).catch(() => ({ok: false})),
-    ]);
-    if (sectorResult.ok) sectorRefreshAfter(sectorResult.sectors, sectorResult.areas);
-    if (dispatchResult.ok && dispatchResult.dispatches) renderDispatches(dispatches = dispatchResult.dispatches);
-    if (routeResult.ok && routeResult.routes) {
-        routes = routeResult.routes;
-        renderMyRoutes(routes);
-        renderRoutesAdmin(routes); renderRouteLayer(routes);
-    }
-    if (!sectorResult.ok || !dispatchResult.ok || !routeResult.ok) {
-        alert(t('missing_person.ring_clear_failed', {pct}));
-    }
-};
-// What ONE ring currently holds from an earlier shortcut run. Sectors are
-// counted through their parent area's ring_index, the same way the global
-// Reset button's confirm does — mission_search_sectors has no ring_index
-// column of its own, its area_id FK cascades instead. ring_index arrives as a
-// real int or null (cast server-side in functions-warroom.php), so === is safe.
-function ringGeneratedCounts(ringIndex) {
-    const ringAreaIds = new Set(areas.filter(a => a.ring_index === ringIndex).map(a => String(a.id)));
-    return {
-        areas: ringAreaIds.size,
-        sectors: sectors.filter(s => ringAreaIds.has(String(s.area_id))).length,
-        dispatches: dispatches.filter(d => d.ring_index === ringIndex).length,
-        routes: routes.filter(r => r.ring_index === ringIndex && r.status === 'active').length,
-    };
-}
-// Neither shortcut used to check whether its own ring had already been run.
-// Clicking Divide twice left two identical overlapping areas; clicking
-// Auto-assign twice built a second full set of wedges, sectors AND route
-// orders for every team — duplicate orders pushed to real phones, with the
-// global Reset as the only way out. Both now offer to replace just this ring
-// first. Returns true if the caller should go ahead.
-var confirmRingEmptyOrReplace = async function(ringIndex, pct) {
-    const have = ringGeneratedCounts(ringIndex);
-    if (!have.areas && !have.sectors && !have.dispatches && !have.routes) return true;
-    if (!confirm(t('missing_person.ring_replace_confirm', {
-        pct, areas: have.areas, sectors: have.sectors, dispatches: have.dispatches, routes: have.routes,
-    }))) return false;
-    await clearRingGenerated(ringIndex, pct);
-    return true;
-};
-var failAutoAssign = async function(team, completedCount, ringIndex, pct, btnEl) {
-    if (btnEl) btnEl.disabled = false;
-    if (confirm(t('missing_person.ring_auto_assign_partial_failure', {team: team.label, count: completedCount, pct}))) {
-        await clearRingGenerated(ringIndex, pct);
-    }
-};
-var openAutoAssignForRing = async function(ringIndex, btnEl) {
-    if (!missingPerson || !missingPerson.subject_category) return;
-    const radii = LPB_RING_TABLE[missingPerson.subject_category];
-    if (!radii) return;
-    const radius = radii[ringIndex];
-    const innerRadius = ringIndex > 0 ? radii[ringIndex - 1] : 0;
-    const center = {lat: missingPerson.last_seen_lat, lng: missingPerson.last_seen_lng};
-    const pct = [25, 50, 75, 95][ringIndex];
-
-    const eligible = missionTeamsForRoute.filter(tm => tm.members.length > 0);
-    if (!eligible.length) {
-        alert(t('missing_person.ring_auto_assign_no_eligible_teams'));
-        return;
-    }
-
-    // Running this twice on one ring used to build a second full set of
-    // wedges, sectors and route orders for every team — duplicate orders on
-    // real phones, with the all-rings Reset as the only way back.
-    if (!await confirmRingEmptyOrReplace(ringIndex, pct)) return;
-
-    const totalMembers = eligible.reduce((sum, tm) => sum + tm.members.length, 0);
-    let cursor = 0;
-    const wedges = eligible.map(team => {
-        const sweepDeg = 360 * team.members.length / totalMembers;
-        const startBearingDeg = cursor;
-        cursor += sweepDeg;
-        return {team, startBearingDeg, sweepDeg};
-    });
-
-    // basePointCount is the circumference-based budget ringPolygonPointCount()
-    // gives a full-circle sweep, scaled down per team's wedge share below —
-    // used only for areaNumPoints (the wedge's own AREA boundary, a real
-    // polygon trace that benefits from that density). The ROUTE's own leg
-    // count, further down, is unrelated — see sectorSearchLegPoints()'s own
-    // comment (war-room-utils.js) for why this uses SAR sector-search
-    // doctrine (radial legs from the ring's inner to outer radius) instead.
-    const basePointCount = ringPolygonPointCount(radius);
-
-    // btnEl lives inside the popup, so it is only a real, re-enableable
-    // element while the popup is open. The popup used to be closed right
-    // here, before a single request had been made — which contradicted this
-    // button's own click handler comment ("only closes once
-    // openAutoAssignForRing() confirms the first step succeeded") and left
-    // every later `btnEl.disabled = false` writing to a detached node, so a
-    // failure on the very first team gave the admin no button to retry from.
-    // It now closes inside the loop, once the first round trip has actually
-    // come back ok.
-    if (btnEl) btnEl.disabled = true;
-
-    let completedCount = 0;
-    for (const {team, startBearingDeg, sweepDeg} of wedges) {
-        const areaNumPoints = Math.max(3, Math.round(basePointCount * sweepDeg / 360));
-        const wedgeGeo = annularWedgePolygonPoints(center, innerRadius, radius, startBearingDeg, sweepDeg, areaNumPoints);
-        const areaLabel = t('missing_person.ring_auto_assign_area_label', {pct, team: team.label});
-
-        const areaResult = await fetch('mission-sector.php', {method: 'POST', body: new URLSearchParams({
-            csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'create_area',
-            geo: JSON.stringify(wedgeGeo), label: areaLabel, ring_index: ringIndex,
-        })}).then(r => r.json()).catch(() => ({ok: false}));
-        if (!areaResult.ok) {
-            await failAutoAssign(team, completedCount, ringIndex, pct, btnEl);
-            return;
-        }
-        // The first round trip is back and succeeded, so the run is genuinely
-        // under way — only now is it safe to take the popup (and btnEl with
-        // it) away, which is what this button's click handler always claimed
-        // happened. A first-team failure above keeps the popup open instead.
-        if (completedCount === 0) map.closePopup();
-
-        const sectorResult = await fetch('mission-sector.php', {method: 'POST', body: new URLSearchParams({
-            csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'create',
-            area_id: areaResult.id, label: areaLabel, geo: JSON.stringify(wedgeGeo), team_id: team.id,
-        })}).then(r => r.json()).catch(() => ({ok: false}));
-        if (!sectorResult.ok) {
-            await failAutoAssign(team, completedCount, ringIndex, pct, btnEl);
-            return;
-        }
-
-        const legCount = sectorSearchLegCount(sweepDeg);
-        const routeWaypoints = sectorSearchLegPoints(center, innerRadius, radius, legCount, startBearingDeg, sweepDeg)
-            .map(([lat, lng]) => ({lat, lng}));
-        const routeResult = await fetch('mission-route.php', {method: 'POST', body: new URLSearchParams({
-            csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'create',
-            team_id: team.id, title: t('missing_person.ring_auto_assign_route_label', {pct, team: team.label}),
-            waypoints: JSON.stringify(routeWaypoints), is_closed_loop: '0', ring_index: ringIndex,
-        })}).then(r => r.json()).catch(() => ({ok: false}));
-        if (!routeResult.ok) {
-            await failAutoAssign(team, completedCount, ringIndex, pct, btnEl);
-            return;
-        }
-
-        completedCount++;
-        // Each create action already returns the mission's full fresh
-        // areas/sectors/routes state (same as any other admin action would),
-        // so the last team processed leaves the client fully in sync — no
-        // separate refresh fetch needed.
-        sectorRefreshAfter(sectorResult.sectors, sectorResult.areas);
-        routes = routeResult.routes;
-        renderMyRoutes(routes);
-        renderRoutesAdmin(routes); renderRouteLayer(routes);
-    }
-
-    if (btnEl) btnEl.disabled = false;
-};
 function areaDelete(id) {
     const area = areas.find(a => String(a.id) === String(id));
     if (!confirm(t('sector.area_delete_confirm', {label: area ? area.label : '', count: area ? area.sector_count : 0}))) return;
@@ -15251,7 +14875,6 @@ function enterCoverageMode() {
     fetch('mission-sector-coverage.php?mission_id=' + WR_MISSION_ID).then(r => r.json()).then(result => {
         if (!result.ok) { alert(result.error || t('coverage.load_failed')); return; }
         sectorCoverageById = result.coverage || {};
-        ringCoverageById = result.rings || {};
         coverageModeActive = true;
         if (!map.hasLayer(coverageLayer)) coverageLayer.addTo(map);
         renderSectorLayer(sectors);
@@ -15262,7 +14885,6 @@ function enterCoverageMode() {
 function exitCoverageMode() {
     coverageModeActive = false;
     sectorCoverageById = {};
-    ringCoverageById = {};
     coverageLayer.clearLayers();
     if (map.hasLayer(coverageLayer)) map.removeLayer(coverageLayer);
     renderSectorLayer(sectors);
@@ -21188,169 +20810,61 @@ function renderMissingPersonMarker(item) {
 function renderSearchRingsLayer(item) {
     if (!searchRingsLayer) return;
 
-    // Preserve whichever ring's popup is currently open — same rationale as
-    // renderSectorLayer's guard above: now that each ring carries a popup
-    // with real action buttons (send dispatch / sweep route), an
-    // unconditional clearLayers()+rebuild every ~5s poll would silently
-    // close it on the admin mid-click. Rings have no stable DB id to key by
-    // (unlike sectors) — mission_missing_persons is UNIQUE-per-mission, at
-    // most one row — so identity is: this ring's index (0-3) AND the exact
-    // (subject_category, last_seen_lat, last_seen_lng) tuple that produced
-    // its current geometry still matching the incoming item. An unrelated
-    // profile edit (description, clothing, etc.) while a ring popup is open
-    // correctly leaves it alone, since those fields don't affect ring
-    // geometry/labels.
-    let openRingLayer = null, openRingIndex = null;
-    searchRingsLayer.eachLayer(layer => {
-        if (layer.ringIndex !== undefined && layer.isPopupOpen && layer.isPopupOpen()) {
-            openRingLayer = layer;
-            openRingIndex = layer.ringIndex;
-        }
-    });
     const stillValid = searchRingsEnabled && item && item.last_seen_lat !== null && item.last_seen_lat !== undefined
         && item.last_seen_lng !== null && item.last_seen_lng !== undefined && LPB_RING_TABLE[item.subject_category];
     // The hide/show button only has a job while there are rings to hide.
     document.getElementById('mapRingsToggle')?.classList.toggle('d-none', !stillValid);
-    const sameSubject = openRingLayer && stillValid
-        && openRingLayer.ringSubjectCategory === item.subject_category
-        && openRingLayer.ringLat === item.last_seen_lat
-        && openRingLayer.ringLng === item.last_seen_lng;
-    if (!sameSubject) { openRingLayer = null; openRingIndex = null; }
+    const key = stillValid ? [item.subject_category, item.last_seen_lat, item.last_seen_lng].join('|') : '';
 
-    searchRingsLayer.eachLayer(layer => { if (layer !== openRingLayer) searchRingsLayer.removeLayer(layer); });
+    // The poll comes every few seconds: a ring whose popup is open is left as it is, or it would close mid-read.
+    let open = null;
+    searchRingsLayer.eachLayer(layer => {
+        if (layer.ringKey === key && layer.isPopupOpen && layer.isPopupOpen()) open = layer;
+    });
+    searchRingsLayer.eachLayer(layer => { if (layer !== open) searchRingsLayer.removeLayer(layer); });
     if (!stillValid) return;
 
     const radii = LPB_RING_TABLE[item.subject_category];
     const center = [item.last_seen_lat, item.last_seen_lng];
     const pct = [25, 50, 75, 95];
-    const fillOpacity = [0.12, 0.08, 0.05, 0.03];
-    const strokeOpacity = [0.9, 0.7, 0.5, 0.35];
-    const layersByIndex = {};
-    if (openRingLayer) layersByIndex[openRingIndex] = openRingLayer;
-    // Same across all 4 rings for a given render pass — computed once here
-    // rather than inside the loop below. Gates the Auto-assign button:
-    // nothing meaningful to divide up if no team has anyone on it yet.
-    const eligibleTeamCount = missionTeamsForRoute.filter(tm => tm.members.length > 0).length;
+    const byIndex = {};
+    if (open) byIndex[open.ringIndex] = open;
 
-    // Largest first so smaller rings paint on top — hovering/clicking inside
-    // the 25% ring must resolve to the 25% ring's own tooltip/popup, not the
-    // 95% one underneath it (same overlapping-shape gotcha as
-    // drawCoverageGapCells()).
+    // Largest first, so a click inside the 25% ring answers for the 25% ring.
     for (let i = 3; i >= 0; i--) {
-        if (i === openRingIndex) continue; // preserved above, left untouched
+        if (byIndex[i]) continue;
         const km = (radii[i] / 1000).toLocaleString(jsLocale, {minimumFractionDigits: 1, maximumFractionDigits: 1});
         const ringText = t('missing_person.ring_tooltip', {pct: pct[i], km});
-        const label = ringText + ringCoverageBadgeHtml(i);
-        // Dispatch/Perimeter/Interior-sweep are all single-team actions, so
-        // they share one team picker right here in the popup — asking "which
-        // team" and "what kind of sweep" together, instead of silently
-        // reusing whatever the separate New Dispatch/New Route sidebar cards'
-        // own team selects happen to already be set to (easy to miss, easy
-        // to send to the wrong team without noticing). Those 3 buttons start
-        // disabled until a team is actually picked (wired in the popupopen
-        // listener below); Divide into Sectors is deliberately excluded —
-        // splitting a ring is inherently a multi-team action, it gets its
-        // own per-wedge team picker inside the divide-sectors modal instead.
-        const actionButtons = CAN_MANAGE_WAR_ROOM
-            ? `<div class="mt-2">
-                <select class="form-select form-select-sm mb-1 ring-team-select" data-ring-index="${i}">
-                    <option value="">${escapeHtml(t('missing_person.ring_team_select_label'))}</option>
-                    ${teams.map(tm => `<option value="${tm.id}">${escapeHtml(tm.label)}</option>`).join('')}
-                </select>
-                <div class="d-flex flex-wrap gap-1">
-                    <button type="button" class="btn btn-sm btn-outline-primary ring-dispatch-btn" data-ring-index="${i}" disabled>${t('missing_person.ring_dispatch_btn')}</button>
-                    <button type="button" class="btn btn-sm btn-outline-primary ring-route-btn" data-ring-index="${i}" disabled>${t('missing_person.ring_route_btn')}</button>
-                    <button type="button" class="btn btn-sm btn-outline-primary ring-interior-sweep-btn" data-ring-index="${i}" disabled>${t('missing_person.ring_interior_sweep_btn')}</button>
-                    <button type="button" class="btn btn-sm btn-outline-primary ring-divide-sectors-btn" data-ring-index="${i}">${t('missing_person.ring_divide_sectors_btn')}</button>
-                    <button type="button" class="btn btn-sm btn-outline-success ring-auto-assign-btn" data-ring-index="${i}" ${eligibleTeamCount ? '' : 'disabled'}>${t('missing_person.ring_auto_assign_btn')}</button>
-                </div>
-            </div>`
-            : '';
+        // Faint and dashed: a ring is background, not somebody's ground.
         const circle = L.circle(center, {
             radius: radii[i],
             color: '#7c3aed',
-            weight: i === 0 ? 2 : 1.5,
-            opacity: strokeOpacity[i],
+            weight: 1.5,
+            opacity: [0.7, 0.55, 0.45, 0.35][i],
+            dashArray: '6 6',
             fillColor: '#7c3aed',
-            fillOpacity: fillOpacity[i],
+            fillOpacity: 0.015,
         }).addTo(searchRingsLayer);
         circle.ringIndex = i;
-        circle.ringSubjectCategory = item.subject_category;
-        circle.ringLat = item.last_seen_lat;
-        circle.ringLng = item.last_seen_lng;
-        circle.bindPopup(`${label}${actionButtons}`);
+        circle.ringKey = key;
+        circle.bindPopup(ringText);
         markMapPickable(circle, {kind: 'ring', id: i, color: '#7c3aed', title: ringText, sub: t('map_pick.kind_ring')});
         if (i === 3) {
-            // Outermost ring only: an always-visible caption (not just a
-            // hover tooltip) so the feature reads as self-explanatory the
-            // first time anyone opens this map.
-            //
-            // Zoom-tiered like every other permanent label here (see
-            // bindTieredPolygonLabel): a whole sentence is the widest single
-            // thing on this map, and zoomed out to the region it was landing
-            // wider than the ring cluster it exists to explain. Its middle
-            // tier is the ring's own figure with the explanation dropped --
-            // the sentence teaches you once, the number is what you re-read.
-            // The mission map opens at z13, where the full caption still
-            // shows, so nothing about that first reading changes.
-            // Bounds from the geography, not circle.getBounds(): that one
-            // needs the circle ON the map, and with «Ζώνες αναζήτησης» hidden
-            // it threw and cut this render off after the first ring.
+            // Outermost ring only: an always-visible caption, so the circles explain themselves. Bounds come from
+            // the geography, not circle.getBounds(), which throws while the rings layer is hidden.
             bindTieredPolygonLabel(circle, `${ringText} — ${t('missing_person.ring_caption')}`, L.latLng(center).toBounds(radii[i] * 2),
-                'search-rings-caption', {short: ringText, suffix: ringCoverageBadgeHtml(i), direction: 'top'});
+                'search-rings-caption', {short: ringText, suffix: '', direction: 'top'});
         } else {
-            circle.bindTooltip(label, {sticky: true});
+            circle.bindTooltip(ringText, {sticky: true});
         }
-        layersByIndex[i] = circle;
+        byIndex[i] = circle;
     }
 
-    // Re-impose largest-at-bottom/smallest-on-top paint order. The preserved
-    // layer (if any) kept its OLD DOM position — required, so its open popup
-    // doesn't get torn down — which means a freshly-created larger ring could
-    // otherwise land on top of it in the SVG, breaking click targeting until
-    // that popup next closes.
-    for (let i = 3; i >= 0; i--) { layersByIndex[i]?.bringToFront(); }
+    // Smallest on top: the preserved layer kept its old place in the SVG.
+    for (let i = 3; i >= 0; i--) { byIndex[i]?.bringToFront(); }
 
     applyPolygonLabelTiers(searchRingsLayer);
 }
-// Delegated the same way sectorLayer's own popupopen listener is — buttons
-// are inert HTML until a popup actually opens, then this wires them up by
-// querying the open popup's own DOM node. openDispatchForRing()/
-// openRouteForRing()/openInteriorSweepForRing() are defined further down,
-// near openDivideSectorsForArea().
-searchRingsLayer?.on('popupopen', event => {
-    const popupEl = event.popup.getElement();
-    const teamSelect = popupEl.querySelector('.ring-team-select');
-    const dispatchBtn = popupEl.querySelector('.ring-dispatch-btn');
-    const routeBtn = popupEl.querySelector('.ring-route-btn');
-    const interiorSweepBtn = popupEl.querySelector('.ring-interior-sweep-btn');
-    // The 3 single-team buttons stay disabled until a real team is picked —
-    // see the actionButtons template above for why Divide into Sectors is
-    // excluded from this gate.
-    if (teamSelect) {
-        teamSelect.addEventListener('change', () => {
-            const hasTeam = teamSelect.value !== '';
-            if (dispatchBtn) dispatchBtn.disabled = !hasTeam;
-            if (routeBtn) routeBtn.disabled = !hasTeam;
-            if (interiorSweepBtn) interiorSweepBtn.disabled = !hasTeam;
-        });
-    }
-    if (dispatchBtn) dispatchBtn.addEventListener('click', () => { map.closePopup(); openDispatchForRing(parseInt(dispatchBtn.dataset.ringIndex, 10), teamSelect.value); });
-    if (routeBtn) routeBtn.addEventListener('click', () => { map.closePopup(); openRouteForRing(parseInt(routeBtn.dataset.ringIndex, 10), teamSelect.value); });
-    if (interiorSweepBtn) interiorSweepBtn.addEventListener('click', () => { map.closePopup(); openInteriorSweepForRing(parseInt(interiorSweepBtn.dataset.ringIndex, 10), teamSelect.value); });
-    // No map.closePopup() here, deliberately unlike the three above — this
-    // one needs a network round trip before there's anything to show, so
-    // the popup only closes on confirmed success, inside the function
-    // itself (openDivideRingIntoSectors(), further up this file).
-    const divideSectorsBtn = popupEl.querySelector('.ring-divide-sectors-btn');
-    if (divideSectorsBtn) divideSectorsBtn.addEventListener('click', () => { openDivideRingIntoSectors(parseInt(divideSectorsBtn.dataset.ringIndex, 10), divideSectorsBtn); });
-    // Same "no optimistic close" reasoning as Divide into Sectors above —
-    // this one makes several round trips (one team at a time), so the popup
-    // only closes once openAutoAssignForRing() itself confirms the first
-    // step succeeded.
-    const autoAssignBtn = popupEl.querySelector('.ring-auto-assign-btn');
-    if (autoAssignBtn) autoAssignBtn.addEventListener('click', () => { openAutoAssignForRing(parseInt(autoAssignBtn.dataset.ringIndex, 10), autoAssignBtn); });
-});
 
 // Updates only the read-only #missingPersonDisplay block — never touches the
 // edit modal's form inputs (those are pre-filled once, server-side, from the
@@ -29415,8 +28929,8 @@ window.addEventListener('online', () => { if (!document.hidden) restartPoll(); }
     window.wrDispatchCaseStartPin = () => { casePinMode = true; };
     window.wrDispatchCaseCancelPin = () => { casePinMode = false; };
     window.wrDispatchAreaClosed = () => isClosed;
-    // Set from pendingDispatchSeed.ringIndex when opened via a ring shortcut
-    // (openDispatchForRing(), map block), null for the normal "New
+    // Set from pendingDispatchSeed.ringIndex when the seed carries one,
+    // null for the normal "New
     // Dispatch" sidebar-card flow — sent as-is either way so a hand-drawn
     // dispatch correctly gets no ring_index. Reset in hidden.bs.modal, same
     // one-shot lifetime as the seed it came from.
@@ -29542,8 +29056,7 @@ window.addEventListener('online', () => { if (!document.hidden) restartPoll(); }
         // Opens next to the mission, unless a seed is about to place points of its own.
         if (!(pendingDispatchSeed && pendingDispatchSeed.points && pendingDispatchSeed.points.length)) applyOrderMapView(dispatchMap);
         renderDispatchContext();
-        // Pre-fill from a ring's "send team here" button (openDispatchForRing()
-        // in the map block) — one-shot, same consume-then-null pattern
+        // Pre-fill from whoever seeded this dispatch — one-shot, same consume-then-null pattern
         // pendingDivideAreaId uses. addDrawPoint() alone leaves isClosed false
         // and Send disabled (it only tracks point count, never shape-closedness
         // on its own) so both must be set explicitly here, same as the
@@ -30442,9 +29955,8 @@ window.addEventListener('online', () => { if (!document.hidden) restartPoll(); }
             // shapes, including the L.circleMarker vertex dots
             // renderVertexMarkers() draws) at z-index 400 — a fixed Leaflet
             // pane ordering that no per-layer bringToFront() can cross. For
-            // a hand-drawn area that never mattered much, but a ring's
-            // "divide into sectors" container polygon (war-room-utils.js's
-            // ringDiscPolygonPoints()) always has its center vertex at the
+            // a hand-drawn area that never mattered much, but the
+            // disc areas the former ring shortcuts created have their center vertex at the
             // exact same coordinate as the missing-person marker — without
             // this, that vertex would be permanently unclickable, buried
             // under the pin, every single time. A dedicated pane above both
@@ -31748,8 +31260,7 @@ let routeMap = null, routeMarkers = [], routeLine = null;
 // a *new* annotation from here, only see the ones already on the live map.
 let routeComposerPinLayer = null, routeComposerAnnotationLayer = null, routeComposerAreasLayer = null;
 let routeComposerPinsRenderedSig = null;
-// Set from pendingRouteSeed.ringIndex when opened via a ring shortcut
-// (openRouteForRing()/openInteriorSweepForRing(), map block), null
+// Set from pendingRouteSeed.ringIndex when the seed carries one, null
 // for the normal "New Route" sidebar-card flow — sent as-is either way so a
 // hand-drawn route correctly gets no ring_index. Reset in hidden.bs.modal,
 // same one-shot lifetime as the seed it came from.
@@ -31990,8 +31501,7 @@ function renderWaypointPanel() {
     // did nothing, no error, no explanation. That was never hit in practice
     // while the ONLY way to open this modal was routeOrderCard's own "New
     // Route" button, itself behind the identical guard — but a second entry
-    // point now exists (a ring's "sweep this ring" button, openRouteForRing()
-    // near openDivideSectorsForArea()) that can open this modal on a mission
+    // point now exists (the console's route command) that can open this modal on a mission
     // with a missing-person profile but no teams yet, a genuinely plausible
     // early-incident state.
     //
@@ -32171,18 +31681,11 @@ function renderWaypointPanel() {
         renderRouteComposerPins(pins);
         renderRouteComposerAnnotations(annotations);
         renderRouteComposerAreas();
-        // Pre-fill from a ring's "sweep perimeter"/"sweep interior" buttons
-        // (openRouteForRing()/openInteriorSweepForRing(), in the map
-        // block) — same one-shot consume-then-null pattern as the dispatch
-        // composer's own pendingDispatchSeed handling above.
-        // addRouteWaypoint() alone never sets routeClosed (that only happens
-        // via the "click near point 1" gesture above), so it must be set
-        // explicitly here too, or the send payload's is_closed_loop stays '0'
-        // regardless of what the seed actually traced. The two ring entry
-        // points want opposite values — the perimeter trace is a loop back to
-        // its own start (closed: true), the interior spiral ends out at the
-        // ring's radius with nothing sensible to close back to (closed:
-        // false) — so this reads it from the seed rather than assuming.
+        // Pre-fill from whoever seeded this route — same one-shot consume-then-null
+        // pattern as the dispatch composer's pendingDispatchSeed above.
+        // addRouteWaypoint() alone never sets routeClosed (that only happens via the
+        // "click near point 1" gesture above), so it is set from the seed here too, or
+        // the payload's is_closed_loop would stay '0' whatever the seed traced.
         if (pendingRouteSeed) {
             pendingRouteSeed.points.forEach(pt => addRouteWaypoint(pt[0], pt[1]));
             routeClosed = pendingRouteSeed.closed;
@@ -32311,9 +31814,8 @@ function renderWaypointPanel() {
     sendBtn.addEventListener('click', () => {
         if (!routeWaypoints.length) return;
         // A route fundamentally has nowhere to go without a team to pick
-        // recipients from — same "no teams yet" message openDispatchForRing's
-        // sibling used to show up-front before this fix, now surfaced here
-        // instead so the map/waypoint-planning part of the composer stays
+        // recipients from — the "no teams yet" message is shown
+        // here, not up-front, so the map/waypoint-planning part of the composer stays
         // usable even before a team exists (see the top-of-IIFE comment).
         if (!teamSelect) { alert(t('briefing.no_teams_yet')); return; }
         if (teamSelect.value === 'pick') { alert(t('dispatch.pick_team_first')); return; }

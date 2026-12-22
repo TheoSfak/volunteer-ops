@@ -538,9 +538,7 @@ if ($action === 'clear_all_areas') {
 if ($action === 'clear_ring_generated') {
     // Optional ring_index narrows the clear to ONE ring. The global "reset
     // ring assignments" button sends nothing and keeps the original all-rings
-    // behaviour; openAutoAssignForRing()'s failure path sends the ring it was
-    // working on, so a half-finished auto-assign can be rolled back without
-    // destroying rings the admin never touched. Same 0-3 validation as the
+    // behaviour. Same 0-3 validation as the
     // create actions above.
     $ringIndexRaw = post('ring_index');
     $ringIndex = ($ringIndexRaw !== '' && $ringIndexRaw !== null) ? (int) $ringIndexRaw : null;
