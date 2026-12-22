@@ -283,6 +283,18 @@ final class SectorTacticTest extends TestCase
         }
     }
 
+    public function testTheCoordinatorCanDrawOnTheMap(): void
+    {
+        $page = \WarRoomSource::full();
+        foreach (['assets/js/sector-draw.js', 'assets/js/war-room-sector-draw.js', 'id="sectorDrawAreaBtn"', 'id="sectorDrawLineBtn"', "item('cmd-sector'"] as $needle) {
+            $this->assertStringContainsString($needle, $page);
+        }
+        $js = file_get_contents(__DIR__ . '/../assets/js/war-room-sector-draw.js');
+        foreach (["action: 'create_free'", 'sectorSnap(', "groups: 'paths,tracks,roads,water'", 'openSectorAssignModal('] as $needle) {
+            $this->assertStringContainsString($needle, $js);
+        }
+    }
+
     private function user(): int
     {
         return (int) dbInsert("INSERT INTO users (name, email, password) VALUES ('Tactic', ?, 'x')", ['tac-' . uniqid('', true) . '@example.invalid']);

@@ -2691,6 +2691,10 @@ include __DIR__ . '/includes/header.php';
        screen edge and stretched the whole page (and with it every fixed layer, the AR screen included) wider than the
        screen. It wraps inside the column instead. */
     .wr-training-badge { white-space: normal; text-align: start; max-width: 100%; line-height: 1.3; }
+    /* Drawing a sector: taps go to the map, not to what is drawn on it. */
+    .wr-sector-drawing { cursor: crosshair; }
+    .wr-sector-drawing .leaflet-interactive { pointer-events: none !important; }
+    .wr-draw-bar { background: #fff; padding: 8px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, .3); width: 280px; }
     /* The team's sector screen (assets/js/war-room-sector-screen.js). Under the order popups (1905), so a new order still shows. */
     .wr-sector { position: fixed; inset: 0; top: var(--app-clock-h, 0px); z-index: 1904; background: #111418; color: #fff; display: flex; flex-direction: column; }
     .wr-sector[hidden], .wr-sector-actions[hidden], .wr-sector-finish[hidden], .wr-sector-map[hidden] { display: none; }
@@ -6131,6 +6135,12 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
             <div class="card-header bg-primary bg-opacity-10"><h5 class="mb-0"><i class="bi bi-grid-3x3-gap-fill me-1"></i><?= t('sector.card_title') ?></h5></div>
             <div class="card-body">
                 <p class="small text-muted"><?= t('sector.note') ?></p>
+                <button type="button" class="btn btn-success w-100 fw-semibold mb-2" id="sectorDrawAreaBtn">
+                    <i class="bi bi-pencil-square me-1"></i><?= t('sector.draw.area_btn') ?>
+                </button>
+                <button type="button" class="btn btn-outline-success w-100 fw-semibold mb-2" id="sectorDrawLineBtn">
+                    <i class="bi bi-signpost-split me-1"></i><?= t('sector.draw.line_btn') ?>
+                </button>
                 <button type="button" class="btn btn-outline-secondary w-100 fw-semibold mb-2" data-bs-toggle="modal" data-bs-target="#searchAreaMapModal">
                     <i class="bi bi-bounding-box me-1"></i><?= t('sector.area_card_new_btn') ?>
                 </button>
@@ -7153,6 +7163,7 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/esri-imagery.js?v=<?= APP_VERSION ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-utils.js?v=<?= APP_VERSION ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/sector-lanes.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/sector-lanes.js') ?>"></script>
+<script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/sector-draw.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/sector-draw.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-poll-rhythm.js?v=<?= APP_VERSION ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/media-queue.js?v=<?= APP_VERSION ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/trail-display.js?v=<?= APP_VERSION ?>"></script>
@@ -7177,6 +7188,7 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-team-coverage.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-team-coverage.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-done-orders.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-done-orders.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-sector-screen.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-sector-screen.js') ?>"></script>
+<script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-sector-draw.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-sector-draw.js') ?>"></script>
 <?php if ($canManageWarRoom && isSystemAdmin()): ?>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-scenario.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-scenario.js') ?>"></script>
 <?php endif; ?>
@@ -11788,6 +11800,7 @@ function openMapContextMenu(point, touch) {
             document.getElementById('dispatchMapModal') ? item('cmd-dispatch', 'bi-send-fill', t(point.incident ? 'measure.cmd_dispatch_incident' : 'measure.cmd_dispatch'), point.incident ? ' wr-ctx-primary' : '') : '',
             document.getElementById('routeComposerModal') ? item('cmd-route', 'bi-signpost-split', t('measure.cmd_route')) : '',
             document.getElementById('dispatchMapModal') && !point.incident ? item('cmd-post', 'bi-binoculars-fill', t('measure.cmd_post')) : '',
+            item('cmd-sector', 'bi-pencil-square', t('sector.draw.area_btn')),
             document.getElementById('mapIncidentModal') ? item('cmd-incident', 'bi-heart-pulse-fill', t('measure.cmd_incident')) : '',
             item('cmd-note', 'bi-fonts', t('measure.cmd_note')),
             item('cmd-cp', 'bi-house-gear-fill', t(commandPost ? 'cp.ctx_move' : 'cp.ctx_set')),
@@ -11825,6 +11838,7 @@ function openMapContextMenu(point, touch) {
         else if (action === 'cmd-dispatch') mapCommandDispatch(point);
         else if (action === 'cmd-route') mapCommandRoute(point);
         else if (action === 'cmd-post') mapCommandPost(point);
+        else if (action === 'cmd-sector') sectorDrawStart('area', point);
         else if (action === 'cmd-incident') mapCommandIncident(point);
         else if (action === 'cmd-note') openTextAnnotationPopup(L.latLng(point.lat, point.lng));
         else if (action === 'cmd-cp') cpPlace(point.lat, point.lng);
@@ -12697,6 +12711,7 @@ function mapCommandIncident(point) {
 
 map.on('contextmenu', e => {
     if (activeTool || triagePickKind || cpPickMode || addingBuildingToSectorId !== null || addingBuildingToStagedSector !== null) return;
+    if (typeof sectorDraw !== 'undefined' && sectorDraw) return; // a sector is being drawn
     const ev = e.originalEvent;
     if (ev && ev.target && ev.target.closest && ev.target.closest('.leaflet-popup, .leaflet-control')) return;
     const touch = mapGestureIsTouch(ev);
