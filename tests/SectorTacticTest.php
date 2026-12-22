@@ -295,6 +295,15 @@ final class SectorTacticTest extends TestCase
         }
     }
 
+    public function testAHastyRouteShowsAsALineAndHiddenAreasStayHidden(): void
+    {
+        $page = \WarRoomSource::full();
+        foreach (['id="sectorAssignTacticRow"', 'SECTOR_SEARCH.hastySpeedKmh', '.filter(a => !a.is_solo)', 'L.polyline(item.path'] as $needle) {
+            $this->assertStringContainsString($needle, $page);
+        }
+        $this->assertStringContainsString('war_room_hasty_speed_kmh', file_get_contents(__DIR__ . '/../settings.php'));
+    }
+
     private function user(): int
     {
         return (int) dbInsert("INSERT INTO users (name, email, password) VALUES ('Tactic', ?, 'x')", ['tac-' . uniqid('', true) . '@example.invalid']);

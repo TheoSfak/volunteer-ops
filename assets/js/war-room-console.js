@@ -1568,7 +1568,7 @@ if (typeof module !== 'undefined' && module.exports) {
             // The way sectors are made: an AREA first (the ground), then sectors inside it - cut
             // into pieces, or drawn one by one - and a sector goes to a team. All of it from the
             // map; nothing has to be prepared under Σχέδιο.
-            const allAreas = page.areas();
+            const allAreas = page.areas().filter(a => !a.is_solo);
             const area = wrcPickArea(allAreas, state.areaId);
             state.areaId = area ? String(area.id) : '';
             const one = plan.mode === 'team';

@@ -6603,7 +6603,7 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
                 <select class="form-select mb-2" id="sectorAssignTeam"></select>
                 <div id="sectorAssignHow">
                     <div id="sectorAssignTravel" class="mb-2"></div>
-                    <div class="btn-group w-100 mb-2" role="group">
+                    <div class="btn-group w-100 mb-2" role="group" id="sectorAssignTacticRow">
                         <input type="radio" class="btn-check" name="sectorAssignTactic" id="sectorTacticSweep" value="sweep">
                         <label class="btn btn-outline-primary" for="sectorTacticSweep"><?= t('sector.tactic.sweep') ?></label>
                         <input type="radio" class="btn-check" name="sectorAssignTactic" id="sectorTacticVillage" value="village">
@@ -10419,7 +10419,9 @@ function openSectorAssignModal(id) {
     sectorAssignId = item.id;
     if (map) map.closePopup();
     document.getElementById('sectorAssignTitle').textContent = item.label;
-    document.getElementById('sectorAssignSize').textContent = t('sector.area_size', {size: formatAreaSquareMeters(polygonAreaSquareMeters(item.geo))});
+    document.getElementById('sectorAssignSize').textContent = item.path
+        ? t('sector.assign.route_length', {d: formatDistanceMeters(sectorPathLength(item.path))})
+        : t('sector.area_size', {size: formatAreaSquareMeters(polygonAreaSquareMeters(item.geo))});
     document.getElementById('sectorAssignTeam').innerHTML = `<option value="">${escapeHtml(t('sector.unassigned_option'))}</option>`
         + teams.map(tm => `<option value="${tm.id}"${String(tm.id) === String(item.team_id) ? ' selected' : ''}>${escapeHtml(tm.label)}</option>`).join('');
     document.getElementById('sectorAssignTravel').innerHTML = travelSelectHtml('sector-travel-select', item.travel_mode || travelDefaultFor(item.team_id), `onchange="this.dataset.touched='1'"`);
@@ -10436,8 +10438,10 @@ function openSectorAssignModal(id) {
 function sectorAssignRefresh() {
     const item = sectors.find(s => String(s.id) === String(sectorAssignId));
     if (!item) return;
+    const route = !!item.path;
     const teamId = document.getElementById('sectorAssignTeam').value;
-    const sweep = document.getElementById('sectorTacticSweep').checked;
+    const sweep = !route && document.getElementById('sectorTacticSweep').checked;
+    document.getElementById('sectorAssignTacticRow').classList.toggle('d-none', route);
     document.getElementById('sectorAssignHow').classList.toggle('d-none', !teamId);
     document.getElementById('sectorAssignSpacingRow').classList.toggle('d-none', !sweep);
     const travelSel = document.querySelector('#sectorAssignTravel select');
@@ -10445,13 +10449,14 @@ function sectorAssignRefresh() {
     const area = polygonAreaSquareMeters(item.geo);
     const team = teams.find(tm => String(tm.id) === String(teamId));
     const people = team ? team.people || 0 : 0;
-    const minutes = sweep ? sectorSweepMinutes(area, people, Number(document.getElementById('sectorAssignSpacing').value), SECTOR_SEARCH.sweepSpeedKmh) : null;
-    document.getElementById('sectorAssignEstimate').textContent = !sweep ? ''
-        : minutes === null ? t('sector.assign.no_members')
-        : t('sector.assign.estimate', {time: t('sector.assign.duration', {h: Math.floor(minutes / 60), m: minutes % 60}), n: people});
+    const minutes = route ? Math.round(sectorPathLength(item.path) / (SECTOR_SEARCH.hastySpeedKmh * 1000) * 60)
+        : sweep ? sectorSweepMinutes(area, people, Number(document.getElementById('sectorAssignSpacing').value), SECTOR_SEARCH.sweepSpeedKmh) : null;
+    const duration = minutes === null ? '' : t('sector.assign.duration', {h: Math.floor(minutes / 60), m: minutes % 60});
+    document.getElementById('sectorAssignEstimate').textContent = route ? t('sector.assign.estimate_route', {time: duration})
+        : !sweep ? '' : minutes === null ? t('sector.assign.no_members') : t('sector.assign.estimate', {time: duration, n: people});
     const warn = document.getElementById('sectorAssignWarn');
     warn.textContent = t('sector.assign.too_big', {size: formatAreaSquareMeters(SECTOR_SEARCH.warnM2)});
-    warn.classList.toggle('d-none', area <= SECTOR_SEARCH.warnM2);
+    warn.classList.toggle('d-none', route || area <= SECTOR_SEARCH.warnM2);
     // The server keeps the width of an order already given to this team, so the preview does too.
     const spacing = Number(document.getElementById('sectorAssignSpacing').value);
     const kept = item.tactic === 'sweep' && item.spacing_m === spacing && String(item.team_id) === String(teamId) ? item.lane_width_m : null;
@@ -10478,9 +10483,10 @@ document.getElementById('sectorAssignSend')?.addEventListener('click', event => 
     const teamId = document.getElementById('sectorAssignTeam').value;
     const data = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'assign', id: sectorAssignId, team_id: teamId});
     if (teamId) {
-        const sweep = document.getElementById('sectorTacticSweep').checked;
+        const route = !!sectors.find(s => String(s.id) === String(sectorAssignId))?.path;
+        const sweep = !route && document.getElementById('sectorTacticSweep').checked;
         data.append('travel_mode', document.querySelector('#sectorAssignTravel select').value);
-        data.append('tactic', sweep ? 'sweep' : 'village');
+        data.append('tactic', route ? 'hasty' : sweep ? 'sweep' : 'village');
         if (sweep) data.append('spacing_m', document.getElementById('sectorAssignSpacing').value);
         if (sweep) data.append('lane_bearing', sectorAssignBearing === null ? '' : sectorAssignBearing);
     }
@@ -10531,6 +10537,7 @@ function sectorDelete(id) {
         if (result.ok) {
             if (map) map.closePopup();
             sectors = sectors.filter(s => String(s.id) !== String(id));
+            areas = areas.filter(a => !a.is_solo || sectors.some(s => s.area_id === a.id));
             sectorRefreshAfter();
             if (typeof renderAckTracker === 'function') renderAckTracker([]);
             if (goneArea) offerCancelRingRoutes(goneArea.ring_index, ringRoutes);
@@ -10670,7 +10677,7 @@ document.getElementById('ringResetBtn')?.addEventListener('click', () => {
 
 document.getElementById('sectorsCardClearAllBtn')?.addEventListener('click', () => {
     const sectorTotal = areas.reduce((sum, a) => sum + a.sector_count, 0);
-    if (!confirm(t('sector.clear_all_confirm', {areas: areas.length, sectors: sectorTotal}))) return;
+    if (!confirm(t('sector.clear_all_confirm', {areas: areas.filter(a => !a.is_solo).length, sectors: sectorTotal}))) return;
     const data = new URLSearchParams({csrf_token: csrfToken, mission_id: WR_MISSION_ID, action: 'clear_all_areas'});
     fetch('mission-sector.php', {method: 'POST', body: data}).then(r => r.json()).then(result => {
         if (result.ok) {
@@ -10831,7 +10838,7 @@ function renderAreaLayer(items) {
     areaLayer.clearLayers();
     let reopenAreaLayer = null;
 
-    items.forEach(item => {
+    items.filter(a => !a.is_solo).forEach(item => {
         const rollup = `<div class="small mt-1">${t('sector.area_rollup', {completed: item.completed_count, total: item.sector_count})}</div>`;
         // Size is popup-only, here and on sectors below, and never a second
         // permanent on-map label. Every sector already carries one
@@ -10987,7 +10994,7 @@ function renderDispatchesReference(layer) {
 }
 function renderSearchAreasReference(layer) {
     if (!layer) return;
-    areas.forEach(item => {
+    areas.filter(a => !a.is_solo).forEach(item => {
         L.polygon(item.geo, {color:'#495057', weight:2, opacity:0.5, dashArray:'8,5', fillOpacity:0.05}).addTo(layer).bindTooltip(escapeHtml(item.label));
     });
 }
@@ -11305,7 +11312,7 @@ function renderSectorLayer(items) {
                         ${['not_started','en_route','in_progress','completed','needs_recheck'].map(s => `<option value="${s}" ${s === item.status ? 'selected' : ''}>${escapeHtml(t('sector.status.' + s))}</option>`).join('')}
                     </select>
                     <button type="button" class="btn btn-sm btn-outline-primary mt-1 sector-add-building-btn" data-id="${item.id}"><i class="bi bi-building-add me-1"></i>${t('sector.add_building_btn')}</button>
-                    ${item.status === 'not_started' && !item.buildings.length ? `<button type="button" class="btn btn-sm btn-outline-secondary mt-1 sector-split-btn" data-id="${item.id}"><i class="bi bi-scissors me-1"></i>${t('sector.split_btn')}</button>` : ''}
+                    ${item.status === 'not_started' && !item.buildings.length && !item.path ? `<button type="button" class="btn btn-sm btn-outline-secondary mt-1 sector-split-btn" data-id="${item.id}"><i class="bi bi-scissors me-1"></i>${t('sector.split_btn')}</button>` : ''}
                     <button type="button" class="btn btn-sm btn-outline-danger mt-1 sector-delete-btn" data-id="${item.id}">${t('common.delete')}</button>
                 </div>` : '';
             const sizeLine = `<div class="small text-muted mt-1">${t('sector.area_size', {size: formatAreaSquareMeters(polygonAreaSquareMeters(item.geo))})}</div>`;
@@ -11314,7 +11321,7 @@ function renderSectorLayer(items) {
             // always had. Until now only a BUILDING inside a sector carried
             // one, which meant a team told to search Sector B3 had to find the
             // polygon on the map by eye.
-            const navBtn = polygonNavigationBtnHtml(item.geo, {block: true});
+            const navBtn = item.path ? navigationPairHtml(item.path[0][0], item.path[0][1], 'block') : polygonNavigationBtnHtml(item.geo, {block: true});
             const popupHtml = `<strong>${escapeHtml(item.label)}</strong><br>` +
                 `<span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span> ${escapeHtml(item.team_label)}${item.tactic_label ? ' · ' + escapeHtml(item.tactic_label) : ''}${sectorCoverageBadgeHtml(item)}` +
                 sizeLine +
@@ -11328,7 +11335,7 @@ function renderSectorLayer(items) {
             // across the rings of one mission.
             const pickArea = (areas || []).find(a => a.id === item.area_id);
             markMapPickable(layer, {kind: 'sector', id: item.id, color,
-                title: item.label + (pickArea ? ' — ' + pickArea.label : ''),
+                title: item.label + (pickArea && !pickArea.is_solo ? ' — ' + pickArea.label : ''),
                 sub: [t('map_pick.kind_sector'), item.team_label, item.status_label].filter(Boolean).join(' · ')});
             // Same sectorCoverageBadgeHtml() as the popup above (so the
             // buildings-suppress-% rule and the ⚠️ low-coverage warning stay
@@ -11349,6 +11356,13 @@ function renderSectorLayer(items) {
             // regardless of mission size.
             layer.on('popupopen', () => drawCoverageGapCells(item.id));
             layer.on('popupclose', () => coverageLayer?.clearLayers());
+        }
+
+        // A hasty route: the line on top of its 25 m zone, with a dot where it starts.
+        if (item.path) {
+            const lineColor = SECTOR_STATUS_HEX[item.status] || '#6c757d';
+            L.polyline(item.path, {pane: 'sectorPane', color: lineColor, weight: 4, interactive: false}).addTo(sectorLayer);
+            L.circleMarker(item.path[0], {pane: 'sectorPane', radius: 6, color: '#fff', weight: 2, fillColor: lineColor, fillOpacity: 1, interactive: false}).addTo(sectorLayer);
         }
 
         item.buildings.forEach(b => {
@@ -11418,7 +11432,7 @@ function sectorListRowHtml(item) {
         <select class="form-select form-select-sm mt-1 sector-status-select" data-id="${item.id}">
             ${['not_started','en_route','in_progress','completed','needs_recheck'].map(s => `<option value="${s}" ${s === item.status ? 'selected' : ''}>${escapeHtml(t('sector.status.' + s))}</option>`).join('')}
         </select>
-        ${item.status === 'not_started' && !item.buildings.length ? `<button type="button" class="btn btn-sm btn-outline-secondary mt-1 sector-split-btn" data-id="${item.id}"><i class="bi bi-scissors me-1"></i>${t('sector.split_btn')}</button>` : ''}
+        ${item.status === 'not_started' && !item.buildings.length && !item.path ? `<button type="button" class="btn btn-sm btn-outline-secondary mt-1 sector-split-btn" data-id="${item.id}"><i class="bi bi-scissors me-1"></i>${t('sector.split_btn')}</button>` : ''}
         <button type="button" class="btn btn-sm btn-outline-danger mt-1 sector-delete-btn" data-id="${item.id}">${t('common.delete')}</button>` : '';
     // «Δεν μπορώ» from the assigned team, right above the team picker command
     // uses to hand it to someone else.
@@ -11459,7 +11473,9 @@ function renderSectorsList(items) {
         list.innerHTML = '<p class="text-muted mb-0">' + t('sector.area_empty_list') + '</p>';
         return;
     }
-    list.innerHTML = areas.map(area => {
+    // A sector drawn by hand stands on its own: its area is only bookkeeping and gets no header.
+    const soloRows = items.filter(s => areas.some(a => a.id === s.area_id && a.is_solo)).map(sectorListRowHtml).join('');
+    list.innerHTML = soloRows + areas.filter(a => !a.is_solo).map(area => {
         const areaSectors = items.filter(s => s.area_id === area.id);
         const rollup = t('sector.area_rollup', {completed: area.completed_count, total: area.sector_count});
         const delBtn = area.can_manage ? `<button type="button" class="btn btn-sm btn-outline-danger area-delete-btn" data-id="${area.id}">${t('common.delete')}</button>` : '';
@@ -11775,7 +11791,7 @@ function incidentShortText(r) {
 function mapSectorsAt(lat, lng) {
     return (sectors || []).filter(s => Array.isArray(s.geo) && s.geo.length >= 3 && pointInPolygon(lat, lng, s.geo)).map(s => {
         const area = (areas || []).find(a => a.id === s.area_id);
-        return s.label + (area ? ' — ' + area.label : '');
+        return s.label + (area && !area.is_solo ? ' — ' + area.label : '');
     });
 }
 
@@ -14079,7 +14095,7 @@ function renderMySectors(items) {
         // volunteer only ever sees their own team's handful of assigned
         // sectors here, not enough of them to need a grouped view.
         const area = areas.find(a => a.id === item.area_id);
-        const areaTag = area ? `<div class="small text-muted">${escapeHtml(area.label)}</div>` : '';
+        const areaTag = area && !area.is_solo ? `<div class="small text-muted">${escapeHtml(area.label)}</div>` : '';
         // Handed back with «Δεν μπορώ»: the notice and «Τελικά μπορώ» take
         // the place of the steps until the team takes it back.
         const stepsHtml = item.declined
@@ -15949,7 +15965,7 @@ function opModelFromSector(sector) {
         key: 'sector:' + sector.id, kind: 'sector', id: sector.id, type: 'sector',
         cat: recheck ? 'task' : 'move', icon: recheck ? 'bi-arrow-repeat' : 'bi-grid-3x3-gap-fill',
         title: t(recheck ? 'popup.type.sector_recheck' : 'popup.type.sector'),
-        text: sector.label + (area ? ' — ' + area.label : '') + (note ? '\n' + note : ''),
+        text: sector.label + (area && !area.is_solo ? ' — ' + area.label : '') + (note ? '\n' + note : ''),
         meta: t('popup.to_team', {team: sector.team_label}),
         acked: acked, outstanding: !sector.declined,
         canDecline: !!sector.can_decline && !sector.declined,
@@ -18324,7 +18340,7 @@ function saveFieldSnapshot() {
     } : null;
     const mapLayers = {
         sectors: mySectors.map(s => ({id: s.id, label: s.label, geo: s.geo, status: s.status, statusLabel: s.status_label})),
-        areas: areas.filter(a => myAreaIds.has(String(a.id))).map(a => ({id: a.id, label: a.label, geo: a.geo})),
+        areas: areas.filter(a => !a.is_solo).filter(a => myAreaIds.has(String(a.id))).map(a => ({id: a.id, label: a.label, geo: a.geo})),
         pois: pointsOfInterest.map(p => ({lat: p.lat, lng: p.lng, at: p.created_at, checked: !!p.checked_at})),
         points: MP_VISIBLE ? (mapPoints || []).slice(0, SNAPSHOT_MAX_MAP_POINTS).map(p => ({lat: p.lat, lng: p.lng, name: p.name})) : []
     };

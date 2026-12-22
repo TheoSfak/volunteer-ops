@@ -67,6 +67,7 @@ $defaults = [
     'war_room_spacing_medium_m' => '10',
     'war_room_spacing_dense_m' => '5',
     'war_room_sweep_speed_kmh' => '1.5',
+    'war_room_hasty_speed_kmh' => '3',
     'war_room_sector_warn_stremmata' => '490',
     'war_room_area_unit' => 'auto',
     // The war-room page sends its script without the full-line // comments and, for a Greek viewer, the
@@ -539,7 +540,7 @@ function runHealthChecks() {
 $actionRoomFields = [
     'war_room_banner_font_size', 'war_room_ticker_position', 'war_room_ticker_mode', 'war_room_console_skin', 'war_room_area_unit',
     'war_room_grid_max_size_m', 'war_room_grid_max_cells',
-    'war_room_spacing_clear_m', 'war_room_spacing_medium_m', 'war_room_spacing_dense_m', 'war_room_sweep_speed_kmh', 'war_room_sector_warn_stremmata',
+    'war_room_spacing_clear_m', 'war_room_spacing_medium_m', 'war_room_spacing_dense_m', 'war_room_sweep_speed_kmh', 'war_room_hasty_speed_kmh', 'war_room_sector_warn_stremmata',
     'war_room_auto_ping_seconds', 'war_room_auto_ping_high_accuracy',
     'war_room_native_sampling', 'war_room_native_full_tracking',
     'war_room_max_ping_accuracy_m', 'war_room_max_ping_speed_kmh', 'war_room_max_ping_speed_kmh_vehicle', 'war_room_gps_smoothing',
@@ -661,6 +662,9 @@ if (isPost()) {
                     }
                     if ($field === 'war_room_sweep_speed_kmh') {
                         $value = (string) max(0.5, min(6.0, (float) str_replace(',', '.', (string) $value) ?: 1.5));
+                    }
+                    if ($field === 'war_room_hasty_speed_kmh') {
+                        $value = (string) max(0.5, min(8.0, (float) str_replace(',', '.', (string) $value) ?: 3.0));
                     }
                     if ($field === 'war_room_sector_warn_stremmata') {
                         $value = (string) max(50, min(5000, (int) $value ?: 490));
@@ -2705,6 +2709,12 @@ $settingsHref = fn(array $i) => $i['url'] ?? ('settings.php?tab=' . $i['tab']);
                         <input type="number" class="form-control" style="max-width:160px;" name="war_room_sweep_speed_kmh"
                                value="<?= h($settings['war_room_sweep_speed_kmh'] ?? '1.5') ?>" min="0.5" max="6" step="0.1">
                         <small class="text-muted">Για την εκτίμηση χρόνου κατά την ανάθεση. Προεπιλογή 1,5.</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Ταχύτητα γρήγορης έρευνας (χλμ/ώρα)</label>
+                        <input type="number" class="form-control" style="max-width:160px;" name="war_room_hasty_speed_kmh"
+                               value="<?= h($settings['war_room_hasty_speed_kmh'] ?? '3') ?>" min="0.5" max="8" step="0.1">
+                        <small class="text-muted">Για την εκτίμηση χρόνου διαδρομής. Προεπιλογή 3.</small>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Προειδοποίηση μεγάλου τομέα (στρέμματα)</label>
