@@ -9,11 +9,12 @@ final class SectorTacticTest extends TestCase
 {
     public function testInput(): void
     {
+        $this->assertSame(['ok' => true, 'tactic' => 'hasty', 'spacing_m' => null], sectorTacticInput('hasty', '10'));
         $this->assertSame(['ok' => true, 'tactic' => null, 'spacing_m' => null], sectorTacticInput(null, null));
         $this->assertSame(['ok' => true, 'tactic' => null, 'spacing_m' => null], sectorTacticInput('', '10'));
         $this->assertSame(['ok' => true, 'tactic' => 'village', 'spacing_m' => null], sectorTacticInput('village', '10'));
         $this->assertSame(['ok' => true, 'tactic' => 'sweep', 'spacing_m' => 10], sectorTacticInput('sweep', '10'));
-        foreach ([['sweep', ''], ['sweep', '0'], ['sweep', '51'], ['sweep', 'x'], ['hasty', '10'], ['nonsense', null]] as [$t, $s]) {
+        foreach ([['sweep', ''], ['sweep', '0'], ['sweep', '51'], ['sweep', 'x'], ['nonsense', null]] as [$t, $s]) {
             $this->assertFalse(sectorTacticInput($t, $s)['ok'], "$t/$s");
         }
     }
@@ -226,6 +227,60 @@ final class SectorTacticTest extends TestCase
         $page = \WarRoomSource::full();
         $this->assertStringContainsString('function sectorListCoverageRefresh(', $page);
         $this->assertStringContainsString("l.to_status === 'completed'", $page);
+    }
+
+    public function testPointsAndTheZoneAroundALine(): void
+    {
+        $this->assertNull(sectorPointsInput('[[35,25]]', 2));
+        $this->assertNull(sectorPointsInput('[[0,0],[35,25]]', 2));
+        $this->assertNull(sectorPointsInput('nonsense', 2));
+        $this->assertCount(2, sectorPointsInput('[[35,25],[35,25.001]]', 2));
+
+        // A 100 m line going east: the zone is 25 m north and 25 m south of it.
+        $east = 100 / (111320 * cos(deg2rad(35)));
+        $zone = sectorLineZone([[35.0, 25.0], [35.0, 25.0 + $east]]);
+        $this->assertCount(4, $zone);
+        $lats = array_column($zone, 0);
+        $this->assertEqualsWithDelta(50, (max($lats) - min($lats)) * 111320, 0.5);
+    }
+
+    public function testAHandDrawnSectorAndAHastyLine(): void
+    {
+        db()->beginTransaction();
+        try {
+            $admin = $this->user();
+            $type = (int) dbFetchValue("SELECT id FROM mission_types ORDER BY id LIMIT 1");
+            $mid = (int) dbInsert(
+                "INSERT INTO missions (title, location, start_datetime, end_datetime, mission_type_id) VALUES ('Draw', 'x', NOW(), NOW() + INTERVAL 2 HOUR, ?)",
+                [$type]
+            );
+            $mission = ['id' => $mid, 'title' => 'Draw'];
+            $team = (int) dbInsert("INSERT INTO mission_teams (mission_id, codename, team_number, color, created_by) VALUES (?, 'A', 1, '#ff0000', ?)", [$mid, $admin]);
+
+            $area = createFreeMissionSector($mission, $admin, ['label' => 'S1', 'shape' => 'area', 'points' => '[[35,25],[35,25.001],[35.001,25.001]]']);
+            $line = createFreeMissionSector($mission, $admin, ['label' => 'R1', 'shape' => 'line', 'points' => '[[35.01,25],[35.01,25.002]]']);
+            $this->assertTrue($area['ok'] && $line['ok']);
+            $this->assertFalse(createFreeMissionSector($mission, $admin, ['label' => 'x', 'shape' => 'area', 'points' => '[[35,25],[35,25.001]]'])['ok']);
+
+            $rows = array_column(loadMissionSectorsForUser($mid, $admin, true, false), null, 'id');
+            $this->assertNull($rows[$area['id']]['path']);
+            $this->assertSame('hasty', $rows[$line['id']]['tactic']);
+            $this->assertCount(2, $rows[$line['id']]['path']);
+            $this->assertCount(4, $rows[$line['id']]['geo']);
+            $this->assertSame([true, true], array_column(loadMissionSearchAreasForUser($mid, true), 'is_solo'));
+
+            // The line stays a line and the ground stays ground.
+            $this->assertFalse(assignMissionSector($mission, $admin, $line['id'], $team, null, sectorTacticInput('sweep', '10'))['ok']);
+            $this->assertFalse(assignMissionSector($mission, $admin, $area['id'], $team, null, sectorTacticInput('hasty', null))['ok']);
+            $this->assertTrue(assignMissionSector($mission, $admin, $line['id'], $team, null, sectorTacticInput('hasty', null))['ok']);
+
+            $areaId = $rows[$line['id']]['area_id'];
+            dbExecute("DELETE FROM mission_search_sectors WHERE id = ?", [$line['id']]);
+            deleteSoloSearchArea($areaId);
+            $this->assertFalse((bool) dbFetchValue("SELECT 1 FROM mission_search_areas WHERE id = ?", [$areaId]));
+        } finally {
+            db()->rollBack();
+        }
     }
 
     private function user(): int

@@ -317,6 +317,20 @@ if ($action === 'create') {
     exit;
 }
 
+if ($action === 'create_free') {
+    $result = createFreeMissionSector($mission, (int) $userId, [
+        'label'  => post('label'),
+        'shape'  => post('shape'),
+        'points' => post('points'),
+    ]);
+    if (!$result['ok']) {
+        echo json_encode($result);
+        exit;
+    }
+    echo json_encode($result + loadSectorPollPayload($missionId, $userId, $canManageWarRoom, $isApprovedParticipant));
+    exit;
+}
+
 // Fills an empty search area with a grid of numbered sectors in one shot —
 // the automatic counterpart to war-room.php's chord tool, which cuts an area
 // into sectors one hand-drawn line at a time. Everything it creates is an
@@ -475,7 +489,7 @@ if ($action === 'assign') {
 
 if ($action === 'delete') {
     $sectorId = (int) post('id');
-    $row = dbFetchOne("SELECT id FROM mission_search_sectors WHERE id = ? AND mission_id = ?", [$sectorId, $missionId]);
+    $row = dbFetchOne("SELECT id, area_id FROM mission_search_sectors WHERE id = ? AND mission_id = ?", [$sectorId, $missionId]);
     if (!$row) {
         echo json_encode(['ok' => false, 'error' => t('common.not_found')]);
         exit;
@@ -484,6 +498,7 @@ if ($action === 'delete') {
     // delete path below.
     $withdrawn = withdrawnSectorLines($missionId, [$sectorId], (int) $userId);
     dbExecute("DELETE FROM mission_search_sectors WHERE id = ?", [$sectorId]);
+    deleteSoloSearchArea((int) $row['area_id']);
     logAudit('delete_mission_sector', 'mission_search_sectors', $sectorId, null, ['mission_id' => $missionId]);
     resolveOrderDeclinesReassigned('sector', $sectorId, (int) $userId);
     notifyOrdersWithdrawn($missionId, $mission['title'], $withdrawn, 'mission_sector_assigned');

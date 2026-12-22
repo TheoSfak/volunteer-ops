@@ -246,7 +246,7 @@ $areaCreatedRows = dbFetchAll(
     "SELECT a.label, a.created_at, cu.name AS actor_name
      FROM mission_search_areas a
      LEFT JOIN users cu ON cu.id = a.created_by
-     WHERE a.mission_id = ?
+     WHERE a.mission_id = ? AND a.is_solo = 0
      ORDER BY a.created_at DESC LIMIT 200",
     [$missionId]
 );

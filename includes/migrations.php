@@ -8991,6 +8991,18 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
                 }
             },
         ],
+        [
+            'version'     => 235,
+            'description' => 'Search sectors drawn by hand: mission_search_sectors.path (the line of a hasty search) and mission_search_areas.is_solo (an area that only holds one hand-drawn sector).',
+            'up' => function () {
+                if (!dbColumnExists('mission_search_sectors', 'path')) {
+                    dbExecute("ALTER TABLE mission_search_sectors ADD COLUMN path MEDIUMTEXT NULL DEFAULT NULL");
+                }
+                if (!dbColumnExists('mission_search_areas', 'is_solo')) {
+                    dbExecute("ALTER TABLE mission_search_areas ADD COLUMN is_solo TINYINT(1) NOT NULL DEFAULT 0");
+                }
+            },
+        ],
 
     ];
     // ────────────────────────────────────────────────────────────────────────

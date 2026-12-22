@@ -194,7 +194,7 @@ foreach ($trails as $trail) {
 // an export has no use for, and their timestamps are the yearless display
 // format described above.
 $areaRows = dbFetchAll(
-    "SELECT id, label, geo, created_at FROM mission_search_areas WHERE mission_id = ? ORDER BY created_at",
+    "SELECT id, label, geo, created_at FROM mission_search_areas WHERE mission_id = ? AND is_solo = 0 ORDER BY created_at",
     [$missionId]
 );
 foreach ($areaRows as $row) {
