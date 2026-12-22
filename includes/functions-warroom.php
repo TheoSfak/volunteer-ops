@@ -6212,8 +6212,8 @@ function createMissionRoute(array $mission, int $userId, array $input): array {
     // return waypoint is appended AFTER it and is a real, tracked waypoint of
     // its own (depart/arrive/complete like any other), so it has to count
     // against the same 30 — otherwise it silently stored 31. That was reachable,
-    // not theoretical: a ring perimeter route arrives at exactly 30
-    // (ringPolygonPointCount() clamps there), ring routes always carry a team,
+    // not theoretical: the old ring perimeter routes arrived at exactly 30,
+    // always carried a team,
     // and the composer only hides this checkbox in cross-team mode. Re-checked
     // here rather than pre-emptively lowering the submit-time cap to 29, so a
     // route that never asked for a return waypoint still gets its full 30 and
@@ -6562,9 +6562,8 @@ function prepareMissionSearchArea(array $input): array {
     }
     $geo = array_map(fn($pt) => [(float) $pt[0], (float) $pt[1]], $rawGeo);
 
-    // 0-3, matching LPB_RING_TABLE's own [25,50,75,95] index — set only by
-    // the war-room.php ring shortcuts (openDivideRingIntoSectors(),
-    // openAutoAssignForRing()), null for a hand-drawn area. Backs the
+    // 0-3, matching LPB_RING_TABLE's own [25,50,75,95] index — set on rows
+    // the former ring shortcuts created, null for a hand-drawn area. Backs the
     // "reset ring assignments" bulk-clear (see clear_ring_generated).
     $ringIndexRaw = $input['ring_index'] ?? null;
     $ringIndex = ($ringIndexRaw !== '' && $ringIndexRaw !== null) ? (int) $ringIndexRaw : null;
