@@ -113,6 +113,14 @@ final class SectorTacticTest extends TestCase
         $this->assertStringContainsString('function mapCommandPost(', $page);
     }
 
+    public function testThePageKnowsHowManyPeopleEachTeamHas(): void
+    {
+        // Without it the assign window has no time estimate.
+        $page = \WarRoomSource::full();
+        $this->assertStringContainsString("'people' => count(\$t['members'])", $page);
+        $this->assertStringContainsString('tm.people = (fresh.members || []).length', $page);
+    }
+
     private function user(): int
     {
         return (int) dbInsert("INSERT INTO users (name, email, password) VALUES ('Tactic', ?, 'x')", ['tac-' . uniqid('', true) . '@example.invalid']);
