@@ -75,4 +75,34 @@ final class RingAreaTest extends TestCase
         $this->assertEqualsWithDelta(10000, $s['blocked_m2'], 3000);
         $this->assertSame($s['total_m2'] - $s['blocked_m2'], $s['left_m2']);
     }
+
+    public function testTheMissionsFiguresFromItsOwnShapes(): void
+    {
+        db()->beginTransaction();
+        try {
+            $admin = (int) dbInsert("INSERT INTO users (name, email, password, role) VALUES ('Ring', 'ring-area@example.test', 'x', 'SYSTEM_ADMIN')", []);
+            $type = (int) dbFetchValue("SELECT id FROM mission_types ORDER BY id LIMIT 1");
+            $mid = (int) dbInsert("INSERT INTO missions (title, location, start_datetime, end_datetime, mission_type_id) VALUES ('Ring', 'x', NOW(), NOW() + INTERVAL 2 HOUR, ?)", [$type]);
+            dbInsert("INSERT INTO mission_missing_persons (mission_id, full_name, subject_category, last_seen_lat, last_seen_lng) VALUES (?, 'x', 'elderly', 35.0, 25.0)", [$mid]);
+
+            $before = computeMissionRingArea($mid);
+            $this->assertSame([25, 50, 75, 95], array_column($before['rows'], 'pct'));
+            $this->assertSame(0, $before['rows'][0]['blocked_m2']);
+            $this->assertNotEmpty($before['osm']['missing']);
+
+            $this->assertFalse(createImpassableArea(['id' => $mid], $admin, 'nonsense', '[[35,25],[35,25.002],[35.002,25.002]]')['ok']);
+            $made = createImpassableArea(['id' => $mid], $admin, 'fence', '[[35,25],[35,25.002],[35.002,25.002]]');
+            $this->assertTrue($made['ok']);
+
+            $after = computeMissionRingArea($mid);
+            $this->assertGreaterThan(0, $after['rows'][0]['blocked_m2']);
+            $this->assertSame('fence', $after['blocked'][0]['reason']);
+            $this->assertNotSame($before['sig'], $after['sig']);
+
+            $this->assertFalse(deleteImpassableArea($mid + 999, $made['id']));
+            $this->assertTrue(deleteImpassableArea($mid, $made['id']));
+        } finally {
+            db()->rollBack();
+        }
+    }
 }

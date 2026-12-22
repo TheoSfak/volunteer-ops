@@ -6,6 +6,8 @@
  */
 
 require_once __DIR__ . '/functions-coverage-heat.php';
+require_once __DIR__ . '/lpb-rings.php';
+require_once __DIR__ . '/osm.php';
 
 const RING_BLOCK_LINE_HALF_M = 15;
 const RING_PERCENTILES = [25, 50, 75, 95];
@@ -89,4 +91,165 @@ function ringShapeStats(array $geo, array $blocked, array $walked, array $grid, 
         'total_m2' => count($cells) * $m2, 'blocked_m2' => $block * $m2, 'searched_m2' => $done * $m2,
         'left_m2' => (count($cells) - $block - $done) * $m2,
     ];
+}
+
+const IMPASSABLE_REASONS = ['cliff', 'fence', 'vegetation', 'water', 'other'];
+
+function createImpassableArea(array $mission, int $userId, string $reason, string $pointsJson): array {
+    $geo = sectorPointsInput($pointsJson, 3);
+    if (!in_array($reason, IMPASSABLE_REASONS, true) || $geo === null) {
+        return ['ok' => false, 'error' => t('common.invalid_request')];
+    }
+    $id = (int) dbInsert(
+        "INSERT INTO mission_impassable_areas (mission_id, reason, geo, created_by, created_at) VALUES (?, ?, ?, ?, NOW())",
+        [(int) $mission['id'], $reason, json_encode($geo), $userId]
+    );
+    logAudit('create_impassable_area', 'mission_impassable_areas', $id, null, ['mission_id' => (int) $mission['id'], 'reason' => $reason]);
+    return ['ok' => true, 'id' => $id];
+}
+
+function deleteImpassableArea(int $missionId, int $id): bool {
+    if (!dbFetchValue("SELECT id FROM mission_impassable_areas WHERE id = ? AND mission_id = ?", [$id, $missionId])) {
+        return false;
+    }
+    dbExecute("DELETE FROM mission_impassable_areas WHERE id = ?", [$id]);
+    logAudit('delete_impassable_area', 'mission_impassable_areas', $id, null, ['mission_id' => $missionId]);
+    return true;
+}
+
+/** The centre and the four radii, or null when there are no rings. */
+function ringAreaRings(int $missionId): ?array {
+    $p = loadMissingPersonForMission($missionId);
+    if (!$p || $p['last_seen_lat'] === null || $p['last_seen_lng'] === null) return null;
+    $radii = LPB_RING_TABLE[$p['subject_category'] ?? ''] ?? null;
+    return $radii ? [[(float) $p['last_seen_lat'], (float) $p['last_seen_lng']], $radii] : null;
+}
+
+function ringAreaSignature(int $missionId): string {
+    $rings = ringAreaRings($missionId);
+    $rows = dbFetchOne(
+        "SELECT (SELECT COALESCE(SUM(CRC32(CONCAT(id, reason, geo))), 0) FROM mission_impassable_areas WHERE mission_id = ?) AS i,
+                (SELECT COALESCE(SUM(CRC32(CONCAT(id, shape, geo, label))), 0) FROM mission_restricted_areas WHERE mission_id = ?) AS r,
+                (SELECT COUNT(*) FROM mission_team_members WHERE mission_id = ?) AS m,
+                (SELECT CONCAT(COUNT(*), ':', COALESCE(MAX(fetched_at), '')) FROM osm_feature_cache WHERE layer_group IN ('cliffs', 'lakes')) AS o",
+        [$missionId, $missionId, $missionId]
+    );
+    return coverageHeatSignature($missionId) . '-' . dechex(crc32(json_encode([$rings, $rows])));
+}
+
+/** Cached cliffs and lakes of a box: [items by group, tiles still to load]. */
+function ringAreaOsm(array $clip): array {
+    $d = OSM_TILE_DIVISOR;
+    $keys = [];
+    for ($r = (int) floor($clip[0] * $d); $r <= (int) floor($clip[1] * $d); $r++) {
+        for ($c = (int) floor($clip[2] * $d); $c <= (int) floor($clip[3] * $d); $c++) $keys[$r . '_' . $c] = [$r, $c];
+    }
+    if (!$keys || count($keys) > 200) return [['cliffs' => [], 'lakes' => []], []];
+    $in = implode(',', array_fill(0, count($keys), '?'));
+    $items = ['cliffs' => [], 'lakes' => []];
+    $have = [];
+    foreach (dbFetchAll(
+        "SELECT tile_key, layer_group, payload, TIMESTAMPDIFF(SECOND, fetched_at, NOW()) AS age
+         FROM osm_feature_cache WHERE layer_group IN ('cliffs', 'lakes') AND tile_key IN ($in)",
+        array_keys($keys)
+    ) as $row) {
+        $list = json_decode((string) $row['payload'], true) ?: [];
+        foreach ($list as $it) $items[$row['layer_group']][$it['t'] . $it['id']] = $it;
+        // An empty row that is about to expire is the «try again later» marker of a failed load.
+        if ($list || (int) $row['age'] < OSM_CACHE_TTL - OSM_RETRY_AFTER) $have[$row['tile_key']][$row['layer_group']] = true;
+    }
+    $missing = [];
+    foreach ($keys as $key => [$r, $c]) {
+        if (count($have[$key] ?? []) < 2) {
+            // Just inside the tile, so the request maps to this tile alone.
+            $missing[] = [($r + 0.01) / $d, ($c + 0.01) / $d, ($r + 0.99) / $d, ($c + 0.99) / $d];
+        }
+    }
+    return [$items, $missing];
+}
+
+function computeMissionRingArea(int $missionId): array {
+    $sig = ringAreaSignature($missionId);
+    $rings = ringAreaRings($missionId);
+    $sectors = [];
+    foreach (dbFetchAll("SELECT id, geo FROM mission_search_sectors WHERE mission_id = ?", [$missionId]) as $s) {
+        $geo = json_decode($s['geo'], true);
+        if (is_array($geo) && count($geo) >= 3) $sectors[(int) $s['id']] = $geo;
+    }
+    $config = sectorSearchConfig();
+    $people = (int) round((float) dbFetchValue(
+        "SELECT AVG(n) FROM (SELECT COUNT(*) AS n FROM mission_team_members WHERE mission_id = ? GROUP BY team_id) t",
+        [$missionId]
+    )) ?: 5;
+    $assume = ['people' => $people, 'spacing' => $config['spacing']['medium'], 'speed' => $config['sweepSpeedKmh']];
+    $result = ['sig' => $sig, 'rows' => [], 'sectors' => [], 'blocked' => [], 'restricted' => [],
+        'osm' => ['cliffs_m2' => 0, 'lakes_m2' => 0, 'missing' => []], 'assume' => $assume];
+    if (!$rings && !$sectors) return $result;
+
+    // The box everything is counted in: the outer ring and every sector.
+    $lats = [];
+    $lngs = [];
+    if ($rings) {
+        [$center, $radii] = $rings;
+        $outer = max($radii);
+        $dy = $outer / 111320;
+        $dx = $outer / (111320 * cos(deg2rad($center[0])));
+        array_push($lats, $center[0] - $dy, $center[0] + $dy);
+        array_push($lngs, $center[1] - $dx, $center[1] + $dx);
+    }
+    foreach ($sectors as $geo) {
+        array_push($lats, ...array_column($geo, 0));
+        array_push($lngs, ...array_column($geo, 1));
+    }
+    $clip = [min($lats), max($lats), min($lngs), max($lngs)];
+    $cellM = $rings && max($rings[1]) > 6000 ? 40 : 20;
+    $grid = coverageHeatCellDegrees($cellM, ($clip[0] + $clip[1]) / 2);
+    $cellArea = $cellM * $cellM;
+
+    $blocked = [];
+    $add = function (array $set) use (&$blocked, $cellArea): int {
+        $blocked += $set;
+        return count($set) * $cellArea;
+    };
+    foreach (dbFetchAll("SELECT id, reason, geo FROM mission_impassable_areas WHERE mission_id = ? ORDER BY id", [$missionId]) as $row) {
+        $geo = json_decode($row['geo'], true);
+        $set = [];
+        ringFillPolygon($set, $geo, $grid, $clip);
+        $result['blocked'][] = ['id' => (int) $row['id'], 'reason' => $row['reason'], 'geo' => $geo, 'm2' => $add($set)];
+    }
+    foreach (loadMissionRestrictedAreasForUser($missionId) as $area) {
+        $set = [];
+        if ($area['shape'] === 'line') ringFillLine($set, $area['geo'], RING_BLOCK_LINE_HALF_M, $grid, $clip);
+        else ringFillPolygon($set, $area['geo'], $grid, $clip);
+        if ($set) $result['restricted'][] = ['label' => $area['label'], 'm2' => $add($set)];
+    }
+    [$osm, $missing] = ringAreaOsm($clip);
+    $cliffs = [];
+    foreach ($osm['cliffs'] as $it) ringFillLine($cliffs, $it['p'] ?? [], RING_BLOCK_LINE_HALF_M, $grid, $clip);
+    $lakes = [];
+    foreach ($osm['lakes'] as $it) ringFillPolygon($lakes, $it['p'] ?? [], $grid, $clip);
+    $result['osm'] = ['cliffs_m2' => $add($cliffs), 'lakes_m2' => $add($lakes), 'missing' => $missing];
+
+    $ground = coverageHeatGround($missionId);
+    $pings = dbFetchAll(
+        "SELECT vp.user_id, vp.lat, vp.lng, vp.accuracy_meters, vp.created_at FROM volunteer_pings vp
+         JOIN shifts s ON s.id = vp.shift_id
+         WHERE s.mission_id = ? AND (vp.accuracy_meters IS NULL OR vp.accuracy_meters <= ?)
+         ORDER BY vp.user_id, vp.created_at, vp.id",
+        [$missionId, coverageHeatLoosestAccuracy($ground['terrains'])]
+    );
+    $walked = [];
+    // No cap on the cells: a capped answer would grow them and overstate what was searched.
+    foreach (coverageHeatCells($pings, $ground, $cellM, PHP_INT_MAX)['cells'] as [$lat, $lng]) {
+        $walked[(int) floor($lat / $grid[0]) . ':' . (int) floor($lng / $grid[1])] = true;
+    }
+
+    if ($rings) {
+        $perHour = $assume['people'] * $assume['spacing'] * $assume['speed'] * 1000;
+        $result['rows'] = ringAreaRows($rings[1], $rings[0], $blocked, $walked, $grid, $cellM, $perHour);
+    }
+    foreach ($sectors as $id => $geo) {
+        $result['sectors'][$id] = ringShapeStats($geo, $blocked, $walked, $grid, $cellM);
+    }
+    return $result;
 }

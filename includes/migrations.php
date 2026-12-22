@@ -9003,6 +9003,24 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
                 }
             },
         ],
+        [
+            'version'     => 236,
+            'description' => 'Ground the coordinator marks as impassable (mission_impassable_areas): counted out of the search rings, listed for drone or binoculars, raises no alarm.',
+            'up' => function () {
+                dbExecute(
+                    "CREATE TABLE IF NOT EXISTS mission_impassable_areas (
+                        id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                        mission_id INT UNSIGNED NOT NULL,
+                        reason VARCHAR(12) NOT NULL,
+                        geo MEDIUMTEXT NOT NULL,
+                        created_by INT UNSIGNED NULL,
+                        created_at DATETIME NOT NULL,
+                        KEY idx_mission (mission_id),
+                        CONSTRAINT fk_impassable_mission FOREIGN KEY (mission_id) REFERENCES missions(id) ON DELETE CASCADE
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+                );
+            },
+        ],
 
     ];
     // ────────────────────────────────────────────────────────────────────────
