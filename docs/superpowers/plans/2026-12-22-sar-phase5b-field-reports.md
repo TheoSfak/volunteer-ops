@@ -636,6 +636,7 @@ CSS: in the rule `.wr-sector[hidden], ... { display: none; }` add `.wr-sector-bl
 ```css
     /* The map stays above, so the point can be moved while the form is open. */
     .wr-sector-block { max-height: 55%; overflow-y: auto; padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 12px); }
+    .wr-sector-block .form-label { color: #fff; }
 ```
 
 Script tag: after the `war-room-sector-screen.js` tag add the same line for `war-room-impassable.js`.

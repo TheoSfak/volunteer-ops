@@ -2,7 +2,12 @@
 
 All notable changes to VolunteerOps.
 
-### v3.550.0 - 2026-12-22 (Latest)
+### v3.551.0 - 2026-12-22 (Latest)
+- Feature: «Δεν περνιέται εδώ» on the sector screen. A team reports impassable ground (point, radius, reason, photo), also with no signal.
+- Feature: the coordinator approves or rejects each report; only approved ones are counted out of the search rings.
+- Database: migration 237 adds columns to one table; it runs on the first page load.
+
+### v3.550.0 - 2026-12-22
 - Feature: ground per search ring. The coordinator reads total, impassable, searched and left in στρέμματα, with a rough number of team hours, and the same line under each sector.
 - Feature: «Σημάδεψε άβατο» marks ground that cannot be walked (cliff, fence, vegetation, water). It is counted out and listed for drone or binoculars. Restricted areas and the cliffs and water of OpenStreetMap count too.
 - Database: migration 236 adds one table; it runs on the first page load.

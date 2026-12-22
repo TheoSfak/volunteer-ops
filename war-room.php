@@ -2705,9 +2705,10 @@ include __DIR__ . '/includes/header.php';
     .wr-sector-map { flex: 1; min-height: 0; }
     .wr-sector-now { padding: 8px 12px; font-weight: 600; text-align: center; }
     .wr-sector-actions { display: flex; gap: 8px; padding: 0 12px calc(env(safe-area-inset-bottom, 0px) + 12px); }
-    .wr-sector-actions .btn { flex: 1; min-height: 48px; line-height: 1.2; }
+    .wr-sector-actions .btn { flex: 1; min-height: 48px; line-height: 1.2; font-size: .9rem; }
     /* The map stays above, so the point can be moved while the form is open. */
     .wr-sector-block { max-height: 55%; overflow-y: auto; padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 12px); }
+    .wr-sector-block .form-label { color: #fff; }
     .wr-sector-finish { flex: 1; overflow-y: auto; padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 12px); }
     .wr-sector-finish legend { font-size: 1rem; font-weight: 600; margin-bottom: 4px; }
     .wr-sector-finish fieldset { margin-bottom: 12px; }
