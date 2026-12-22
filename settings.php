@@ -63,6 +63,11 @@ $defaults = [
     'war_room_max_shift_minutes' => '480',
     'war_room_grid_max_size_m' => '900',
     'war_room_grid_max_cells' => '120',
+    'war_room_spacing_clear_m' => '15',
+    'war_room_spacing_medium_m' => '10',
+    'war_room_spacing_dense_m' => '5',
+    'war_room_sweep_speed_kmh' => '1.5',
+    'war_room_sector_warn_stremmata' => '490',
     'war_room_area_unit' => 'auto',
     // The war-room page sends its script without the full-line // comments and, for a Greek viewer, the
     // translation table once (wrLightScriptEnabled()). Off puts the page back exactly as it was.
@@ -534,6 +539,7 @@ function runHealthChecks() {
 $actionRoomFields = [
     'war_room_banner_font_size', 'war_room_ticker_position', 'war_room_ticker_mode', 'war_room_console_skin', 'war_room_area_unit',
     'war_room_grid_max_size_m', 'war_room_grid_max_cells',
+    'war_room_spacing_clear_m', 'war_room_spacing_medium_m', 'war_room_spacing_dense_m', 'war_room_sweep_speed_kmh', 'war_room_sector_warn_stremmata',
     'war_room_auto_ping_seconds', 'war_room_auto_ping_high_accuracy',
     'war_room_native_sampling', 'war_room_native_full_tracking',
     'war_room_max_ping_accuracy_m', 'war_room_max_ping_speed_kmh', 'war_room_max_ping_speed_kmh_vehicle', 'war_room_gps_smoothing',
@@ -647,6 +653,17 @@ if (isPost()) {
                     // enforced here and not just by the form's max attribute.
                     if ($field === 'war_room_grid_max_cells') {
                         $value = (string) max(10, min(MAX_GRID_CELLS, (int) $value ?: 120));
+                    }
+
+                    if (in_array($field, ['war_room_spacing_clear_m', 'war_room_spacing_medium_m', 'war_room_spacing_dense_m'], true)) {
+                        $defaults = ['war_room_spacing_clear_m' => 15, 'war_room_spacing_medium_m' => 10, 'war_room_spacing_dense_m' => 5];
+                        $value = (string) max(1, min(50, (int) $value ?: $defaults[$field]));
+                    }
+                    if ($field === 'war_room_sweep_speed_kmh') {
+                        $value = (string) max(0.5, min(6.0, (float) str_replace(',', '.', (string) $value) ?: 1.5));
+                    }
+                    if ($field === 'war_room_sector_warn_stremmata') {
+                        $value = (string) max(50, min(5000, (int) $value ?: 490));
                     }
 
                     // Same allowlist-or-fall-back shape as war_room_ticker_position
@@ -2673,6 +2690,27 @@ $settingsHref = fn(array $i) => $i['url'] ?? ('settings.php?tab=' . $i['tab']);
                         <input type="number" class="form-control" style="max-width:160px;" name="war_room_grid_max_cells"
                                value="<?= h($settings['war_room_grid_max_cells'] ?? '120') ?>" min="10" max="<?= MAX_GRID_CELLS ?>" step="10">
                         <small class="text-muted">Πόσους τομείς το πολύ μπορεί να παράγει ένα πλέγμα σε μία περιοχή έρευνας. Πάνω από αυτό, το κουμπί δημιουργίας κλειδώνει και ζητείται μεγαλύτερο μέγεθος τομέα. <strong>Δεν είναι όριο της βάσης — είναι όριο δικτύου:</strong> κάθε τομέας της αποστολής στέλνεται ολόκληρος σε κάθε ανανέωση των 5 δευτερολέπτων, σε κάθε ανοιχτή οθόνη Action Room, και κοστίζει περίπου 739 bytes (μετρημένο σε πραγματική αποστολή). Με 120 τομείς αυτό είναι ~87KB ανά 5 δευτερόλεπτα ανά οθόνη, με 400 γίνεται ~290KB. Ανεβάστε το μόνο αν χρειάζεστε πυκνότερο πλέγμα και οι συντονιστές δεν κρατούν πολλές οθόνες ανοιχτές ταυτόχρονα. Επίσης: κάθε τομέας ζωγραφίζει μόνιμη ετικέτα στον χάρτη, και ήδη στους 49 αρχίζουν να στριμώχνονται μεταξύ τους. Προεπιλογή 120, μέγιστο <?= MAX_GRID_CELLS ?>.</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Απόσταση ερευνητών στη σάρωση (μ.): καθαρό / μέτριο / πυκνό έδαφος</label>
+                        <div class="d-flex gap-2" style="max-width:360px;">
+                            <?php foreach (['war_room_spacing_clear_m' => '15', 'war_room_spacing_medium_m' => '10', 'war_room_spacing_dense_m' => '5'] as $key => $default): ?>
+                                <input type="number" class="form-control" name="<?= $key ?>" value="<?= h($settings[$key] ?? $default) ?>" min="1" max="50">
+                            <?php endforeach; ?>
+                        </div>
+                        <small class="text-muted">Ενδεικτικές τιμές, προς επιβεβαίωση στο πεδίο. Προεπιλογή 15 / 10 / 5.</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Ταχύτητα σάρωσης (χλμ/ώρα)</label>
+                        <input type="number" class="form-control" style="max-width:160px;" name="war_room_sweep_speed_kmh"
+                               value="<?= h($settings['war_room_sweep_speed_kmh'] ?? '1.5') ?>" min="0.5" max="6" step="0.1">
+                        <small class="text-muted">Για την εκτίμηση χρόνου κατά την ανάθεση. Προεπιλογή 1,5.</small>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Προειδοποίηση μεγάλου τομέα (στρέμματα)</label>
+                        <input type="number" class="form-control" style="max-width:160px;" name="war_room_sector_warn_stremmata"
+                               value="<?= h($settings['war_room_sector_warn_stremmata'] ?? '490') ?>" min="50" max="5000" step="10">
+                        <small class="text-muted">Πάνω από αυτό η ανάθεση προειδοποιεί, χωρίς να εμποδίζει. Προεπιλογή 490.</small>
                     </div>
 
                     <div class="mb-3">
