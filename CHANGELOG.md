@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.547.0 - 2026-12-22 (Latest)
+### v3.548.0 - 2026-12-22 (Latest)
+- Feature: a sweeping team now sees its sector cut into lanes, as wide as the team in line. The sector screen shows the outline, the lanes, where you are, the ground not yet covered and what to do in plain words, with "I found a clue" and "Finish sector". Finishing asks what was found, whether the spacing was kept and what was left out. The coordinator sees the lanes before sending, can turn them, and reads GPS coverage and the team's note in the sector list.
+
+### v3.547.0 - 2026-12-22
 - Feature: a search sector is now given to a team in one window that says how to search it. Sweep (with the gap between searchers chosen by visibility, and a time estimate) or village (walk the streets, check yards and sheds). The team gets that instruction with the notification and on its sector card, and Verified Coverage measures a village sector as a town. Large sectors raise a warning. The map menu gains "Lookout post here". Spacing, speed and the warning size are settings.
 
 ### v3.546.0 - 2026-12-22
