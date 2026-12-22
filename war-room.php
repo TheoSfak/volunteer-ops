@@ -2691,6 +2691,18 @@ include __DIR__ . '/includes/header.php';
        screen edge and stretched the whole page (and with it every fixed layer, the AR screen included) wider than the
        screen. It wraps inside the column instead. */
     .wr-training-badge { white-space: normal; text-align: start; max-width: 100%; line-height: 1.3; }
+    /* The team's sector screen (assets/js/war-room-sector-screen.js). Under the order popups (1905), so a new order still shows. */
+    .wr-sector { position: fixed; inset: 0; top: var(--app-clock-h, 0px); z-index: 1904; background: #111418; color: #fff; display: flex; flex-direction: column; }
+    .wr-sector[hidden], .wr-sector-actions[hidden], .wr-sector-finish[hidden], .wr-sector-map[hidden] { display: none; }
+    .wr-sector-head { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; }
+    .wr-sector-map { flex: 1; min-height: 0; }
+    .wr-sector-now { padding: 8px 12px; font-weight: 600; text-align: center; }
+    .wr-sector-actions { display: flex; gap: 8px; padding: 0 12px calc(env(safe-area-inset-bottom, 0px) + 12px); }
+    .wr-sector-actions .btn { flex: 1; min-height: 48px; }
+    .wr-sector-finish { flex: 1; overflow-y: auto; padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 12px); }
+    .wr-sector-finish legend { font-size: 1rem; font-weight: 600; margin-bottom: 4px; }
+    .wr-sector-finish fieldset { margin-bottom: 12px; }
+    body.wr-sector-open .wr-op-strip { display: none; }
     /* «AR Προβολή Πεδίου» (assets/js/war-room-ar.js): the camera view. Fixed dark glass on a camera picture, so no theme tokens.
        It starts below the clock bar like every other fixed layer of this page. */
     .wr-ar { position: fixed; inset: 0; top: var(--app-clock-h, 0px); z-index: 2100; background: #111418; color: #f2f6f3; overflow: hidden; font-size: 13px; line-height: 1.3; }
@@ -3907,6 +3919,35 @@ include __DIR__ . '/includes/header.php';
 <!-- The order popup and the strip it shrinks to (see orderPopupSync()). For
      everyone, not only volunteers: whoever an order is addressed to gets it
      here instead of as a line in the ticker above. Filled entirely by JS. -->
+<div class="wr-sector" id="sectorScreen" hidden>
+    <div class="wr-sector-head">
+        <div class="flex-grow-1">
+            <strong id="sectorScreenTitle"></strong>
+            <div class="small" id="sectorScreenHow"></div>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-sector="close" aria-label="<?= h(t('common.close')) ?>"></button>
+    </div>
+    <div class="wr-sector-map" id="sectorScreenMap"></div>
+    <div class="wr-sector-now" id="sectorScreenNow" role="status"></div>
+    <div class="wr-sector-actions" id="sectorScreenActions">
+        <button type="button" class="btn btn-outline-light" data-sector="clue"><i class="bi bi-search me-1"></i><?= t('sector.screen.clue') ?></button>
+        <button type="button" class="btn btn-success" data-sector="step" id="sectorScreenStep"></button>
+    </div>
+    <form class="wr-sector-finish" id="sectorFinishForm" hidden>
+        <fieldset><legend><?= t('sector.finish.found') ?></legend>
+            <label class="me-3"><input type="radio" name="found" value="no" required> <?= t('sector.finish.found_no') ?></label>
+            <label><input type="radio" name="found" value="yes" required> <?= t('sector.finish.found_yes') ?></label>
+        </fieldset>
+        <fieldset id="sectorFinishKept"><legend><?= t('sector.finish.kept') ?></legend>
+            <label class="me-3"><input type="radio" name="kept" value="yes" required> <?= t('sector.finish.yes') ?></label>
+            <label><input type="radio" name="kept" value="no" required> <?= t('sector.finish.no') ?></label>
+        </fieldset>
+        <label class="form-label mb-1" for="sectorFinishMissed"><?= t('sector.finish.missed') ?></label>
+        <textarea class="form-control mb-2" id="sectorFinishMissed" name="missed" rows="2" maxlength="300"></textarea>
+        <button type="submit" class="btn btn-success w-100" id="sectorFinishSend"><?= t('sector.finish.send') ?></button>
+        <button type="button" class="btn btn-link text-light w-100" data-sector="back"><?= t('sector.finish.back') ?></button>
+    </form>
+</div>
 <div id="orderPopupRoot" class="wr-op-root">
     <div id="orderPopupLayer"></div>
     <div id="orderPopupToast" class="wr-op-toast" role="status" aria-live="polite" hidden></div>
@@ -7134,6 +7175,7 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-time-machine.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-time-machine.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-team-coverage.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-team-coverage.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-done-orders.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-done-orders.js') ?>"></script>
+<script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-sector-screen.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-sector-screen.js') ?>"></script>
 <?php if ($canManageWarRoom && isSystemAdmin()): ?>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-scenario.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-scenario.js') ?>"></script>
 <?php endif; ?>
@@ -13853,6 +13895,7 @@ function sectorRefreshAfter(newSectors, newAreas) {
     if (newAreas) areas = newAreas;
     renderSectorLayer(sectors); renderSectorsList(sectors); renderAreaLayer(areas);
     renderMySectors(sectors);
+    if (typeof sectorScreenDraw === 'function') sectorScreenDraw();
 }
 // Separate from sectorSelfAdvance below — acknowledging a fresh assignment
 // is its own explicit step, gated server-side (can_acknowledge / the
@@ -14003,19 +14046,23 @@ function renderMySectors(items) {
         const stepsHtml = item.declined
             ? declineNoticeHtml('sector', item.id, item.declined, !!item.can_decline)
             : ackBtn + advanceBtn + (item.can_decline ? declineOpenBtnHtml('sector:' + item.id) : '');
+        const screenBtn = item.status !== 'completed' && !item.declined
+            ? `<button type="button" class="btn btn-sm btn-dark w-100 mt-1 sector-screen-btn" data-id="${item.id}"><i class="bi bi-arrows-fullscreen me-1"></i>${t('sector.screen.open')}</button>`
+            : '';
         return `<div class="border rounded p-2 mb-2${item.status === 'needs_recheck' ? ' border-danger' : ''}">
             ${areaTag}
             <div class="d-flex justify-content-between align-items-center">
                 <strong>${escapeHtml(item.label)}</strong>
                 <span class="badge bg-${item.status_color}">${escapeHtml(item.status_label)}</span>
             </div>
-            ${howHtml}${buildingsHtml}${completePrompt}${polygonNavigationBtnHtml(item.geo, {block: true})}${stepsHtml}
+            ${howHtml}${screenBtn}${buildingsHtml}${completePrompt}${polygonNavigationBtnHtml(item.geo, {block: true})}${stepsHtml}
         </div>`;
     }).join('');
 
     list.querySelectorAll('.sector-ack-btn').forEach(btn => btn.addEventListener('click', () => sectorAcknowledge(btn.dataset.id, btn)));
     list.querySelectorAll('.sector-advance-btn').forEach(btn => btn.addEventListener('click', () => sectorSelfAdvance(btn.dataset.id, btn.dataset.status, btn)));
     list.querySelectorAll('.sector-floor-btn').forEach(btn => btn.addEventListener('click', () => sectorFloorToggle(btn.dataset.id, btn.dataset.action, btn)));
+    list.querySelectorAll('.sector-screen-btn').forEach(btn => btn.addEventListener('click', () => sectorScreenOpen(btn.dataset.id)));
 }
 
 // ── Auto-centre on the live positions ───────────────────────────────────────
