@@ -11483,7 +11483,6 @@ sectorBuildingLayer?.on('popupopen', event => {
 // the map too), for command staff who'd rather scan a list than click
 // through polygons one at a time.
 let sectorsListRenderedSig = null;
-const sectorContinueBadge = item => item.continue ? ` <span class="badge bg-primary">${t('search_day.continue_badge')}</span>` : '';
 function sectorListRowHtml(item) {
     const buildingsSummary = item.buildings.length
         ? `<div class="small">🏢 ${item.buildings.filter(b => b.all_required_checked).length}/${item.buildings.length}</div>` : '';
@@ -14134,6 +14133,10 @@ function sectorFloorChecklistHtml(building, canAct) {
             <span class="small">${escapeHtml(sectorFloorLabel(f.floor_number))}${meta}</span>${btn}
         </div>${note}`;
     }).join('');
+}
+// Top level on purpose: the team's own list below needs it too, and that list is outside the map-only block.
+function sectorContinueBadge(item) {
+    return item.continue ? ` <span class="badge bg-primary">${t('search_day.continue_badge')}</span>` : '';
 }
 // Field-mode-safe (no map): every sector assigned to the viewer's own team,
 // with the full nested building/floor checklist inline — this is the

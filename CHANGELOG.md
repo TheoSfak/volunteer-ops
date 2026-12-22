@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.552.1 - 2026-12-22 (Latest)
+### v3.552.2 - 2026-12-22 (Latest)
+- Fix: a volunteer whose team had a sector got an empty «Οι Τομείς μου» and the rest of the page's loading stopped (since v3.552.0).
+
+### v3.552.1 - 2026-12-22
 - Fix: in the dark console looks the sector drawing box had faint text on white and «Αποθήκευση» reached outside it.
 - Fix: the purple «χωρίς GPS» text is readable on dark backgrounds.
 
