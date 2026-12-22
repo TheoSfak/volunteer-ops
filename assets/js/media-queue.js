@@ -86,6 +86,7 @@
             waypointId: o.waypointId === undefined || o.waypointId === null ? null : Number(o.waypointId),
             isPoi: !!o.isPoi,
             note: o.note || '',
+            report: o.report || null,
             capturedAt: o.capturedAt || new Date().toISOString(),
         };
     }
@@ -113,6 +114,12 @@
         if (spec.isPoi) {
             data.append('is_poi', '1');
             data.append('note', spec.note || '');
+        }
+        if (spec.report) {
+            data.append('imp_reason', spec.report.reason);
+            data.append('imp_radius', String(spec.report.radius));
+            data.append('imp_lat', String(spec.report.lat));
+            data.append('imp_lng', String(spec.report.lng));
         }
         if (queued) {
             data.append('reported_at', spec.capturedAt);

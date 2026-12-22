@@ -17848,7 +17848,7 @@ function sendMediaOrQueue(spec, onProgress) {
 function keepMediaForLater(spec) {
     return VoMediaQueue.put(spec).then(() => {
         VoMediaQueue.requestPersistence();
-        enqueueAction({kind: 'media', mediaId: spec.id, mediaType: spec.kind, waypointId: spec.waypointId, poi: spec.isPoi});
+        enqueueAction({kind: 'media', mediaId: spec.id, mediaType: spec.kind, waypointId: spec.waypointId, poi: spec.isPoi, report: !!spec.report});
         return {queued: true};
     }, () => ({saveFailed: true}));
 }
@@ -17901,6 +17901,8 @@ function sendQueuedMedia(item) {
 // A queued file has just reached the server: show it where it belongs, exactly
 // as the live upload would have.
 function afterQueuedMediaSent(item, uploaded) {
+    // A report's photo is also an ordinary field photo: the gallery poll shows it.
+    if (item.report) { if (typeof impassableReportSent === 'function') impassableReportSent(); return; }
     if (item.waypointId !== null && item.waypointId !== undefined) {
         markWaypointMediaSent(item.waypointId, uploaded);
         return;
@@ -18080,6 +18082,17 @@ function sendQueuedItem(item) {
     if (item.kind === 'ping') return sendQueuedPings();
     if (item.kind === 'case_answer') return sendQueuedCaseAnswer(item);
     if (item.kind === 'case_found') return sendQueuedCaseFound(item);
+    // «Δεν περνιέται εδώ» without a photo (SAR phase 5b); the uuid makes a replay harmless.
+    if (item.kind === 'impassable') {
+        return postQueuedForm('mission-impassable-report.php', {
+            mission_id: String(WR_MISSION_ID), reason: item.reason, radius: String(item.radius),
+            lat: String(item.lat), lng: String(item.lng), client_uuid: item.uuid, reported_at: item.at
+        }).then(result => {
+            if (result && result.csrf) return null;
+            if (result && result.ok && typeof impassableReportSent === 'function') impassableReportSent(result.shapes);
+            return result;
+        });
+    }
     // Triage writes carry their own ids (victim / assessment / bulk uuid), so
     // a replay that already landed is recognised server-side and ignored.
     if (item.kind === 'triage') {

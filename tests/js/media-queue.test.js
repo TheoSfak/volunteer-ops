@@ -301,3 +301,17 @@ test('caseAnswerDeferral keeps a placement\'s found report ahead of its answers'
     assert.deepEqual(reordered, [sos, found, a1], 'the SOS goes first; the found report stays before the answers');
     assert.equal(caseAnswerDeferral([found, a1], 7, 0, 100000), null, 'nothing else to let through');
 });
+
+test('a report travels with its photo, first time and replayed', () => {
+    const file = new Blob(['x'], {type: 'image/jpeg'});
+    const report = {reason: 'cliff', radius: 50, lat: 35.1, lng: 25.2};
+    const spec = makeSpec({missionId: 7, file, report});
+    for (const queued of [false, true]) {
+        const form = entries(buildFormData(spec, 'tok', queued));
+        assert.equal(form.imp_reason, 'cliff');
+        assert.equal(form.imp_radius, '50');
+        assert.equal(form.imp_lat, '35.1');
+        assert.equal(form.imp_lng, '25.2');
+    }
+    assert.equal(entries(buildFormData(makeSpec({missionId: 7, file}), 'tok', false)).imp_reason, undefined);
+});
