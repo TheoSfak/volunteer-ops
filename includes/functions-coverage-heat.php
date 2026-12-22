@@ -360,10 +360,10 @@ function coverageHeatGround(int $missionId): array
 
     $sectors = [];
     foreach (dbFetchAll(
-        "SELECT s.id, s.geo, a.terrain FROM mission_search_sectors s JOIN mission_search_areas a ON a.id = s.area_id WHERE s.mission_id = ?",
+        "SELECT s.id, s.geo, s.tactic, a.terrain FROM mission_search_sectors s JOIN mission_search_areas a ON a.id = s.area_id WHERE s.mission_id = ?",
         [$missionId]
     ) as $row) {
-        $terrain = coverageEffectiveTerrain($row['terrain'], !empty($buildingsBySector[(int) $row['id']]));
+        $terrain = coverageEffectiveTerrain(sectorCoverageTerrain($row['tactic'], $row['terrain']), !empty($buildingsBySector[(int) $row['id']]));
         $shape = coverageHeatShape($row['geo'], $terrain);
         if ($shape) {
             $sectors[] = $shape;

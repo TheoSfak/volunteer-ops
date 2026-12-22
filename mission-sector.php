@@ -444,10 +444,16 @@ if ($action === 'assign') {
     // The steps of giving a sector to a team (or to none) live in assignMissionSector() (v3.456.0), so a scenario
     // can take a phase back through exactly the same ones.
     $teamIdRaw = post('team_id');
+    $tactic = sectorTacticInput(post('tactic'), post('spacing_m'));
+    if (!$tactic['ok']) {
+        echo json_encode($tactic);
+        exit;
+    }
     $result = assignMissionSector(
         $mission, (int) $userId, (int) post('id'),
         ($teamIdRaw !== '' && $teamIdRaw !== null) ? (int) $teamIdRaw : null,
-        isset($_POST['travel_mode']) ? post('travel_mode') : null
+        isset($_POST['travel_mode']) ? post('travel_mode') : null,
+        $tactic
     );
     if (!$result['ok']) {
         echo json_encode($result);

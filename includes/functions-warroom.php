@@ -1819,7 +1819,7 @@ function loadMissionSectorsForUser(int $missionId, int $userId, bool $canManageW
     $rows = dbFetchAll(
         "SELECT s.id, s.area_id, s.team_id, s.label, s.geo, s.status, s.status_updated_at,
                 su.name AS status_updated_by_name, s.acknowledged_at, au.name AS acknowledged_by_name,
-                s.created_at, cu.name AS created_by_name, s.travel_mode,
+                s.created_at, cu.name AS created_by_name, s.travel_mode, s.tactic, s.spacing_m,
                 mt.codename, mt.team_number, mt.color
          FROM mission_search_sectors s
          LEFT JOIN mission_teams mt ON mt.id = s.team_id
@@ -1968,6 +1968,10 @@ function loadMissionSectorsForUser(int $missionId, int $userId, bool $canManageW
             'team_id'                => $teamId,
             // Foot or vehicle, as the sector was given (null = the team's own transport).
             'travel_mode'            => normalizeTravelMode($row['travel_mode']),
+            'tactic'                 => $row['tactic'],
+            'spacing_m'              => $row['spacing_m'] !== null ? (int) $row['spacing_m'] : null,
+            'tactic_label'           => $row['tactic'] ? t('sector.tactic.' . $row['tactic']) : null,
+            'tactic_instruction'     => sectorTacticInstruction($row['tactic'], $row['spacing_m']),
             'team_label'             => $teamId ? teamLabel($row['codename'], $row['team_number']) : t('sector.unassigned_option'),
             'team_color_bg'          => $teamColorBg,
             'team_color_fg'          => $teamColorFg,
@@ -4795,9 +4799,9 @@ function cancelMissionRoute(array $mission, int $userId, int $routeId, string $r
  * true, 'withdrawn' => lines] - what each person lost, for notifyOrdersWithdrawn() once the caller has finished
  * (one notice per person even when several sectors are taken off).
  */
-function assignMissionSector(array $mission, int $userId, int $sectorId, ?int $newTeamId, ?string $travelModeRaw): array {
+function assignMissionSector(array $mission, int $userId, int $sectorId, ?int $newTeamId, ?string $travelModeRaw, ?array $tactic = null): array {
     $missionId = (int) $mission['id'];
-    $sector = dbFetchOne("SELECT id, team_id, status, label FROM mission_search_sectors WHERE id = ? AND mission_id = ?", [$sectorId, $missionId]);
+    $sector = dbFetchOne("SELECT id, team_id, status, label, tactic, spacing_m FROM mission_search_sectors WHERE id = ? AND mission_id = ?", [$sectorId, $missionId]);
     if (!$sector) {
         return ['ok' => false, 'error' => t('common.not_found')];
     }
@@ -4825,6 +4829,15 @@ function assignMissionSector(array $mission, int $userId, int $sectorId, ?int $n
     } else {
         dbExecute("UPDATE mission_search_sectors SET team_id = ?, travel_mode = ? WHERE id = ?", [$newTeamId, $travelMode, $sectorId]);
     }
+    // How to search it, when the window said. A caller that sends nothing keeps what was chosen.
+    $tacticChanged = false;
+    if ($newTeamId && $tactic !== null && $tactic['tactic'] !== null) {
+        $tacticChanged = $sector['tactic'] !== $tactic['tactic'] || (int) $sector['spacing_m'] !== (int) $tactic['spacing_m'];
+        if ($tacticChanged) {
+            dbExecute("UPDATE mission_search_sectors SET tactic = ?, spacing_m = ? WHERE id = ?", [$tactic['tactic'], $tactic['spacing_m'], $sectorId]);
+        }
+    }
+
     logAudit('assign_mission_sector', 'mission_search_sectors', $sectorId, null, [
         'mission_id' => $missionId, 'old_team_id' => $oldTeamId, 'new_team_id' => $newTeamId, 'travel_mode' => $travelMode,
     ]);
@@ -4855,11 +4868,11 @@ function assignMissionSector(array $mission, int $userId, int $sectorId, ?int $n
     // Sectors already past 'assigned' (en_route+) keep acknowledged_at
     // untouched, same "don't erase recorded progress" spirit as status above.
     $resultingStatus = ($newTeamId && $sector['status'] === 'not_started') ? 'assigned' : $sector['status'];
-    if ($newTeamId !== $oldTeamId && $resultingStatus === 'assigned') {
+    if (($newTeamId !== $oldTeamId || $tacticChanged) && $resultingStatus === 'assigned') {
         dbExecute("UPDATE mission_search_sectors SET acknowledged_at = NULL, acknowledged_by = NULL WHERE id = ?", [$sectorId]);
     }
 
-    if ($newTeamId && $newTeamId !== $oldTeamId) {
+    if ($newTeamId && ($newTeamId !== $oldTeamId || $tacticChanged)) {
         notifySectorAssigned($missionId, $mission['title'], $newTeamId, (int) $sectorId, $sector['label'], $userId);
     }
     // The team that said «Δεν μπορώ» has been answered: the sector went to
@@ -6399,9 +6412,14 @@ function notifySectorAssigned(int $missionId, string $missionTitle, int $teamId,
 
     $warRoomUrl = rtrim(BASE_URL, '/') . '/war-room.php?id=' . $missionId;
     $langByUserId = getUserLanguages($recipientIds);
+    $how = dbFetchOne("SELECT tactic, spacing_m FROM mission_search_sectors WHERE id = ?", [$sectorId]);
     foreach ($recipientIds as $recipientId) {
         $lang = $langByUserId[$recipientId] ?? DEFAULT_LANGUAGE;
         $message = t('sector.assigned_notify_message', ['label' => $label], $lang);
+        $instruction = sectorTacticInstruction($how['tactic'] ?? null, $how['spacing_m'] ?? null, $lang);
+        if ($instruction !== null) {
+            $message .= ' ' . $instruction;
+        }
         sendNotification($recipientId, t('sector.assigned_notify_title', ['mission' => $missionTitle], $lang), $message, 'info', 'mission_sector_assigned', [
             'url' => $warRoomUrl,
             'tag' => 'sector-assigned-mission-' . $missionId,
@@ -11350,7 +11368,7 @@ function canViewOwnSectorCoverage(int $missionId, int $sectorId, int $userId): b
  */
 function computeMissionSectorCoverage(int $missionId): array {
     $sectors = dbFetchAll(
-        "SELECT s.id, s.geo, a.terrain
+        "SELECT s.id, s.geo, s.tactic, a.terrain
          FROM mission_search_sectors s
          JOIN mission_search_areas a ON a.id = s.area_id
          WHERE s.mission_id = ?",
@@ -11390,7 +11408,7 @@ function computeMissionSectorCoverage(int $missionId): array {
         }
 
         $buildings = $buildingsBySector[(int) $sector['id']] ?? [];
-        $terrain = coverageEffectiveTerrain($sector['terrain'], !empty($buildings));
+        $terrain = coverageEffectiveTerrain(sectorCoverageTerrain($sector['tactic'], $sector['terrain']), !empty($buildings));
         $profile = COVERAGE_TERRAIN_PROFILES[$terrain];
         $tracksByTerrain[$terrain] ??= coverageTracksFromPings($pingRows, $profile['max_gap_s'], $profile['max_accuracy_m']);
 
