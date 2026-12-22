@@ -5,6 +5,7 @@
  */
 
 require_once __DIR__ . '/bootstrap.php';
+require_once __DIR__ . '/includes/functions-search-day.php';
 require_once __DIR__ . '/includes/weather.php';
 require_once __DIR__ . '/includes/lpb-rings.php';
 require_once __DIR__ . '/includes/war-room-bundles.php';
@@ -5164,10 +5165,8 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
     </div>
 </div>
 
-<!-- Own full-width row rather than a 4th column squeezed into the row
-     above — sectors carry more visual content per row (nested buildings)
-     than shortage/incident/POI entries do, so the extra width earns its
-     keep here. -->
+<?php /* Command reads the list inside its own sector card; this one is for the team member. */
+if (!$canManageWarRoom): ?>
 <div class="row g-4 mb-4 wr-legacy-row">
     <div class="col-12">
         <div class="card shadow-sm border-primary" data-card-id="sectorsListCard">
@@ -5180,6 +5179,7 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
         </div>
     </div>
 </div>
+<?php endif; ?>
 <?php endif; ?>
 
 <div class="row g-4 wr-stack-row">
@@ -6166,44 +6166,56 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
 
         <div class="card shadow-sm mb-4 border-primary" data-card-id="sectorsCard">
             <div class="card-header bg-primary bg-opacity-10"><h5 class="mb-0"><i class="bi bi-grid-3x3-gap-fill me-1"></i><?= t('sector.card_title') ?></h5></div>
-            <div class="card-body">
-                <p class="small text-muted"><?= t('sector.note') ?></p>
-                <div id="ringAreaBox">
-                    <div class="d-flex align-items-center gap-2 mb-1" id="searchDayBox" data-mission="<?= (int) $mission['id'] ?>">
-                        <span class="small fw-semibold"><?= t('search_day.label') ?></span>
-                        <div class="btn-group btn-group-sm flex-grow-1" role="group">
-                            <?php foreach (['today', 'yesterday', 'all'] as $day): ?>
-                            <button type="button" class="btn btn-outline-primary" data-day="<?= $day ?>"><?= t('search_day.' . $day) ?></button>
-                            <?php endforeach; ?>
-                        </div>
-                    </div>
-                    <div class="small text-muted mb-1"><?= t('search_day.hint') ?></div>
-                    <a class="btn btn-sm btn-outline-primary w-100 mb-2" id="searchSummaryLink" target="_blank" rel="noopener" href="mission-search-summary.php?mission_id=<?= (int) $mission['id'] ?>"><i class="bi bi-printer me-1"></i><?= t('search_day.summary_btn') ?></a>
-                    <div id="ringAreaReports"></div>
-                    <div id="ringAreaRings" class="d-none">
-                        <div class="small fw-semibold mb-1"><?= t('ring_area.title') ?></div>
-                        <div id="ringAreaTable" class="table-responsive"></div>
-                    </div>
-                    <div id="ringAreaOther"></div>
-                    <div id="ringAreaManual"></div>
-                    <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2" id="ringAreaDrawBtn"><i class="bi bi-slash-circle me-1"></i><?= t('ring_area.draw_btn') ?></button>
-                    <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2" id="ringAreaSearchedBtn"><i class="bi bi-check2-square me-1"></i><?= t('search_day.manual_btn') ?></button>
-                </div>
+            <div class="card-body" id="ringAreaBox">
+                <?php /* Draw, give to a team, see what was searched. Everything else is folded under «Περισσότερα». */
+                $multiDay = searchDayOf(strtotime($mission['start_datetime'])) < searchDayOf(time()); ?>
+                <div id="ringAreaReports"></div>
                 <button type="button" class="btn btn-success w-100 fw-semibold mb-2" id="sectorDrawAreaBtn">
                     <i class="bi bi-pencil-square me-1"></i><?= t('sector.draw.area_btn') ?>
                 </button>
-                <button type="button" class="btn btn-outline-success w-100 fw-semibold mb-2" id="sectorDrawLineBtn">
-                    <i class="bi bi-signpost-split me-1"></i><?= t('sector.draw.line_btn') ?>
-                </button>
-                <button type="button" class="btn btn-outline-secondary w-100 fw-semibold mb-2" data-bs-toggle="modal" data-bs-target="#searchAreaMapModal">
-                    <i class="bi bi-bounding-box me-1"></i><?= t('sector.area_card_new_btn') ?>
-                </button>
-                <button type="button" class="btn btn-primary w-100 fw-semibold mb-2" id="sectorsCardDivideBtn">
-                    <i class="bi bi-scissors me-1"></i><?= t('sector.divide_btn') ?>
-                </button>
-                <button type="button" class="btn btn-outline-danger w-100 btn-sm" id="sectorsCardClearAllBtn">
-                    <i class="bi bi-trash3 me-1"></i><?= t('sector.clear_all_btn') ?>
-                </button>
+                <div id="sectorsList"></div>
+                <details id="sectorsMore">
+                    <summary class="btn btn-sm btn-outline-secondary w-100"><?= t('sector.more') ?> <i class="bi bi-chevron-down"></i></summary>
+                    <div class="small text-muted mt-2 mb-1"><?= t('sector.more_ways') ?></div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2" id="sectorDrawLineBtn">
+                        <i class="bi bi-signpost-split me-1"></i><?= t('sector.draw.line_btn') ?>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2" data-bs-toggle="modal" data-bs-target="#searchAreaMapModal">
+                        <i class="bi bi-bounding-box me-1"></i><?= t('sector.area_card_new_btn') ?>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2" id="sectorsCardDivideBtn">
+                        <i class="bi bi-scissors me-1"></i><?= t('sector.divide_btn') ?>
+                    </button>
+                    <div class="small text-muted mt-2 mb-1"><?= t('sector.more_ground') ?></div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2" id="ringAreaDrawBtn"><i class="bi bi-slash-circle me-1"></i><?= t('ring_area.draw_btn') ?></button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary w-100 mb-2" id="ringAreaSearchedBtn"><i class="bi bi-check2-square me-1"></i><?= t('search_day.manual_btn') ?></button>
+                    <div id="ringAreaRings" class="d-none">
+                        <details class="mb-2">
+                            <summary class="btn btn-sm btn-outline-secondary w-100"><?= t('ring_area.title') ?></summary>
+                            <div id="ringAreaTable" class="table-responsive mt-1"></div>
+                        </details>
+                    </div>
+                    <div id="ringAreaOther"></div>
+                    <div id="ringAreaManual"></div>
+                    <div class="small text-muted mt-2 mb-1"><?= t('sector.more_days') ?></div>
+                    <?php /* One day of search needs no day to choose. */ ?>
+                    <div class="<?= $multiDay ? '' : 'd-none' ?>">
+                        <div class="d-flex align-items-center gap-2 mb-1" id="searchDayBox" data-mission="<?= (int) $mission['id'] ?>">
+                            <span class="small fw-semibold"><?= t('search_day.label') ?></span>
+                            <div class="btn-group btn-group-sm flex-grow-1" role="group">
+                                <?php foreach (['today', 'yesterday', 'all'] as $day): ?>
+                                <button type="button" class="btn btn-outline-primary" data-day="<?= $day ?>"><?= t('search_day.' . $day) ?></button>
+                                <?php endforeach; ?>
+                            </div>
+                        </div>
+                        <div class="small text-muted mb-1"><?= t('search_day.hint') ?></div>
+                    </div>
+                    <a class="btn btn-sm btn-outline-primary w-100 mb-2" id="searchSummaryLink" target="_blank" rel="noopener" href="mission-search-summary.php?mission_id=<?= (int) $mission['id'] ?>"><i class="bi bi-printer me-1"></i><?= t('search_day.summary_btn') ?></a>
+                    <div class="small text-muted mt-2 mb-1"><?= t('sector.more_fix') ?></div>
+                    <button type="button" class="btn btn-outline-danger w-100 btn-sm" id="sectorsCardClearAllBtn">
+                        <i class="bi bi-trash3 me-1"></i><?= t('sector.clear_all_btn') ?>
+                    </button>
+                </details>
             </div>
         </div>
 
@@ -11482,6 +11494,8 @@ sectorBuildingLayer?.on('popupopen', event => {
 // the map too), for command staff who'd rather scan a list than click
 // through polygons one at a time.
 let sectorsListRenderedSig = null;
+// Which rows have «Ενέργειες» open: the list is redrawn by the poll and must not close them.
+const sectorsOpenActions = new Set();
 function sectorListRowHtml(item) {
     const buildingsSummary = item.buildings.length
         ? `<div class="small">🏢 ${item.buildings.filter(b => b.all_required_checked).length}/${item.buildings.length}</div>` : '';
@@ -11494,8 +11508,12 @@ function sectorListRowHtml(item) {
             <button type="button" class="btn btn-sm btn-primary w-100 sector-advance-btn" data-id="${item.id}" data-status="${item.next_status}">${sectorActionLabel(item.status)}</button>
         </div>`
         : '';
-    const manageHtml = item.can_manage ? `
-        <button type="button" class="btn btn-sm btn-primary w-100 mt-1 sector-assign-btn" data-id="${item.id}"><i class="bi bi-send-fill me-1"></i>${t('sector.assign.open')}</button>
+    const free = !item.team_id;
+    const assignBtn = cls => `<button type="button" class="btn btn-sm ${cls} mt-1 sector-assign-btn" data-id="${item.id}"><i class="bi bi-send-fill me-1"></i>${free ? t('sector.give_btn') : t('sector.assign.open')}</button>`;
+    const manageHtml = item.can_manage ? `${free ? assignBtn('btn-primary w-100') : ''}
+        <details class="sector-actions mt-1" data-id="${item.id}" ${sectorsOpenActions.has(String(item.id)) ? 'open' : ''}>
+        <summary class="small">${t('sector.actions')}</summary>
+        ${free ? '' : assignBtn('btn-outline-primary')}
         <select class="form-select form-select-sm mt-1 sector-status-select" data-id="${item.id}">
             ${['not_started','en_route','in_progress','completed','needs_recheck'].map(s => `<option value="${s}" ${s === item.status ? 'selected' : ''}>${escapeHtml(t('sector.status.' + s))}</option>`).join('')}
         </select>
@@ -11503,7 +11521,8 @@ function sectorListRowHtml(item) {
         ${typeof ringAreaData !== 'undefined' && ringAreaData ? `<button type="button" class="btn btn-sm btn-outline-secondary mt-1 sector-searched-btn" data-id="${item.id}">${t('search_day.manual_sector_btn')}</button>` : ''}
         ${item.continue ? `<button type="button" class="btn btn-sm btn-outline-secondary mt-1 sector-continue-btn" data-id="${item.id}" data-on="0">${t('search_day.continue_undo')}</button>`
             : (item.status !== 'completed' && item.status !== 'not_started' ? `<button type="button" class="btn btn-sm btn-outline-primary mt-1 sector-continue-btn" data-id="${item.id}" data-on="1">${t('search_day.continue_btn')}</button>` : '')}
-        <button type="button" class="btn btn-sm btn-outline-danger mt-1 sector-delete-btn" data-id="${item.id}">${t('common.delete')}</button>` : '';
+        <button type="button" class="btn btn-sm btn-outline-danger mt-1 sector-delete-btn" data-id="${item.id}">${t('common.delete')}</button>
+        </details>` : '';
     // «Δεν μπορώ» from the assigned team, right above the team picker command
     // uses to hand it to someone else.
     const declinedHtml = item.declined ? declineNoticeHtml('sector', item.id, item.declined, !!item.can_decline) : '';
@@ -11541,12 +11560,14 @@ function renderSectorsList(items) {
     const list = document.getElementById('sectorsList');
     if (!list) return;
     if (!areas.length) {
-        list.innerHTML = '<p class="text-muted mb-0">' + t('sector.area_empty_list') + '</p>';
+        list.innerHTML = '<p class="text-muted small">' + t(items.length || !list.closest('#ringAreaBox') ? 'sector.area_empty_list' : 'sector.none_yet') + '</p>';
         return;
     }
     // A sector drawn by hand stands on its own: its area is only bookkeeping and gets no header.
     const soloRows = items.filter(s => areas.some(a => a.id === s.area_id && a.is_solo)).map(sectorListRowHtml).join('');
-    list.innerHTML = soloRows + areas.filter(a => !a.is_solo).map(area => {
+    // A divided area has its own count in its header; only hand-drawn sectors need one here.
+    const rollupAll = items.length && areas.every(a => a.is_solo) ? `<div class="small text-muted mb-1">${t('sector.area_rollup', {completed: items.filter(s => s.status === 'completed').length, total: items.length})}</div>` : '';
+    list.innerHTML = rollupAll + soloRows + areas.filter(a => !a.is_solo).map(area => {
         const areaSectors = items.filter(s => s.area_id === area.id);
         const rollup = t('sector.area_rollup', {completed: area.completed_count, total: area.sector_count});
         const delBtn = area.can_manage ? `<button type="button" class="btn btn-sm btn-outline-danger area-delete-btn" data-id="${area.id}">${t('common.delete')}</button>` : '';
@@ -11561,7 +11582,7 @@ function renderSectorsList(items) {
     }).join('');
 
     list.querySelectorAll('.sector-list-row').forEach(row => row.addEventListener('click', e => {
-        if (e.target.closest('button, select, input')) return;
+        if (e.target.closest('button, select, input, details')) return;
         if (!map) return;
         const item = sectors.find(s => String(s.id) === row.dataset.id);
         if (item && item.geo && item.geo.length) {
@@ -11570,6 +11591,7 @@ function renderSectorsList(items) {
             sectorLayer.eachLayer(l => { if (String(l.sectorId) === row.dataset.id) l.openPopup(); });
         }
     }));
+    list.querySelectorAll('.sector-actions').forEach(d => d.addEventListener('toggle', () => sectorsOpenActions[d.open ? 'add' : 'delete'](d.dataset.id)));
     list.querySelectorAll('.sector-ack-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); sectorAcknowledge(btn.dataset.id, btn); }));
     list.querySelectorAll('.sector-advance-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); sectorSelfAdvance(btn.dataset.id, btn.dataset.status, btn); }));
     list.querySelectorAll('.sector-assign-btn').forEach(btn => btn.addEventListener('click', e => { e.stopPropagation(); openSectorAssignModal(btn.dataset.id); }));

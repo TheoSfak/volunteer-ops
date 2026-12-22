@@ -38,7 +38,7 @@ function warRoomDefaultLayout(): array {
     return [
         'main' => [
             'triageCard', 'mapCard', 'weatherCard', 'missingPersonCard', 'trailEventsCard', 'shortageFormCard', 'incidentFormCard',
-            'shortageListCard', 'incidentsListCard', 'poiListCard', 'sectorsListCard', 'teamsCard',
+            'shortageListCard', 'incidentsListCard', 'poiListCard', 'teamsCard',
             'participantsCard', 'liveStreamsCard', 'activityCard', 'chatCard',
         ],
         'sidebar' => [
@@ -285,7 +285,6 @@ function warRoomCardLabels(): array {
         'shortageListCard' => t('shortage.list_panel_title'),
         'incidentsListCard' => t('incident.list_panel_title'),
         'poiListCard' => t('poi.list_panel_title'),
-        'sectorsListCard' => t('sector.list_panel_title'),
         'teamsCard' => t('teams.panel_title'),
         'participantsCard' => t('card_visibility.label_participants'),
         'liveStreamsCard' => t('live.card_title'),
