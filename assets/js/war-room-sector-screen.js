@@ -89,6 +89,10 @@ function sectorScreenDraw() {
         ? t(lane ? 'sector.screen.how_sweep' : 'sector.screen.how_sweep_nodir',
             {m: item.spacing_m, dir: lane ? t('sector.dir.' + sectorDirKey(lane.bearing)) : ''})
         : item.tactic_instruction || '';
+    if (item.continue) {
+        const how = document.getElementById('sectorScreenHow');
+        how.textContent = [t('search_day.continue_badge'), how.textContent].filter(Boolean).join(' · ');
+    }
 
     let now;
     const along = item.path && fix ? sectorPathProgress(item.path, fix.latitude, fix.longitude) : null;
