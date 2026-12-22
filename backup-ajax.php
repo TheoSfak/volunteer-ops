@@ -20,9 +20,7 @@ requireRole([ROLE_SYSTEM_ADMIN]);
 header('Content-Type: application/json; charset=utf-8');
 
 // Manual CSRF check (cannot use redirect-based verifyCsrf() in an AJAX endpoint)
-$postToken    = $_POST['csrf_token'] ?? '';
-$sessionToken = $_SESSION['csrf_token'] ?? '';
-if (empty($postToken) || !hash_equals($sessionToken, $postToken)) {
+if (!isValidCsrfToken($_SESSION['csrf_token'] ?? null, $_POST['csrf_token'] ?? null)) {
     http_response_code(403);
     echo json_encode(['success' => false, 'message' => 'Άκυρο CSRF token']);
     exit;
