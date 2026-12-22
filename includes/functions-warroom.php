@@ -1819,7 +1819,7 @@ function loadMissionSectorsForUser(int $missionId, int $userId, bool $canManageW
     $rows = dbFetchAll(
         "SELECT s.id, s.area_id, s.team_id, s.label, s.geo, s.status, s.status_updated_at,
                 su.name AS status_updated_by_name, s.acknowledged_at, au.name AS acknowledged_by_name,
-                s.created_at, cu.name AS created_by_name, s.travel_mode, s.tactic, s.spacing_m,
+                s.created_at, cu.name AS created_by_name, s.travel_mode, s.tactic, s.spacing_m, s.lane_width_m, s.lane_bearing,
                 mt.codename, mt.team_number, mt.color
          FROM mission_search_sectors s
          LEFT JOIN mission_teams mt ON mt.id = s.team_id
@@ -1970,6 +1970,8 @@ function loadMissionSectorsForUser(int $missionId, int $userId, bool $canManageW
             'travel_mode'            => normalizeTravelMode($row['travel_mode']),
             'tactic'                 => $row['tactic'],
             'spacing_m'              => $row['spacing_m'] !== null ? (int) $row['spacing_m'] : null,
+            'lane_width_m'           => $row['lane_width_m'] !== null ? (int) $row['lane_width_m'] : null,
+            'lane_bearing'           => $row['lane_bearing'] !== null ? (int) $row['lane_bearing'] : null,
             'tactic_label'           => $row['tactic'] ? t('sector.tactic.' . $row['tactic']) : null,
             'tactic_instruction'     => sectorTacticInstruction($row['tactic'], $row['spacing_m']),
             'team_label'             => $teamId ? teamLabel($row['codename'], $row['team_number']) : t('sector.unassigned_option'),
@@ -4836,6 +4838,24 @@ function assignMissionSector(array $mission, int $userId, int $sectorId, ?int $n
         if ($tacticChanged) {
             dbExecute("UPDATE mission_search_sectors SET tactic = ?, spacing_m = ? WHERE id = ?", [$tactic['tactic'], $tactic['spacing_m'], $sectorId]);
         }
+    }
+
+    // The lanes are fixed when the order is given: a member added later must not move them under the
+    // feet of a team that is walking. Another team, another way or a missing width is a new calculation.
+    $now = dbFetchOne("SELECT tactic, spacing_m, lane_width_m, lane_bearing FROM mission_search_sectors WHERE id = ?", [$sectorId]);
+    $oldWidth = $now['lane_width_m'] !== null ? (int) $now['lane_width_m'] : null;
+    $oldBearing = $now['lane_bearing'] !== null ? (int) $now['lane_bearing'] : null;
+    $width = $oldWidth;
+    if (!$newTeamId) {
+        $width = null;
+    } elseif ($newTeamId !== $oldTeamId || $tacticChanged || $oldWidth === null) {
+        $people = (int) dbFetchValue("SELECT COUNT(*) FROM mission_team_members WHERE team_id = ?", [$newTeamId]);
+        $width = sectorLaneWidth($now['tactic'], $now['spacing_m'] !== null ? (int) $now['spacing_m'] : null, $people);
+    }
+    $bearing = ($newTeamId && $tactic !== null && array_key_exists('lane_bearing', $tactic)) ? $tactic['lane_bearing'] : $oldBearing;
+    if ($width !== $oldWidth || $bearing !== $oldBearing) {
+        dbExecute("UPDATE mission_search_sectors SET lane_width_m = ?, lane_bearing = ? WHERE id = ?", [$width, $bearing, $sectorId]);
+        $tacticChanged = $tacticChanged || (bool) $newTeamId;
     }
 
     logAudit('assign_mission_sector', 'mission_search_sectors', $sectorId, null, [

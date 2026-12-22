@@ -8978,6 +8978,19 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
                 }
             },
         ],
+        [
+            'version'     => 234,
+            'description' => 'Search sectors: lanes. lane_width_m (people x spacing, fixed when the order is given) and lane_bearing (compass degrees 0-179, NULL = along the long side).',
+            'up' => function () {
+                $col = dbFetchOne(
+                    "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mission_search_sectors' AND COLUMN_NAME = 'lane_width_m'"
+                );
+                if (!$col) {
+                    dbExecute("ALTER TABLE mission_search_sectors ADD COLUMN lane_width_m SMALLINT UNSIGNED NULL DEFAULT NULL, ADD COLUMN lane_bearing SMALLINT UNSIGNED NULL DEFAULT NULL");
+                }
+            },
+        ],
 
     ];
     // ────────────────────────────────────────────────────────────────────────

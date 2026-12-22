@@ -121,6 +121,80 @@ final class SectorTacticTest extends TestCase
         $this->assertStringContainsString('tm.people = (fresh.members || []).length', $page);
     }
 
+    public function testLaneRules(): void
+    {
+        $this->assertSame(50, sectorLaneWidth('sweep', 10, 5));
+        $this->assertNull(sectorLaneWidth('sweep', 10, 0));
+        $this->assertNull(sectorLaneWidth('village', null, 5));
+        $this->assertNull(sectorLaneWidth(null, null, 5));
+        $this->assertSame(['ok' => true, 'lane_bearing' => null], sectorLaneBearingInput(''));
+        $this->assertSame(['ok' => true, 'lane_bearing' => 0], sectorLaneBearingInput('0'));
+        $this->assertSame(['ok' => true, 'lane_bearing' => 179], sectorLaneBearingInput('179'));
+        foreach (['180', '-1', 'x', '1.5'] as $bad) {
+            $this->assertFalse(sectorLaneBearingInput($bad)['ok'], $bad);
+        }
+    }
+
+    public function testLanesAreFixedWhenTheOrderIsGiven(): void
+    {
+        db()->beginTransaction();
+        try {
+            $admin = $this->user();
+            $type = (int) dbFetchValue("SELECT id FROM mission_types ORDER BY id LIMIT 1");
+            $mid = (int) dbInsert(
+                "INSERT INTO missions (title, location, start_datetime, end_datetime, mission_type_id) VALUES ('Lanes', 'x', NOW(), NOW() + INTERVAL 2 HOUR, ?)",
+                [$type]
+            );
+            $mission = ['id' => $mid, 'title' => 'Lanes'];
+            $team = fn(int $n, int $people): int => $this->team($mid, $admin, $n, $people);
+            $five = $team(1, 5);
+            $two = $team(2, 2);
+            $area = (int) dbInsert(
+                "INSERT INTO mission_search_areas (mission_id, label, geo, created_by, created_at) VALUES (?, 'Π', ?, ?, NOW())",
+                [$mid, json_encode([[35.0, 24.8], [35.0, 25.0], [35.2, 25.0]]), $admin]
+            );
+            $id = createMissionSector($mission, $admin, ['label' => 'Α', 'area_id' => (string) $area, 'geo' => json_encode([[35.0, 24.8], [35.0, 24.9], [35.1, 24.9]])])['id'];
+            $lanes = function () use ($id): array {
+                $r = dbFetchOne("SELECT lane_width_m, lane_bearing FROM mission_search_sectors WHERE id = ?", [$id]);
+                return [$r['lane_width_m'] === null ? null : (int) $r['lane_width_m'], $r['lane_bearing'] === null ? null : (int) $r['lane_bearing']];
+            };
+            $sweep = sectorTacticInput('sweep', '10');
+
+            assignMissionSector($mission, $admin, $id, $five, null, $sweep);
+            $this->assertSame([50, null], $lanes());
+            // A sixth person joins: the order already given keeps its lanes.
+            dbInsert("INSERT INTO mission_team_members (team_id, mission_id, user_id) VALUES (?, ?, ?)", [$five, $mid, $this->user()]);
+            assignMissionSector($mission, $admin, $id, $five, null, $sweep);
+            $this->assertSame([50, null], $lanes());
+
+            dbExecute("UPDATE mission_search_sectors SET acknowledged_at = NOW(), acknowledged_by = ? WHERE id = ?", [$admin, $id]);
+            assignMissionSector($mission, $admin, $id, $five, null, $sweep + ['lane_bearing' => 90]);
+            $this->assertSame([50, 90], $lanes());
+            $this->assertNull(dbFetchValue("SELECT acknowledged_at FROM mission_search_sectors WHERE id = ?", [$id]), 'turned lanes are a new order');
+
+            // Another team, a caller that knows nothing of lanes: its own width, same direction.
+            assignMissionSector($mission, $admin, $id, $two, null);
+            $this->assertSame([20, 90], $lanes());
+            assignMissionSector($mission, $admin, $id, null, null);
+            $this->assertNull($lanes()[0]);
+
+            assignMissionSector($mission, $admin, $id, $two, null, $sweep + ['lane_bearing' => null]);
+            $loaded = loadMissionSectorsForUser($mid, $admin, true, false)[0];
+            $this->assertSame([20, null], [$loaded['lane_width_m'], $loaded['lane_bearing']]);
+        } finally {
+            db()->rollBack();
+        }
+    }
+
+    private function team(int $missionId, int $admin, int $number, int $people): int
+    {
+        $team = (int) dbInsert("INSERT INTO mission_teams (mission_id, codename, team_number, created_by) VALUES (?, 'ΑΛΦΑ', ?, ?)", [$missionId, $number, $admin]);
+        for ($i = 0; $i < $people; $i++) {
+            dbInsert("INSERT INTO mission_team_members (team_id, mission_id, user_id) VALUES (?, ?, ?)", [$team, $missionId, $this->user()]);
+        }
+        return $team;
+    }
+
     private function user(): int
     {
         return (int) dbInsert("INSERT INTO users (name, email, password) VALUES ('Tactic', ?, 'x')", ['tac-' . uniqid('', true) . '@example.invalid']);

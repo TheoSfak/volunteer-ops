@@ -59,3 +59,19 @@ function sectorSearchConfig(): array {
         'warnM2'        => max(50, min(5000, (int) getSetting('war_room_sector_warn_stremmata', '490') ?: 490)) * 1000,
     ];
 }
+
+/** A team in line abreast clears a strip this wide. null = no lanes to show. */
+function sectorLaneWidth(?string $tactic, ?int $spacingM, int $people): ?int {
+    return $tactic === 'sweep' && $spacingM > 0 && $people > 0 ? min(65535, $spacingM * $people) : null;
+}
+
+/** The lane direction chosen in the assign window: compass degrees 0-179, '' = along the long side. */
+function sectorLaneBearingInput(string $raw): array {
+    if ($raw === '') {
+        return ['ok' => true, 'lane_bearing' => null];
+    }
+    if (!ctype_digit($raw) || (int) $raw > 179) {
+        return ['ok' => false, 'error' => t('common.invalid_request')];
+    }
+    return ['ok' => true, 'lane_bearing' => (int) $raw];
+}
