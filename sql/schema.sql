@@ -3753,6 +3753,7 @@ CREATE TABLE IF NOT EXISTS `team_arc_state` (
 ALTER TABLE `mission_dispatch_points` ADD COLUMN `travel_mode` ENUM('foot','vehicle') NULL DEFAULT NULL COMMENT 'How the team was told to go; NULL = its own transport';
 ALTER TABLE `mission_search_sectors`  ADD COLUMN `travel_mode` ENUM('foot','vehicle') NULL DEFAULT NULL COMMENT 'How the team was told to go; NULL = its own transport';
 ALTER TABLE `mission_search_sectors`  ADD COLUMN `tactic` VARCHAR(10) NULL DEFAULT NULL, ADD COLUMN `spacing_m` TINYINT UNSIGNED NULL DEFAULT NULL;
+ALTER TABLE `mission_search_sectors`  ADD COLUMN `lane_width_m` SMALLINT UNSIGNED NULL DEFAULT NULL, ADD COLUMN `lane_bearing` SMALLINT UNSIGNED NULL DEFAULT NULL;
 ALTER TABLE `mission_routes`          ADD COLUMN `travel_mode` ENUM('foot','vehicle') NULL DEFAULT NULL COMMENT 'How the team was told to go; NULL = its own transport';
 ALTER TABLE `dispatch_eta_cache`      ADD COLUMN `route_m` INT UNSIGNED NULL DEFAULT NULL COMMENT 'Metres of the routed path (not the straight line)';
 

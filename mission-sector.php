@@ -449,6 +449,14 @@ if ($action === 'assign') {
         echo json_encode($tactic);
         exit;
     }
+    if (isset($_POST['lane_bearing'])) {
+        $bearing = sectorLaneBearingInput((string) post('lane_bearing'));
+        if (!$bearing['ok']) {
+            echo json_encode($bearing);
+            exit;
+        }
+        $tactic['lane_bearing'] = $bearing['lane_bearing'];
+    }
     $result = assignMissionSector(
         $mission, (int) $userId, (int) post('id'),
         ($teamIdRaw !== '' && $teamIdRaw !== null) ? (int) $teamIdRaw : null,
