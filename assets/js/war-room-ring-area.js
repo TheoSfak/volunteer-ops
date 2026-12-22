@@ -36,7 +36,7 @@ function ringAreaRender() {
         <td>${r.team_hours === null ? '' : '~' + Math.ceil(r.team_hours)}</td></tr>`).join('');
     document.getElementById('ringAreaTable').innerHTML = d.rows.length
         ? `<table class="table table-sm small text-end mb-1"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>
-           <div class="small text-muted mb-2">${escapeHtml(t('ring_area.assume', d.assume))}</div>` : '';
+           <div class="small text-muted mb-2">${escapeHtml(t('ring_area.assume', {...d.assume, speed: d.assume.speed.toLocaleString(jsLocale)}))}</div>` : '';
 
     const line = (label, m2, del) => `<li class="d-flex justify-content-between gap-2"><span>${escapeHtml(label)}</span><span class="text-nowrap">${ringAreaStr(m2)}${del}</span></li>`;
     const items = d.blocked.map(b => line(t('ring_area.reason_' + b.reason), b.m2,
