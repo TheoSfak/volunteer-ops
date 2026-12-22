@@ -23,6 +23,16 @@ final class SearchRingsInfoOnlyTest extends TestCase
         }
     }
 
+    public function testTheRingGeometryIsGone(): void
+    {
+        $utils = $this->source('assets/js/war-room-utils.js');
+        foreach (['circleToPolygonPoints', 'sectorSearchLegPoints', 'sectorSearchLegCount', 'ringDiscPolygonPoints',
+                  'weightedWedgePolygonPoints', 'annularWedgePolygonPoints'] as $name) {
+            $this->assertStringNotContainsString('function ' . $name, $utils, $name);
+        }
+        $this->assertStringContainsString('function destinationPoint', $utils);
+    }
+
     public function testWhatCleansUpOldRingDataStays(): void
     {
         $page = $this->source('war-room.php');

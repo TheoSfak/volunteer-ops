@@ -47,188 +47,6 @@ function destinationPoint(latlng, bearingDeg, distanceMeters) {
     };
 }
 
-// Approximates a circle as an N-point polygon by sampling destinationPoint()
-// evenly around 360° — used to seed a dispatch polygon or a route's
-// waypoints from an LPB search ring's boundary (war-room.php), reusing
-// mission-dispatch.php/mission-route.php's existing [[lat,lng],...] shape
-// verbatim. numPoints is a required argument, not defaulted: how many points
-// meaningfully trace a circle depends entirely on its radius (a small ring
-// needs far fewer than a multi-km one) — see the callers in war-room.php for
-// how numPoints is actually chosen.
-function circleToPolygonPoints(center, radiusMeters, numPoints) {
-    const points = [];
-    for (let i = 0; i < numPoints; i++) {
-        const pt = destinationPoint(center, (360 / numPoints) * i, radiusMeters);
-        points.push([pt.lat, pt.lng]);
-    }
-    return points;
-}
-
-// Sector search — straight radial legs from a ring's inner boundary to its
-// outer boundary, stepping to the next bearing and back, like spokes on a
-// wheel. This is the actual SAR-doctrine pattern for searching a circular
-// area radiating from a KNOWN datum point (IAMSAR/NASAR "sector search",
-// the maritime "Victor Sierra" pattern: search unit travels straight out
-// from center, turns, travels back in, turns again — recommended
-// specifically when the target's position is known with reasonable
-// confidence, which is exactly what an LPB percentage ring already is: a
-// probability contour computed FROM a known last-seen point, not a vague
-// search box). Two earlier attempts at this function got the shape wrong
-// by not grounding it in that doctrine first: concentric arcs at fixed
-// radius (confirmed live to read as scattered, disconnected numbers rather
-// than a path) and, before that was even shipped, a from-scratch Cartesian
-// zigzag that would have needed real line-vs-circle/wedge clipping to
-// avoid re-walking a smaller inner ring's ground. Radial legs need none of
-// that clipping — a leg is BY CONSTRUCTION already confined between
-// innerRadiusMeters and outerRadiusMeters (it's defined as going from one
-// to the other) and, for a wedge, already confined to
-// [startBearingDeg, startBearingDeg+sweepDeg] (legs are only ever placed at
-// bearings inside that range) — so both constraints hold for free, no
-// intersection math required.
-//
-// Only 2 points per leg: a leg is a straight radial line, not a curve, so
-// there's nothing to approximate — unlike the old arcs, which needed
-// several points each just to look round. Legs alternate direction
-// (in→out, then out→in) so consecutive legs meet at whichever radius they
-// share, keeping the connecting "step" short instead of a diagonal cut
-// across the whole band.
-//
-// startBearingDeg/sweepDeg default to a full circle. sweepDeg >= 360 uses
-// EXCLUSIVE angular spacing (legCount legs spread sweepDeg/legCount apart)
-// so the last leg doesn't land back on the same bearing as the first —
-// circleToPolygonPoints()'s own convention, for the same reason. A
-// narrower wedge instead spaces INCLUSIVE of both edges (legCount==1 skips
-// the division) — weightedWedgePolygonPoints()'s convention — so a team's
-// route actually reaches both edges of their assigned wedge, not stopping
-// short of it.
-function sectorSearchLegPoints(center, innerRadiusMeters, outerRadiusMeters, legCount, startBearingDeg = 0, sweepDeg = 360) {
-    const points = [];
-    const isFullCircle = sweepDeg >= 360;
-    for (let leg = 0; leg < legCount; leg++) {
-        const t = isFullCircle ? leg / legCount : (legCount === 1 ? 0 : leg / (legCount - 1));
-        const bearingDeg = startBearingDeg + sweepDeg * t;
-        const reverse = leg % 2 === 1;
-        const nearRadius = reverse ? outerRadiusMeters : innerRadiusMeters;
-        const farRadius = reverse ? innerRadiusMeters : outerRadiusMeters;
-        const near = destinationPoint(center, bearingDeg, nearRadius);
-        const far = destinationPoint(center, bearingDeg, farRadius);
-        points.push([near.lat, near.lng], [far.lat, far.lng]);
-    }
-    return points;
-}
-// How many radial legs sectorSearchLegPoints() above should use, given how
-// many degrees the sweep covers. Doctrine's own minimum for a full circle
-// is 3 legs at 120° apart (the classic Victor Sierra pattern); this targets
-// a finer 45° step (8 legs for a full circle) since these are walking
-// teams, not aircraft, but keeps that same floor of 3 so even a narrow
-// auto-assign wedge gets a real sector-search shape, not a single there-
-// and-back line.
-function sectorSearchLegCount(sweepDeg) {
-    return Math.max(3, Math.round(sweepDeg / 45));
-}
-
-// One angular wedge of an LPB ring's full disc (center to this ring's own
-// radius, matching what the manual divide-into-sectors tool's wedges
-// cover) — center, then numPoints boundary points evenly spaced INCLUSIVE
-// of both startBearingDeg and startBearingDeg+sweepDeg. Used directly as a
-// finished mission_search_areas polygon by openAutoAssignForRing()
-// (war-room.php), not fed into the interactive chord-cutting tool, so —
-// unlike ringDiscPolygonPoints() above — it needs no duplicated seam point.
-// That function's seam issue comes from circleToPolygonPoints() sampling
-// EXCLUSIVE of the wrap-around point (bearing 360 is never reached); here
-// sampling is inclusive of both endpoints by construction, so the last
-// boundary point genuinely IS the wedge's far edge, and the polygon's
-// implicit closing edge (last vertex -> center) is the wedge's own second
-// radial edge, not a shortcut that discards area. Holds even at
-// sweepDeg=360 (a single team gets the whole ring): the first and last
-// boundary points land on the same physical bearing, naturally closing the
-// disc the same way ringDiscPolygonPoints()'s explicit duplicate does.
-function weightedWedgePolygonPoints(center, radiusMeters, startBearingDeg, sweepDeg, numPoints) {
-    const boundary = [];
-    for (let i = 0; i < numPoints; i++) {
-        const bearingDeg = startBearingDeg + sweepDeg * i / (numPoints - 1);
-        const pt = destinationPoint(center, bearingDeg, radiusMeters);
-        boundary.push([pt.lat, pt.lng]);
-    }
-    return [[center.lat, center.lng], ...boundary];
-}
-
-// The BAND between two LPB rings, optionally narrowed to one angular wedge
-// of it — what "ring N" actually means operationally for N > 0, since ring
-// N's disc wholly contains every smaller ring's. weightedWedgePolygonPoints()
-// above always spans center-to-radius, so using it for ring 2/3/4 hands a
-// team ground already assigned to the rings inside it; worse, it made
-// verified coverage measure a team's GPS against the whole disc while their
-// route only ever swept the band, under-reporting real coverage and tripping
-// the <60% "low coverage" warning on correctly-executed searches. Same
-// "don't re-walk the smaller ring(s)" reasoning sectorSearchLegPoints()
-// already applies to ROUTES, applied to the assigned AREA so the two finally
-// describe the same ground.
-//
-// innerRadiusMeters <= 0 returns the plain pie slice (center + outer arc) —
-// ring 0 genuinely has no hole, so it stays byte-identical to what
-// weightedWedgePolygonPoints() produced.
-//
-// Otherwise: outer arc from startBearingDeg to startBearingDeg+sweepDeg,
-// then the inner arc walked BACK along the same bearings, giving a 4-sided
-// annular wedge whose two radial edges are the wedge's own sides (the
-// implicit closing edge, last inner point -> first outer point, is the
-// second one). Both arcs sample INCLUSIVE of both bearings, the same
-// convention weightedWedgePolygonPoints() uses and for the same reason: a
-// team's area has to actually reach both edges of their wedge.
-//
-// At sweepDeg >= 360 (one team gets the whole ring) this closes into a
-// slit annulus: first and last outer points land on the same bearing, so
-// the shape pinches to zero width at that seam and the two coincident
-// radial edges there are traversed in opposite directions. That is safe for
-// the ray-casting pointInPolygon() in functions-warroom.php that sector
-// coverage runs — the zero-length edges contribute no crossings at all
-// (latI === latJ fails its own (latI > lat) !== (latJ > lat) test), and the
-// doubled seam is always crossed twice or not at all, so it cancels and
-// never flips the inside/outside parity.
-function annularWedgePolygonPoints(center, innerRadiusMeters, outerRadiusMeters, startBearingDeg, sweepDeg, numPoints) {
-    const n = Math.max(2, numPoints);
-    const bearingAt = i => startBearingDeg + sweepDeg * i / (n - 1);
-    const outer = [];
-    for (let i = 0; i < n; i++) {
-        const pt = destinationPoint(center, bearingAt(i), outerRadiusMeters);
-        outer.push([pt.lat, pt.lng]);
-    }
-    if (innerRadiusMeters <= 0) {
-        return [[center.lat, center.lng], ...outer];
-    }
-    const inner = [];
-    for (let i = n - 1; i >= 0; i--) {
-        const pt = destinationPoint(center, bearingAt(i), innerRadiusMeters);
-        inner.push([pt.lat, pt.lng]);
-    }
-    return [...outer, ...inner];
-}
-
-// Builds a mission_search_areas-shaped geo array (a flat [[lat,lng],...]
-// polygon, same shape circleToPolygonPoints() already produces) tracing an
-// LPB ring's full disc — center point, then numPoints boundary points from
-// circleToPolygonPoints(), then the FIRST boundary point again as one extra
-// trailing vertex. That trailing duplicate is required, not decorative: a
-// polygon's last vertex implicitly closes back to its first one, so a plain
-// [center, ...boundary] array closes from the LAST boundary point straight
-// back to center — never from the last boundary point back to the FIRST
-// one — which silently leaves one boundary arc's worth of area out of the
-// shape entirely (not "uncut": genuinely absent, since a straight cut
-// between two existing vertices can only ever split area a polygon already
-// has, never add area it doesn't). Repeating the first boundary point gives
-// that missing arc a real edge of its own (lastBoundaryPoint ->
-// duplicatedFirstBoundaryPoint), so the shape becomes a complete disc and
-// every boundary point becomes reachable as an independent center-to-vertex
-// cut. Fed as-is into war-room.php's existing divideSectorsModal chord tool
-// (built for hand-drawn mission_search_areas polygons, unmodified here), a
-// center-to-boundary-vertex chord is exactly a radial spoke, so that tool
-// produces true pie-slice sectors with zero changes of its own.
-function ringDiscPolygonPoints(center, radiusMeters, numPoints) {
-    const boundary = circleToPolygonPoints(center, radiusMeters, numPoints);
-    return [[center.lat, center.lng], ...boundary, boundary[0]];
-}
-
 // ── Automatic sector grid ───────────────────────────────────────────────────
 // Mirror of buildSectorGridCells() in includes/functions-warroom.php. That
 // function's comment carries the reasoning behind every choice repeated here
@@ -1204,10 +1022,6 @@ if (typeof module !== 'undefined' && module.exports) {
         isPointerOnlyComputer,
         bearing,
         destinationPoint,
-        circleToPolygonPoints,
-        sectorSearchLegPoints,
-        sectorSearchLegCount,
-        ringDiscPolygonPoints,
         pointInPolygon,
         metersPerDegreeLat,
         metersPerDegreeLng,
@@ -1218,8 +1032,6 @@ if (typeof module !== 'undefined' && module.exports) {
         formatBoundsSize,
         pointAtRingPos,
         splitRingAtCutPositions,
-        weightedWedgePolygonPoints,
-        annularWedgePolygonPoints,
         escapeHtml,
         parseCoordsInput,
         formatDistanceMeters,
