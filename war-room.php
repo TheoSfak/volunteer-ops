@@ -2700,12 +2700,14 @@ include __DIR__ . '/includes/header.php';
     .wr-draw-bar { background: #fff; padding: 8px; border-radius: 8px; box-shadow: 0 2px 10px rgba(0, 0, 0, .3); width: 280px; }
     /* The team's sector screen (assets/js/war-room-sector-screen.js). Under the order popups (1905), so a new order still shows. */
     .wr-sector { position: fixed; inset: 0; top: var(--app-clock-h, 0px); z-index: 1904; background: #111418; color: #fff; display: flex; flex-direction: column; }
-    .wr-sector[hidden], .wr-sector-actions[hidden], .wr-sector-finish[hidden], .wr-sector-map[hidden] { display: none; }
+    .wr-sector[hidden], .wr-sector-actions[hidden], .wr-sector-finish[hidden], .wr-sector-map[hidden], .wr-sector-block[hidden] { display: none; }
     .wr-sector-head { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; }
     .wr-sector-map { flex: 1; min-height: 0; }
     .wr-sector-now { padding: 8px 12px; font-weight: 600; text-align: center; }
     .wr-sector-actions { display: flex; gap: 8px; padding: 0 12px calc(env(safe-area-inset-bottom, 0px) + 12px); }
-    .wr-sector-actions .btn { flex: 1; min-height: 48px; }
+    .wr-sector-actions .btn { flex: 1; min-height: 48px; line-height: 1.2; }
+    /* The map stays above, so the point can be moved while the form is open. */
+    .wr-sector-block { max-height: 55%; overflow-y: auto; padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 12px); }
     .wr-sector-finish { flex: 1; overflow-y: auto; padding: 8px 12px calc(env(safe-area-inset-bottom, 0px) + 12px); }
     .wr-sector-finish legend { font-size: 1rem; font-weight: 600; margin-bottom: 4px; }
     .wr-sector-finish fieldset { margin-bottom: 12px; }
@@ -3939,7 +3941,27 @@ include __DIR__ . '/includes/header.php';
     <div class="wr-sector-now" id="sectorScreenNow" role="status"></div>
     <div class="wr-sector-actions" id="sectorScreenActions">
         <button type="button" class="btn btn-outline-light" data-sector="clue"><i class="bi bi-search me-1"></i><?= t('sector.screen.clue') ?></button>
+        <button type="button" class="btn btn-outline-warning" data-block="open"><i class="bi bi-slash-circle me-1"></i><?= t('ring_area.report_btn') ?></button>
         <button type="button" class="btn btn-success" data-sector="step" id="sectorScreenStep"></button>
+    </div>
+    <div class="wr-sector-block" id="sectorBlockForm" hidden>
+        <div class="small mb-2"><?= t('ring_area.report_hint') ?></div>
+        <select class="form-select mb-2" id="sectorBlockReason">
+            <?php foreach (['cliff', 'fence', 'vegetation', 'water', 'other'] as $reason): ?>
+                <option value="<?= $reason ?>"><?= t('ring_area.reason_' . $reason) ?></option>
+            <?php endforeach; ?>
+        </select>
+        <div class="d-flex align-items-center gap-2 mb-2">
+            <span class="small"><?= t('ring_area.report_radius') ?></span>
+            <?php foreach ([25, 50, 100] as $radius): ?>
+                <input type="radio" class="btn-check" name="sectorBlockRadius" id="sectorBlockRadius<?= $radius ?>" value="<?= $radius ?>" <?= $radius === 50 ? 'checked' : '' ?>>
+                <label class="btn btn-outline-light flex-fill" for="sectorBlockRadius<?= $radius ?>"><?= $radius ?> m</label>
+            <?php endforeach; ?>
+        </div>
+        <label class="form-label small mb-1" for="sectorBlockPhoto"><?= t('ring_area.report_photo') ?></label>
+        <input type="file" class="form-control mb-2" id="sectorBlockPhoto" accept="image/*">
+        <button type="button" class="btn btn-warning w-100" data-block="send"><?= t('ring_area.report_send') ?></button>
+        <button type="button" class="btn btn-link text-light w-100" data-block="cancel"><?= t('sector.finish.back') ?></button>
     </div>
     <form class="wr-sector-finish" id="sectorFinishForm" hidden>
         <fieldset><legend><?= t('sector.finish.found') ?></legend>
@@ -6139,6 +6161,7 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
             <div class="card-body">
                 <p class="small text-muted"><?= t('sector.note') ?></p>
                 <div id="ringAreaBox">
+                    <div id="ringAreaReports"></div>
                     <div id="ringAreaRings" class="d-none">
                         <div class="small fw-semibold mb-1"><?= t('ring_area.title') ?></div>
                         <div id="ringAreaTable" class="table-responsive"></div>
@@ -7200,6 +7223,7 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-team-coverage.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-team-coverage.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-done-orders.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-done-orders.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-sector-screen.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-sector-screen.js') ?>"></script>
+<script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-impassable.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-impassable.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-sector-draw.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-sector-draw.js') ?>"></script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/war-room-ring-area.js?v=<?= APP_VERSION ?>.<?= (int) @filemtime(__DIR__ . '/assets/js/war-room-ring-area.js') ?>"></script>
 <?php if ($canManageWarRoom && isSystemAdmin()): ?>
@@ -18082,17 +18106,6 @@ function sendQueuedItem(item) {
     if (item.kind === 'ping') return sendQueuedPings();
     if (item.kind === 'case_answer') return sendQueuedCaseAnswer(item);
     if (item.kind === 'case_found') return sendQueuedCaseFound(item);
-    // «Δεν περνιέται εδώ» without a photo (SAR phase 5b); the uuid makes a replay harmless.
-    if (item.kind === 'impassable') {
-        return postQueuedForm('mission-impassable-report.php', {
-            mission_id: String(WR_MISSION_ID), reason: item.reason, radius: String(item.radius),
-            lat: String(item.lat), lng: String(item.lng), client_uuid: item.uuid, reported_at: item.at
-        }).then(result => {
-            if (result && result.csrf) return null;
-            if (result && result.ok && typeof impassableReportSent === 'function') impassableReportSent(result.shapes);
-            return result;
-        });
-    }
     // Triage writes carry their own ids (victim / assessment / bulk uuid), so
     // a replay that already landed is recognised server-side and ignored.
     if (item.kind === 'triage') {
@@ -18140,6 +18153,17 @@ function sendQueuedItem(item) {
                 const badge = document.getElementById('statusBadge-' + item.prId);
                 if (badge) badge.textContent = result.label;
             }
+            return result;
+        });
+    }
+    // «Δεν περνιέται εδώ» without a photo (SAR phase 5b); the uuid makes a replay harmless.
+    if (item.kind === 'impassable') {
+        return postQueuedForm('mission-impassable-report.php', {
+            mission_id: String(WR_MISSION_ID), reason: item.reason, radius: String(item.radius),
+            lat: String(item.lat), lng: String(item.lng), client_uuid: item.uuid, reported_at: item.at
+        }).then(result => {
+            if (result && result.csrf) return null;
+            if (result && result.ok && typeof impassableReportSent === 'function') impassableReportSent(result.shapes);
             return result;
         });
     }
