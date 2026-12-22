@@ -7227,7 +7227,7 @@ const WR_BOOT = {
     dispatches: <?= json_encode($dispatches) ?>,
     annotations: <?= json_encode($annotations) ?>,
     areas: <?= json_encode($areas) ?>,
-    teams: <?= json_encode(array_values(array_map(fn($t) => ['id' => $t['id'], 'label' => teamLabel($t['codename'], $t['team_number']), 'transport' => normalizeTeamTransport($t['transport'] ?? 'foot'), 'color_bg' => teamBadgeColors($t['color'] ?? null)[0], 'color_fg' => teamBadgeColors($t['color'] ?? null)[1]], $teams))) ?>,
+    teams: <?= json_encode(array_values(array_map(fn($t) => ['id' => $t['id'], 'label' => teamLabel($t['codename'], $t['team_number']), 'transport' => normalizeTeamTransport($t['transport'] ?? 'foot'), 'people' => count($t['members']), 'color_bg' => teamBadgeColors($t['color'] ?? null)[0], 'color_fg' => teamBadgeColors($t['color'] ?? null)[1]], $teams))) ?>,
     sectors: <?= json_encode($sectors) ?>,
     media: <?= json_encode($photos) ?>,
     broadcastPhotos: <?= json_encode($broadcastPhotos) ?>,
@@ -10364,7 +10364,7 @@ function sectorAssignRefresh() {
     if (travelSel && travelSel.dataset.touched !== '1' && teamId) travelSel.value = travelDefaultFor(teamId);
     const area = polygonAreaSquareMeters(item.geo);
     const team = teams.find(tm => String(tm.id) === String(teamId));
-    const people = team ? (team.members || []).length : 0;
+    const people = team ? team.people || 0 : 0;
     const minutes = sweep ? sectorSweepMinutes(area, people, Number(document.getElementById('sectorAssignSpacing').value), SECTOR_SEARCH.sweepSpeedKmh) : null;
     document.getElementById('sectorAssignEstimate').textContent = !sweep ? ''
         : minutes === null ? t('sector.assign.no_members')
@@ -28402,6 +28402,8 @@ function pollWarRoomData() {
         if (data.teams) {
             renderTeamRosters(data.teams);
             renderTeamEquipment(data.teams);
+            // The assign window's time estimate counts the people in a team.
+            teams.forEach(tm => { const fresh = data.teams.find(x => String(x.id) === String(tm.id)); if (fresh) tm.people = (fresh.members || []).length; });
             // Chat room tabs are server-rendered ONCE, at page load, from
             // $chatTeams - so a volunteer put on a team AFTER opening this
             // page never grew their team's tab, and one moved off a team kept
