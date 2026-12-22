@@ -301,4 +301,16 @@ final class OsmParseTest extends TestCase
         $this->assertSame([2], array_column($all['water'], 'id'));
         $this->assertSame([3], array_column($all['points'], 'id'));
     }
+
+    public function testAWaterSurfaceIsALakeAndAStreamIsNot(): void
+    {
+        $this->assertSame('ground', osmBundleOf('lakes'));
+        $line = [['lat' => 35.2, 'lon' => 24.8], ['lat' => 35.21, 'lon' => 24.81], ['lat' => 35.2, 'lon' => 24.8]];
+        $all = osmParseAll(json_encode(['elements' => [
+            ['type' => 'way', 'id' => 1, 'geometry' => $line, 'tags' => ['natural' => 'water']],
+            ['type' => 'way', 'id' => 2, 'geometry' => $line, 'tags' => ['waterway' => 'stream']],
+        ]]));
+        $this->assertSame([1], array_column($all['lakes'], 'id'));
+        $this->assertSame([2], array_column($all['water'], 'id'));
+    }
 }
