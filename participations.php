@@ -92,6 +92,47 @@ try {
 // Get missions for filter dropdown
 $missions = dbFetchAll("SELECT id, title FROM missions WHERE deleted_at IS NULL ORDER BY title");
 
+/**
+ * Email the volunteer about an approve/reject decision made from this page.
+ * Same templates and variables as shift-view.php, so the email is identical
+ * whichever screen the admin used. sendNotificationEmail() applies the global
+ * and per-user opt-outs itself.
+ */
+function sendParticipationDecisionEmail(array $participation, bool $approved, ?string $reason = null): void {
+    try {
+        $info = dbFetchOne(
+            "SELECT u.name AS volunteer_name, u.email AS volunteer_email,
+                    s.start_time, s.end_time, m.title AS mission_title, m.is_training, m.location
+             FROM users u
+             JOIN shifts s ON s.id = ?
+             JOIN missions m ON m.id = s.mission_id
+             WHERE u.id = ?",
+            [(int)$participation['shift_id'], (int)$participation['volunteer_id']]
+        );
+        if (!$info || empty($info['volunteer_email'])) {
+            return;
+        }
+        $missionLabel = trainingTitlePrefix(['is_training' => $info['is_training']]) . $info['mission_title'];
+        $vars = [
+            'user_name'     => $info['volunteer_name'],
+            'mission_title' => $missionLabel,
+            'shift_date'    => formatDateTime($info['start_time'], 'd/m/Y'),
+        ];
+        if ($approved) {
+            $vars['shift_time'] = formatDateTime($info['start_time'], 'H:i');
+            $vars['location']   = $info['location'] ?: 'Θα ανακοινωθεί';
+            $vars['gcal_link']  = buildGcalLink($missionLabel, $info['start_time'], $info['end_time'], $info['location'] ?: '');
+            sendNotificationEmail('participation_approved', $info['volunteer_email'], $vars);
+        } else {
+            $vars['rejection_reason'] = $reason ?: 'Δεν αναφέρθηκε λόγος';
+            sendNotificationEmail('participation_rejected', $info['volunteer_email'], $vars);
+        }
+    } catch (\Throwable $e) {
+        // A mail problem must never undo or block the decision itself.
+        error_log('participations.php decision email failed: ' . $e->getMessage());
+    }
+}
+
 // Handle actions (admin only)
 if (isPost() && ($isAdmin || $isShiftLeader)) {
     verifyCsrf();
@@ -121,6 +162,7 @@ if (isPost() && ($isAdmin || $isShiftLeader)) {
                     
                     // Send notification
                     $notificationType = $bulkAction === 'approve' ? 'participation_approved' : 'participation_rejected';
+                    sendParticipationDecisionEmail($participation, $bulkAction === 'approve', $rejectionReason);
                     if (isNotificationEnabled($notificationType)) {
                         $message = $bulkAction === 'approve' 
                             ? 'Η αίτησή σας για συμμετοχή εγκρίθηκε!'
@@ -164,6 +206,9 @@ if (isPost() && ($isAdmin || $isShiftLeader)) {
             
             // Send notification
             $notificationType = $action === 'approve' ? 'participation_approved' : 'participation_rejected';
+            if ($participation['status'] !== $newStatus) {
+                sendParticipationDecisionEmail($participation, $action === 'approve', $rejectionReason);
+            }
             if (isNotificationEnabled($notificationType)) {
                 $message = $action === 'approve' 
                     ? 'Η αίτησή σας για συμμετοχή εγκρίθηκε!'
