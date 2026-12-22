@@ -8965,6 +8965,19 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
                 }
             },
         ],
+        [
+            'version'     => 233,
+            'description' => 'Search sectors: how to search them. tactic (sweep|village) and spacing_m (metres between searchers, sweep only), both NULL for a sector nobody gave a tactic.',
+            'up' => function () {
+                $col = dbFetchOne(
+                    "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mission_search_sectors' AND COLUMN_NAME = 'tactic'"
+                );
+                if (!$col) {
+                    dbExecute("ALTER TABLE mission_search_sectors ADD COLUMN tactic VARCHAR(10) NULL DEFAULT NULL, ADD COLUMN spacing_m TINYINT UNSIGNED NULL DEFAULT NULL");
+                }
+            },
+        ],
 
     ];
     // ────────────────────────────────────────────────────────────────────────

@@ -42,6 +42,8 @@
  * area's terrain moves the picture) lets the page ask «anything new?» without the work being done again.
  */
 
+require_once __DIR__ . '/functions-sector-tactic.php';
+
 /** The smallest cell, in metres: what the GPS of a phone in a hand can tell apart. */
 const COVERAGE_HEAT_CELL_M = 20;
 /** The most cells one answer carries; past it the cells grow (a map draws this many without effort). */
