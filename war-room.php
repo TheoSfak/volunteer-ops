@@ -6162,19 +6162,16 @@ $actionRoomListColClass = $canManageWarRoom ? 'col-12 col-md-4' : 'col-12 col-md
             <div class="card-body">
                 <p class="small text-muted"><?= t('sector.note') ?></p>
                 <div id="ringAreaBox">
-    public function testThePageHasTheDayAndMarkingControls(): void
-    {
-        $page = \WarRoomSource::full();
-        foreach (['id="searchDayBox"', 'war-room-search-day.js', 'id="ringAreaManual"', 'id="ringAreaSearchedBtn"', 'id="searchSummaryLink"',
-                  'sector-searched-btn', 'sector-continue-btn', 'item.continue'] as $needle) {
-            $this->assertStringContainsString($needle, $page);
-        }
-        $js = dirname(__DIR__) . '/assets/js';
-        $this->assertStringContainsString("shape === 'searched'", file_get_contents("$js/war-room-sector-draw.js"));
-        foreach (['war-room-ring-area.js', 'war-room-team-coverage.js', 'war-room-console-overlay.js'] as $file) {
-            $this->assertStringContainsString('wrDayQuery()', file_get_contents("$js/$file"), $file);
-        }
-    }
+                    <div class="d-flex align-items-center gap-2 mb-1" id="searchDayBox" data-mission="<?= (int) $mission['id'] ?>">
+                        <span class="small fw-semibold"><?= t('search_day.label') ?></span>
+                        <div class="btn-group btn-group-sm flex-grow-1" role="group">
+                            <?php foreach (['today', 'yesterday', 'all'] as $day): ?>
+                            <button type="button" class="btn btn-outline-primary" data-day="<?= $day ?>"><?= t('search_day.' . $day) ?></button>
+                            <?php endforeach; ?>
+                        </div>
+                    </div>
+                    <div class="small text-muted mb-1"><?= t('search_day.hint') ?></div>
+                    <a class="btn btn-sm btn-outline-primary w-100 mb-2" id="searchSummaryLink" target="_blank" rel="noopener" href="mission-search-summary.php?mission_id=<?= (int) $mission['id'] ?>"><i class="bi bi-printer me-1"></i><?= t('search_day.summary_btn') ?></a>
                     <div id="ringAreaReports"></div>
                     <div id="ringAreaRings" class="d-none">
                         <div class="small fw-semibold mb-1"><?= t('ring_area.title') ?></div>

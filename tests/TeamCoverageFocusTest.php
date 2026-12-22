@@ -268,7 +268,8 @@ final class TeamCoverageFocusTest extends TestCase
     public function testTheLayerIsAskedForOnlyWhileItIsOnAndOnlyForCommand(): void
     {
         $js = $this->source('assets/js/war-room-team-coverage.js');
-        $this->assertStringContainsString("'&by=team&sig='", $js);
+        $this->assertStringContainsString("'&by=team'", $js);
+        $this->assertStringContainsString("'&sig=' + encodeURIComponent(wrCovSig)", $js);
         $this->assertStringContainsString('if (!wrCovOn || wrCovBusy) return;', $js);
         $this->assertStringContainsString('if (!document.hidden) wrCovLoad();', $js);
         $this->assertStringContainsString("localStorage.getItem(WR_COV_KEY) === 'on'", $js, 'off until asked for');
