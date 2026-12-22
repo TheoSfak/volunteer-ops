@@ -203,6 +203,16 @@ final class SectorTacticTest extends TestCase
         $this->assertStringContainsString("data.append('lane_bearing'", $page);
     }
 
+    public function testTheTeamHasASectorScreen(): void
+    {
+        $page = \WarRoomSource::full();
+        $this->assertStringContainsString('assets/js/war-room-sector-screen.js', $page);
+        $this->assertStringContainsString('id="sectorScreen"', $page);
+        $this->assertStringContainsString('sector-screen-btn', $page);
+        $js = (string) file_get_contents(__DIR__ . '/../assets/js/war-room-sector-screen.js');
+        $this->assertStringContainsString('mission-sector-coverage.php?mission_id=', $js);
+    }
+
     private function user(): int
     {
         return (int) dbInsert("INSERT INTO users (name, email, password) VALUES ('Tactic', ?, 'x')", ['tac-' . uniqid('', true) . '@example.invalid']);
