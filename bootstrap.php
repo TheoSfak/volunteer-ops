@@ -32,6 +32,7 @@ require_once __DIR__ . '/includes/functions-training-case-runs.php';
 require_once __DIR__ . '/includes/functions-mission-teams.php';
 require_once __DIR__ . '/includes/functions-locate-links.php';
 require_once __DIR__ . '/includes/functions-board-links.php';
+require_once __DIR__ . '/includes/functions-mobilization.php';
 require_once __DIR__ . '/includes/auth.php';
 require_once __DIR__ . '/includes/i18n.php';
 require_once __DIR__ . '/includes/permissions.php';
