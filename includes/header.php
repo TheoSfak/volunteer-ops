@@ -9,6 +9,7 @@ if (!defined('VOLUNTEEROPS')) {
 
 require_once __DIR__ . '/sidebar-theme.php';
 require_once __DIR__ . '/clock-place.php';
+require_once __DIR__ . '/festive.php';
 
 $currentUser = getCurrentUser();
 $currentPage = basename($_SERVER['PHP_SELF'], '.php');
@@ -17,6 +18,9 @@ $clockLang = ($currentUser['language'] ?? DEFAULT_LANGUAGE) === 'en' ? 'en' : 'e
 // longitude) before including this file, and the clock names the
 // prefecture that mission is in; every other page names the default.
 $clockPlace = clockPlaceLabel(isset($clockMission) && is_array($clockMission) ? $clockMission : null, $clockLang);
+// Holiday decorations: null outside the season, when an admin switched them
+// off, and on the pages that always stay plain. footer.php reads it too.
+$festiveTheme = festiveThemeFor($currentPage, festiveModeSetting(), festiveThemeSetting(), new DateTimeImmutable());
 
 // Get app settings for header
 $appName = getSetting('app_name', 'VolunteerOps');
@@ -58,7 +62,7 @@ if (isLoggedIn()) {
 }
 ?>
 <!DOCTYPE html>
-<html lang="<?= ($currentUser['language'] ?? DEFAULT_LANGUAGE) === 'en' ? 'en' : 'el' ?>">
+<html lang="<?= ($currentUser['language'] ?? DEFAULT_LANGUAGE) === 'en' ? 'en' : 'el' ?>"<?= $festiveTheme ? ' class="fx fx-theme-' . h($festiveTheme) . '"' : '' ?>>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -1410,6 +1414,10 @@ if (isLoggedIn()) {
             .app-clock, .app-clock-spacer { display: none; }
         }
     </style>
+<?php if ($festiveTheme): ?>
+    <link rel="stylesheet" href="<?= rtrim(BASE_URL, '/') ?>/assets/css/festive.css?v=<?= APP_VERSION ?>">
+    <script>try { if (localStorage.getItem('vopsFestiveOff') === '1') document.documentElement.classList.add('fx-off'); } catch (e) {}</script>
+<?php endif; ?>
 </head>
 <body>
 <div id="appClock" class="app-clock" role="timer" aria-live="off" aria-label="<?= h(t('clock.label')) ?>" title="<?= h(t('clock.greece_time')) ?> (GMT+<?= intdiv((int) date('Z'), 3600) ?>)">
@@ -1421,6 +1429,9 @@ if (isLoggedIn()) {
 <?php endif; ?>
 </div>
 <div class="app-clock-spacer" aria-hidden="true"></div>
+<?php if ($festiveTheme): ?>
+<?= festiveMarkup($festiveTheme, festiveClaimSanta($festiveTheme, $currentPage, $_SESSION), rtrim(BASE_URL, '/')) ?>
+<?php endif; ?>
 <script>
 (function () {
     var el = document.getElementById('appClock');
@@ -2257,6 +2268,9 @@ if (isLoggedIn()) {
                         <li><a class="dropdown-item" href="bug-report.php"><i class="bi bi-bug me-2"></i><?= h(t('gui.report_bug')) ?></a></li>
                         <li><a class="dropdown-item" href="my-bug-reports.php"><i class="bi bi-list-ul me-2"></i><?= h(t('gui.my_bugs')) ?></a></li>
                         <?php endif; ?>
+                        <?php if ($festiveTheme): ?>
+                        <li><button type="button" class="dropdown-item" id="fxToggle"><i class="bi bi-toggle-on me-2"></i><?= h(t('gui.festive_decor')) ?></button></li>
+                        <?php endif; ?>
                         <li><hr class="dropdown-divider"></li>
                         <li>
                             <form action="logout.php" method="post" class="d-inline"<?php if (isMissionVisitor($currentUser)): ?> onsubmit="return confirm(<?= h(json_encode(t('visitor.logout_confirm'))) ?>)"<?php endif; ?>>
@@ -2270,6 +2284,9 @@ if (isLoggedIn()) {
                 </div>
             </div>
         </nav>
+<?php if ($festiveTheme === 'lights'): ?>
+        <div class="fx-lights" aria-hidden="true"></div>
+<?php endif; ?>
         
         <!-- Page Content -->
         <div class="content-wrapper">

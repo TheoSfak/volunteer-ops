@@ -1230,6 +1230,9 @@ $randomQuote = $quotes[array_rand($quotes)];
 <div class="dash-hero">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
         <div>
+            <?php if (($festiveTheme ?? null) === 'snowy'): ?>
+            <div class="fx-wish"><?= h(t('gui.festive_wish')) ?></div>
+            <?php endif; ?>
             <h1 class="h4 mb-1 text-white fw-bold">
                 <?= $greeting ?>, <?= h(explode(' ', $user['name'])[0]) ?>! 
                 <span style="font-size:.85rem;opacity:.7;">

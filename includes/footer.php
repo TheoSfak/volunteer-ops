@@ -204,6 +204,9 @@ if (isLoggedIn() && getSetting('achievements_enabled', '1') === '1') {
     'leave' => t('gui.exit_leave'), 'again' => t('gui.exit_again'),
 ], JSON_HEX_TAG | JSON_HEX_AMP) ?>;</script>
 <script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/exit-guard.js?v=<?= APP_VERSION ?>"></script>
+<?php if (!empty($festiveTheme)): ?>
+<script src="<?= rtrim(BASE_URL, '/') ?>/assets/js/festive.js?v=<?= APP_VERSION ?>"></script>
+<?php endif; ?>
 <script>
 (function() {
     // ── Service Worker Registration ──

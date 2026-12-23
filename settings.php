@@ -6,6 +6,7 @@
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/includes/sidebar-theme.php';
 require_once __DIR__ . '/includes/clock-place.php';
+require_once __DIR__ . '/includes/festive.php';
 require_once __DIR__ . '/includes/osm-bulk.php';
 requireLogin();
 requireRole([ROLE_SYSTEM_ADMIN]);
@@ -1035,6 +1036,26 @@ if (isPost()) {
         setFlash('success', $flashMessage);
         redirect('settings.php?tab=menu');
 
+    } elseif ($action === 'save_festive') {
+        $mode = post('festive_mode', 'auto');
+        $theme = post('festive_theme', 'santa');
+        $toStore = [
+            'festive_mode'  => in_array($mode, festiveModes(), true) ? $mode : 'auto',
+            'festive_theme' => array_key_exists($theme, festiveThemes()) ? $theme : 'santa',
+        ];
+        foreach ($toStore as $key => $value) {
+            $exists = dbFetchValue("SELECT COUNT(*) FROM settings WHERE setting_key = ?", [$key]);
+            if ($exists) {
+                dbExecute("UPDATE settings SET setting_value = ?, updated_at = NOW() WHERE setting_key = ?", [$value, $key]);
+            } else {
+                dbInsert("INSERT INTO settings (setting_key, setting_value, created_at, updated_at) VALUES (?, ?, NOW(), NOW())", [$key, $value]);
+            }
+        }
+        clearSettingsCache();
+        logAudit('update_settings', 'settings', null, 'Γιορτινός στολισμός');
+        setFlash('success', 'Ο γιορτινός στολισμός αποθηκεύτηκε.');
+        redirect('settings.php?tab=festive');
+
     } elseif ($action === 'save_smtp') {
         // Save SMTP settings
         $smtpFields = ['smtp_host', 'smtp_port', 'smtp_username', 'smtp_password', 'smtp_encryption', 'smtp_from_email', 'smtp_from_name'];
@@ -1554,7 +1575,7 @@ include __DIR__ . '/includes/header.php';
 
 <!-- Tabs -->
 <?php
-// The 13 settings sections, grouped. One source for both the landing grid and
+// The 14 settings sections, grouped. One source for both the landing grid and
 // the sidebar, so the two can never disagree about what exists. 'danger' marks
 // the destructive one so it can be visually separated in both places.
 $settingsNav = [
@@ -1563,6 +1584,7 @@ $settingsNav = [
         ['tab' => 'actionroom',    'icon' => 'bi-crosshair',          'label' => 'Action Room',       'hint' => 'Στίγματα, παλμοί, χάρτης'],
         ['tab' => 'notifications', 'icon' => 'bi-bell',               'label' => 'Ειδοποιήσεις',      'hint' => 'Τι στέλνεται και πού'],
         ['tab' => 'menu',          'icon' => 'bi-palette',            'label' => 'Πλαϊνό Μενού',      'hint' => 'Χρώματα και άνοιγμα ενοτήτων'],
+        ['tab' => 'festive',       'icon' => 'bi-gift',               'label' => 'Γιορτινός Στολισμός', 'hint' => 'Χριστούγεννα: ποιος και πότε'],
     ],
     'Επικοινωνία' => [
         ['tab' => 'smtp',      'icon' => 'bi-envelope',           'label' => 'SMTP Email',     'hint' => 'Διακομιστής αποστολής'],
@@ -3046,6 +3068,72 @@ $settingsHref = fn(array $i) => $i['url'] ?? ('settings.php?tab=' . $i['tab']);
         <div class="card-body">
             <button type="submit" class="btn btn-primary">
                 <i class="bi bi-check-lg me-1"></i>Αποθήκευση Ρυθμίσεων
+            </button>
+        </div>
+    </div>
+</form>
+<?php endif; ?>
+
+<!-- Holiday Decorations Tab -->
+<?php if ($activeTab === 'festive'): ?>
+<?php
+$fxMode = festiveModeSetting();
+$fxTheme = festiveThemeSetting();
+$fxModeOptions = [
+    'auto' => ['Αυτόματα στις γιορτές', 'Ανάβει την 1η Δεκεμβρίου και σβήνει μόνος του μετά τις 7 Ιανουαρίου.'],
+    'on'   => ['Πάντα ανοιχτός', 'Μένει ώσπου να τον κλείσετε, όποια εποχή κι αν είναι.'],
+    'off'  => ['Κλειστός', 'Κανένας στολισμός, για κανέναν.'],
+];
+$fxThemeHints = [
+    'santa'  => 'Έλατο στα πλαϊνά, χιόνι, και ο Άγιος Βασίλης που χαιρετάει στον Πίνακα Ελέγχου, μία φορά σε κάθε σύνδεση.',
+    'lights' => 'Η πιο διακριτική: φωτάκια στην κορυφή της σελίδας και αραιό χιόνι.',
+    'snowy'  => 'Κόκκινο-πράσινο, χιόνι πάνω στο μενού και στην καλημέρα, κλαδί με μπάλες και μια ευχή.',
+];
+?>
+<form method="post">
+    <?= csrfField() ?>
+    <input type="hidden" name="action" value="save_festive">
+
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5 class="mb-0"><i class="bi bi-power me-1"></i>Πότε εμφανίζεται</h5>
+        </div>
+        <div class="card-body">
+            <?php foreach ($fxModeOptions as $value => $meta): ?>
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="radio" name="festive_mode"
+                       id="fxMode<?= h($value) ?>" value="<?= h($value) ?>" <?= $fxMode === $value ? 'checked' : '' ?>>
+                <label class="form-check-label" for="fxMode<?= h($value) ?>">
+                    <span class="fw-semibold"><?= h($meta[0]) ?></span>
+                    <span class="d-block small text-muted"><?= h($meta[1]) ?></span>
+                </label>
+            </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h5 class="mb-0"><i class="bi bi-gift me-1"></i>Ποιος στολισμός</h5>
+        </div>
+        <div class="card-body">
+            <?php foreach (festiveThemes() as $value => $label): ?>
+            <div class="form-check mb-2">
+                <input class="form-check-input" type="radio" name="festive_theme"
+                       id="fxTheme<?= h($value) ?>" value="<?= h($value) ?>" <?= $fxTheme === $value ? 'checked' : '' ?>>
+                <label class="form-check-label" for="fxTheme<?= h($value) ?>">
+                    <span class="fw-semibold"><?= h($label) ?></span>
+                    <span class="d-block small text-muted"><?= h($fxThemeHints[$value]) ?></span>
+                </label>
+            </div>
+            <?php endforeach; ?>
+            <p class="small text-muted mt-3 mb-3">
+                Δεν εμφανίζεται ποτέ στο Action Room, στους επιχειρησιακούς χάρτες και στα τεστ.
+                Όποιος δεν τον θέλει τον κλείνει στη δική του συσκευή από το μενού πάνω δεξιά.
+                Φαίνεται και στις εφαρμογές Android χωρίς νέα εγκατάσταση.
+            </p>
+            <button type="submit" class="btn btn-primary">
+                <i class="bi bi-check-lg me-1"></i>Αποθήκευση
             </button>
         </div>
     </div>

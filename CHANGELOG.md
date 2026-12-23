@@ -2,7 +2,12 @@
 
 All notable changes to VolunteerOps.
 
-### v3.554.1 - 2026-12-23 (Latest)
+### v3.555.0 - 2026-12-23 (Latest)
+- Feature: holiday decorations, in three looks an admin picks in Settings → «Γιορτινός Στολισμός»: garlands with Santa looking out on the dashboard once per login, a string of lights, or a snowy red-and-green Christmas. By default it shows from 1 December to 7 January and can be set to always on or off.
+- Each person can switch it off on their own device from the user menu. It never shows in the Action Room, on the operational maps or on tests, takes no taps, and holds still when the device asks for less motion.
+- The Android apps show it too, with no new APK.
+
+### v3.554.1 - 2026-12-23
 - Android: new APKs with the Back handling. ΕΠΙΔΡΑΣΙΣ 1.1.26 (versionCode 29) and Εθελοντές Σε Δράση 1.0.27 (versionCode 28), signed with the existing keys, so they update over the old install.
 
 ### v3.554.0 - 2026-12-22

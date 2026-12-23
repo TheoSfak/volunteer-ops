@@ -1,0 +1,203 @@
+/*
+ * Holiday decorations (see includes/festive.php).
+ *
+ * The one rule: nothing here may cover text or take a tap. Snow and the snow
+ * drift sit BEHIND the page, so cards paint over them; garlands live in the
+ * page's empty side margins; the lights scroll away with the page; Santa looks
+ * out for a few seconds and leaves. Everything is pointer-events: none.
+ *
+ * html.fx is set by the server when a theme is active; html.fx-off by the
+ * person who switched it off on this device.
+ */
+.fx-layer, .fx-garland, .fx-lights, .fx-santa { pointer-events: none; }
+html.fx-off .fx-layer, html.fx-off .fx-garland, html.fx-off .fx-lights,
+html.fx-off .fx-santa, html.fx-off .fx-wish { display: none !important; }
+
+/* ---- snow, behind everything ---- */
+.fx-layer { position: fixed; inset: 0; z-index: -1; overflow: hidden; }
+.fx-snow i { position: absolute; left: 0; right: 0; bottom: 0; }
+.fx-snow i:first-child {
+    top: -220px;
+    background-image:
+        radial-gradient(circle 2.2px at 203px 24px, rgba(104,146,204,.55) 60%, transparent 100%),
+        radial-gradient(circle 2.4px at 134px 202px, rgba(104,146,204,.55) 60%, transparent 100%),
+        radial-gradient(circle 2.7px at 174px 105px, rgba(104,146,204,.55) 60%, transparent 100%),
+        radial-gradient(circle 3.3px at 32px 132px, rgba(104,146,204,.55) 60%, transparent 100%),
+        radial-gradient(circle 2.0px at 107px 118px, rgba(104,146,204,.55) 60%, transparent 100%),
+        radial-gradient(circle 3.0px at 204px 8px, rgba(104,146,204,.55) 60%, transparent 100%);
+    background-size: 220px 220px;
+    animation: fx-fall-a 17s linear infinite;
+}
+.fx-snow i:last-child {
+    top: -150px;
+    background-image:
+        radial-gradient(circle 1.8px at 99px 15px, rgba(104,146,204,.42) 60%, transparent 100%),
+        radial-gradient(circle 2.0px at 71px 21px, rgba(104,146,204,.42) 60%, transparent 100%),
+        radial-gradient(circle 2.1px at 36px 103px, rgba(104,146,204,.42) 60%, transparent 100%),
+        radial-gradient(circle 1.7px at 71px 105px, rgba(104,146,204,.42) 60%, transparent 100%),
+        radial-gradient(circle 1.7px at 71px 11px, rgba(104,146,204,.42) 60%, transparent 100%);
+    background-size: 150px 150px;
+    animation: fx-fall-b 19s linear infinite;
+}
+@keyframes fx-fall-a { to { transform: translateY(220px); } }
+@keyframes fx-fall-b { to { transform: translateY(150px); } }
+
+/* The left menu is opaque, so it gets its own flakes, on desktop only. */
+@media (min-width: 992px) {
+    html.fx:not(.fx-off) .sidebar::before {
+        background-image:
+        radial-gradient(circle 2.2px at 203px 24px, rgba(255,255,255,.30) 60%, transparent 100%),
+        radial-gradient(circle 2.3px at 134px 202px, rgba(255,255,255,.30) 60%, transparent 100%),
+        radial-gradient(circle 2.5px at 174px 105px, rgba(255,255,255,.30) 60%, transparent 100%),
+        radial-gradient(circle 2.9px at 32px 132px, rgba(255,255,255,.30) 60%, transparent 100%),
+        radial-gradient(circle 2.0px at 107px 118px, rgba(255,255,255,.30) 60%, transparent 100%),
+        radial-gradient(circle 2.7px at 204px 8px, rgba(255,255,255,.30) 60%, transparent 100%);
+        background-size: 220px 220px;
+        animation: fx-fall-side 17s linear infinite;
+    }
+}
+@keyframes fx-fall-side { to { background-position: 0 220px; } }
+
+/* ---- Santa's hat on the logo, every theme ---- */
+html.fx:not(.fx-off) .sidebar-brand > i,
+html.fx:not(.fx-off) .top-navbar > a.d-lg-none { position: relative; }
+html.fx:not(.fx-off) .sidebar-brand > i::after,
+html.fx:not(.fx-off) .top-navbar > a.d-lg-none::before {
+    content: '';
+    position: absolute;
+    left: -9px;
+    top: -9px;
+    width: 23px;
+    height: 18px;
+    background: url(../images/festive/hat.svg) no-repeat center / contain;
+    transform: rotate(-20deg);
+    pointer-events: none;
+    z-index: 1;
+}
+
+/* ---- garlands (santa theme) ---- */
+.fx-garland {
+    position: fixed;
+    top: calc(var(--app-clock-h, 0px) + 62px);
+    bottom: 0;
+    max-height: 540px;
+    width: 30px;
+    z-index: 5;
+    background: no-repeat top center / 30px 540px;
+}
+.fx-garland-l { left: var(--sidebar-width, 260px); background-image: url(../images/festive/garland-l.svg); }
+.fx-garland-r { right: 0; background-image: url(../images/festive/garland-r.svg); }
+@media (max-width: 991.98px) {
+    .fx-garland { width: 15px; max-height: 430px; background-size: 15px 430px; }
+    .fx-garland-l { left: 0; background-image: url(../images/festive/garland-ml.svg); }
+    .fx-garland-r { background-image: url(../images/festive/garland-mr.svg); }
+}
+
+/* ---- string of lights (lights theme), at the top of the page ---- */
+.fx-lights { position: relative; height: 0; z-index: 1; }
+.fx-lights::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 24px;
+    background: url(../images/festive/lights.svg) repeat-x left top / 130px 24px;
+}
+@media (max-width: 991.98px) {
+    .fx-lights::after { height: 16px; background-size: 87px 16px; }
+}
+
+/* ---- snowy Christmas theme ---- */
+.fx-drift::after {
+    content: '';
+    position: absolute;
+    left: -10%;
+    right: -10%;
+    bottom: -30px;
+    height: 56px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 -2px 10px rgba(127, 166, 214, .35);
+}
+html.fx-theme-snowy:not(.fx-off) .sidebar {
+    background: linear-gradient(180deg, #0f3d2a 0%, #17573a 50%, #0f3d2a 100%);
+}
+html.fx-theme-snowy:not(.fx-off) .sidebar-brand {
+    background: url(../images/festive/cap-side.svg) no-repeat left top / 100% 14px, rgba(0, 0, 0, .2);
+}
+html.fx-theme-snowy:not(.fx-off) .dash-hero {
+    background: linear-gradient(135deg, #9f1d2c 0%, #7c1d2a 45%, #14532d 100%);
+    box-shadow: 0 8px 32px rgba(124, 29, 42, .22);
+    isolation: isolate;
+}
+/* Snow on top of the greeting card, and a branch behind its text. */
+html.fx-theme-snowy:not(.fx-off) .dash-hero::before {
+    top: 0;
+    left: 0;
+    right: 0;
+    width: auto;
+    height: 14px;
+    border-radius: 0;
+    background: url(../images/festive/cap-hero.svg) no-repeat left top / 100% 100%;
+}
+html.fx-theme-snowy:not(.fx-off) .dash-hero::after {
+    top: 4px;
+    right: 0;
+    bottom: auto;
+    left: auto;
+    width: 130px;
+    height: 84px;
+    border-radius: 0;
+    z-index: -1;
+    background: url(../images/festive/branch.svg) no-repeat right top / contain;
+}
+@media (max-width: 575.98px) {
+    html.fx-theme-snowy:not(.fx-off) .dash-hero::after { width: 90px; height: 58px; }
+}
+.fx-wish { font-size: .8rem; font-weight: 700; color: #fde68a; margin: .15rem 0; }
+
+/* ---- Santa looking out from the right edge ---- */
+.fx-santa {
+    position: fixed;
+    right: -18px;
+    bottom: 40px;
+    width: 160px;
+    height: 190px;
+    z-index: 1030;
+    transform: translateX(130%);
+    transition: transform .7s cubic-bezier(.3, 1.3, .5, 1);
+}
+.fx-santa[hidden] { display: none; }
+.fx-santa.fx-in { transform: none; }
+.fx-santa img { position: absolute; }
+.fx-santa-head { left: 0; top: 0; width: 160px; height: 190px; transform: rotate(-13deg); }
+.fx-santa-hand {
+    left: -44px;
+    top: 88px;
+    width: 150px;
+    height: 130px;
+    transform-origin: 80% 90%;
+    animation: fx-wave 2.5s ease-in-out infinite;
+}
+@keyframes fx-wave {
+    0%, 50%, 100% { transform: rotate(0); }
+    10% { transform: rotate(-18deg); }
+    20% { transform: rotate(9deg); }
+    30% { transform: rotate(-15deg); }
+    40% { transform: rotate(6deg); }
+}
+@media (max-width: 575.98px) {
+    .fx-santa { right: -12px; bottom: 24px; width: 112px; height: 133px; }
+    .fx-santa-head { width: 112px; height: 133px; }
+    .fx-santa-hand { left: -31px; top: 62px; width: 105px; height: 91px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .fx-snow i, .fx-santa-hand, html.fx:not(.fx-off) .sidebar::before { animation: none; }
+    .fx-santa { transition: none; }
+}
+@media print {
+    .fx-layer, .fx-garland, .fx-lights, .fx-santa, .fx-wish { display: none !important; }
+    html.fx .sidebar-brand > i::after, html.fx .top-navbar > a.d-lg-none::before { display: none; }
+}
