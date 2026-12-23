@@ -2228,6 +2228,8 @@ CREATE TABLE IF NOT EXISTS `mobilization_broadcasts` (
     `delivered_count` INT UNSIGNED NOT NULL DEFAULT 0,
     `failed_count` INT UNSIGNED NOT NULL DEFAULT 0,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    `closed_at` DATETIME NULL,
+    `closed_by` INT UNSIGNED NULL,
     FOREIGN KEY (`sent_by`) REFERENCES `users`(`id`) ON DELETE SET NULL,
     INDEX `idx_mobilization_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -2240,11 +2242,16 @@ CREATE TABLE IF NOT EXISTS `mobilization_broadcast_recipients` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `broadcast_id` INT UNSIGNED NOT NULL,
     `user_id` INT UNSIGNED NOT NULL,
-    `status` ENUM('delivered','failed') NOT NULL,
+    `status` ENUM('pending','delivered','failed') NOT NULL,
+    `channel` ENUM('telegram','email') NULL,
+    `token` CHAR(48) NULL,
+    `answer` ENUM('yes','later','no') NULL,
+    `answered_at` DATETIME NULL,
     `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (`broadcast_id`) REFERENCES `mobilization_broadcasts`(`id`) ON DELETE CASCADE,
     FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE,
-    INDEX `idx_mob_recipients_broadcast` (`broadcast_id`)
+    INDEX `idx_mob_recipients_broadcast` (`broadcast_id`),
+    UNIQUE INDEX `idx_mob_recipients_token` (`token`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ==================================================

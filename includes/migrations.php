@@ -9062,6 +9062,27 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
             },
         ],
 
+        [
+            'version'     => 239,
+            'description' => 'Call-out replies: per-recipient answer, channel and answer-link token, and closing of a call-out.',
+            'up' => function () {
+                dbExecute("ALTER TABLE mobilization_broadcast_recipients MODIFY COLUMN status ENUM('pending','delivered','failed') NOT NULL");
+                if (!dbColumnExists('mobilization_broadcast_recipients', 'token')) {
+                    dbExecute("ALTER TABLE mobilization_broadcast_recipients
+                        ADD COLUMN channel ENUM('telegram','email') NULL,
+                        ADD COLUMN token CHAR(48) NULL,
+                        ADD COLUMN answer ENUM('yes','later','no') NULL,
+                        ADD COLUMN answered_at DATETIME NULL,
+                        ADD UNIQUE INDEX idx_mob_recipients_token (token)");
+                }
+                if (!dbColumnExists('mobilization_broadcasts', 'closed_at')) {
+                    dbExecute("ALTER TABLE mobilization_broadcasts
+                        ADD COLUMN closed_at DATETIME NULL,
+                        ADD COLUMN closed_by INT UNSIGNED NULL");
+                }
+            },
+        ],
+
     ];
     // ────────────────────────────────────────────────────────────────────────
 
