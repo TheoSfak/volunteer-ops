@@ -12,7 +12,8 @@ if (!defined('VOLUNTEEROPS')) {
     die('Direct access not permitted');
 }
 
-const FOOTPRINT_YEAR = 2026;
+require_once __DIR__ . '/festive.php';
+
 const FOOTPRINT_MAX_POPUPS = 3;
 
 /** Εκπαιδευτική, Επανεκπαίδευση, Εκπαίδευση Σχολής: learning, not service. */
@@ -24,6 +25,24 @@ const FOOTPRINT_MAP = ['lat' => [34.7, 35.8], 'lng' => [23.3, 26.5]];
 function footprintEnabled(): bool
 {
     return (string) getSetting('footprint_enabled', '0') === '1';
+}
+
+/**
+ * Whose year the video is about: the one that ends with these holidays. It
+ * turns over on 1 December, so 1-7 January still shows the year just gone.
+ */
+function footprintYear(?DateTimeInterface $now = null): int
+{
+    return festiveNewYear($now ?? new DateTimeImmutable()) - 1;
+}
+
+/**
+ * Volunteers get the video in the same weeks as the decorations, 1 December to
+ * 7 January, every year, once the admin has switched it on.
+ */
+function footprintOnAir(bool $enabled, ?DateTimeInterface $now = null): bool
+{
+    return $enabled && festiveInSeason($now ?? new DateTimeImmutable());
 }
 
 function footprintSharingEnabled(): bool
@@ -280,16 +299,18 @@ function footprintShareSave(int $userId, int $year, array $snapshot, ?string $jp
 }
 
 /** The shared copy behind a token, while it may still be seen. */
-function footprintShareFind(string $token, bool $sharingOn): ?array
+function footprintShareFind(string $token, bool $sharingOn, ?DateTimeInterface $now = null): ?array
 {
-    if (!$sharingOn || !preg_match('/^[a-f0-9]{32}$/', $token)) {
+    $now = $now ?? new DateTimeImmutable();
+    // A link plays while its own year's holidays last, then goes with the video.
+    if (!$sharingOn || !festiveInSeason($now) || !preg_match('/^[a-f0-9]{32}$/', $token)) {
         return null;
     }
     $row = dbFetchOne(
         'SELECT f.data, f.image, f.`year` FROM footprint_shares f
            JOIN users u ON u.id = f.user_id AND u.is_active = 1 AND u.deleted_at IS NULL
-          WHERE f.token = ?',
-        [$token]
+          WHERE f.token = ? AND f.`year` = ?',
+        [$token, footprintYear($now)]
     );
     $data = $row ? json_decode((string) $row['data'], true) : null;
     return is_array($data) ? ['data' => $data, 'image' => $row['image'], 'year' => (int) $row['year']] : null;

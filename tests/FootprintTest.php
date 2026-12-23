@@ -14,6 +14,11 @@ final class FootprintTest extends TestCase
 {
     private const YEAR = 2001;
 
+    private static function at(string $moment): DateTimeImmutable
+    {
+        return new DateTimeImmutable($moment);
+    }
+
     public static function setUpBeforeClass(): void
     {
         require_once __DIR__ . '/bootstrap.php';
@@ -223,13 +228,13 @@ final class FootprintTest extends TestCase
 
         $this->assertMatchesRegularExpression('/^[a-f0-9]{32}$/', $first);
         $this->assertSame($first, $again);
-        $share = footprintShareFind($first, true);
+        $share = footprintShareFind($first, true, self::at('2001-12-20'));
         $this->assertSame('Β', $share['data']['name']);
         $this->assertSame("\xFF\xD8binary\x00\xFF", $share['image']);
 
         footprintShareDelete($me, self::YEAR);
 
-        $this->assertNull(footprintShareFind($first, true));
+        $this->assertNull(footprintShareFind($first, true, self::at('2001-12-20')));
         $this->assertNotSame($first, footprintShareSave($me, self::YEAR, ['name' => 'Γ'], null));
     }
 
@@ -238,12 +243,37 @@ final class FootprintTest extends TestCase
         $me = $this->user();
         $token = footprintShareSave($me, self::YEAR, ['name' => 'Α'], null);
 
-        $this->assertNotNull(footprintShareFind($token, true));
-        $this->assertNull(footprintShareFind($token, false), 'an admin switched sharing off');
-        $this->assertNull(footprintShareFind("' OR 1=1 --", true));
+        $this->assertNotNull(footprintShareFind($token, true, self::at('2001-12-20')));
+        $this->assertNull(footprintShareFind($token, false, self::at('2001-12-20')), 'an admin switched sharing off');
+        $this->assertNull(footprintShareFind("' OR 1=1 --", true, self::at('2001-12-20')));
 
         dbExecute('UPDATE users SET is_active = 0 WHERE id = ?', [$me]);
-        $this->assertNull(footprintShareFind($token, true));
+        $this->assertNull(footprintShareFind($token, true, self::at('2001-12-20')));
+    }
+
+    public function testTheVideoIsAboutTheYearWhoseHolidaysTheseAre(): void
+    {
+        foreach (['2026-12-01' => 2026, '2027-01-07' => 2026, '2027-01-08' => 2026, '2027-12-15' => 2027] as $day => $year) {
+            $this->assertSame($year, footprintYear(self::at($day)), $day);
+        }
+    }
+
+    public function testTheVideoLeavesAfterJanuarySeventhAndReturnsInDecember(): void
+    {
+        $this->assertTrue(footprintOnAir(true, self::at('2026-12-01 00:00')));
+        $this->assertTrue(footprintOnAir(true, self::at('2027-01-07 23:59')));
+        $this->assertFalse(footprintOnAir(true, self::at('2027-01-08 00:00')));
+        $this->assertTrue(footprintOnAir(true, self::at('2027-12-01 00:00')));
+        $this->assertFalse(footprintOnAir(false, self::at('2026-12-23')), 'the admin has it switched off');
+    }
+
+    public function testASharedLinkClosesWithItsSeason(): void
+    {
+        $token = footprintShareSave($this->user(), self::YEAR, ['name' => 'Α'], null);
+
+        $this->assertNotNull(footprintShareFind($token, true, self::at('2002-01-07 23:59')));
+        $this->assertNull(footprintShareFind($token, true, self::at('2002-01-08 00:00')));
+        $this->assertNull(footprintShareFind($token, true, self::at('2002-12-10')), 'last year does not come back');
     }
 
     public function testOnlyACardSizedJpegIsAccepted(): void

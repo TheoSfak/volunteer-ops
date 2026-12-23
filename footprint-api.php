@@ -28,11 +28,14 @@ if (!$user) {
 $userId = (int) $user['id'];
 
 // The system administrator can try it before anybody else sees it.
-if (!isSystemAdmin() && !(footprintEnabled() && footprintEligible($user))) {
+if (!isSystemAdmin() && !(footprintOnAir(footprintEnabled()) && footprintEligible($user))) {
     footprintReply(['error' => 'Δεν είναι διαθέσιμο.'], 403);
 }
 
 $action = is_string($_GET['action'] ?? null) ? $_GET['action'] : '';
+$year = footprintYear();
+// Out of season a link would be born dead, so none is offered (an admin preview).
+$canShare = footprintSharingEnabled() && festiveInSeason(new DateTimeImmutable());
 $pageUrl = static fn(string $token) => rtrim(BASE_URL, '/') . '/footprint-share.php?t=' . $token;
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
@@ -41,8 +44,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
     }
     // Counting takes a moment; do not hold up the dashboard's other requests behind the session.
     session_write_close();
-    $token = footprintSharingEnabled() ? footprintShareTokenOf($userId, FOOTPRINT_YEAR) : null;
-    footprintReply(['data' => footprintData($user, FOOTPRINT_YEAR), 'shareUrl' => $token ? $pageUrl($token) : null]);
+    $token = $canShare ? footprintShareTokenOf($userId, $year) : null;
+    footprintReply(['data' => footprintData($user, $year), 'shareUrl' => $token ? $pageUrl($token) : null]);
 }
 
 $sessionToken = $_SESSION['csrf_token'] ?? '';
@@ -52,27 +55,27 @@ if ($sessionToken === '' || !hash_equals($sessionToken, (string) ($_SERVER['HTTP
 
 if ($action === 'watched') {
     // A preview before the switch is on must not use up the real popup.
-    if (footprintEnabled()) {
-        footprintMarkWatched($userId, FOOTPRINT_YEAR);
+    if (footprintOnAir(footprintEnabled())) {
+        footprintMarkWatched($userId, $year);
     }
     footprintReply(['ok' => true]);
 }
 
 if ($action === 'share_create') {
-    if (!footprintSharingEnabled()) {
+    if (!$canShare) {
         footprintReply(['error' => 'Η κοινοποίηση είναι κλειστή.'], 403);
     }
     $input = json_decode((string) file_get_contents('php://input'), true);
     $image = is_string($input['image'] ?? null) ? footprintCleanImage($input['image']) : null;
     // The numbers are counted here, never taken from the browser.
-    $snapshot = footprintPublicSnapshot(footprintData($user, FOOTPRINT_YEAR));
-    $token = footprintShareSave($userId, FOOTPRINT_YEAR, $snapshot, $image);
+    $snapshot = footprintPublicSnapshot(footprintData($user, $year));
+    $token = footprintShareSave($userId, $year, $snapshot, $image);
     logAudit('footprint_share_create', 'footprint_shares', $userId);
     footprintReply(['url' => $pageUrl($token)]);
 }
 
 if ($action === 'share_delete') {
-    footprintShareDelete($userId, FOOTPRINT_YEAR);
+    footprintShareDelete($userId, $year);
     logAudit('footprint_share_delete', 'footprint_shares', $userId);
     footprintReply(['ok' => true]);
 }

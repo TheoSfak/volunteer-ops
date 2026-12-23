@@ -77,6 +77,32 @@ function festiveInSeason(DateTimeInterface $now): bool
 }
 
 /**
+ * The year these holidays welcome: next year all December, this year from
+ * January on. Between the seasons it answers for the holidays just gone.
+ */
+function festiveNewYear(DateTimeInterface $now): int
+{
+    return (int) $now->format('Y') + ($now->format('n') === '12' ? 1 : 0);
+}
+
+/** First and last day of the season we are in, or else of the next one. */
+function festiveSeasonDates(DateTimeInterface $now): array
+{
+    $first = (int) $now->format('Y') - ($now->format('md') <= '0107' ? 1 : 0);
+    return ['1/12/' . $first, '7/1/' . ($first + 1)];
+}
+
+/**
+ * The year the dashboard wishes people under the logo, or null for no wish.
+ * It goes with the decorations, but never outside the season, even when they
+ * are left on all year.
+ */
+function festiveWishYear(?string $theme, string $page, DateTimeInterface $now): ?int
+{
+    return $theme !== null && $page === 'dashboard' && festiveInSeason($now) ? festiveNewYear($now) : null;
+}
+
+/**
  * Screens that stay plain whatever the setting says: the operational maps,
  * where a decoration could be mistaken for, or hide, something that matters,
  * and the pages where somebody is being examined.

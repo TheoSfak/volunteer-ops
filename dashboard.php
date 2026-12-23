@@ -1231,9 +1231,6 @@ $randomQuote = $quotes[array_rand($quotes)];
 <div class="dash-hero">
     <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
         <div>
-            <?php if (($festiveTheme ?? null) === 'snowy'): ?>
-            <div class="fx-wish"><?= h(t('gui.festive_wish')) ?></div>
-            <?php endif; ?>
             <h1 class="h4 mb-1 text-white fw-bold">
                 <?= $greeting ?>, <?= h(explode(' ', $user['name'])[0]) ?>! 
                 <span style="font-size:.85rem;opacity:.7;">
@@ -1438,12 +1435,12 @@ $swapAwaitingMe = isAdmin()
 // Αποτύπωμα της χρονιάς: για διασώστες, όταν το ανοίξει ο διαχειριστής, ο οποίος
 // μπορεί να το δει από πριν με ?footprint_preview=1.
 $footprintPreview = get('footprint_preview') === '1' && isSystemAdmin();
-if ($footprintPreview || (footprintEnabled() && footprintEligible($user))) {
+if ($footprintPreview || (footprintOnAir(footprintEnabled()) && footprintEligible($user))) {
     // Never on top of another popup; the claim counts only when it is shown.
     $footprintPopup = $footprintPreview || (
         empty($pendingAnnouncements)
         && empty($_SESSION['open_iris_renewal_modal'])
-        && footprintClaimPopup((int) $user['id'], FOOTPRINT_YEAR, $_SESSION)
+        && footprintClaimPopup((int) $user['id'], footprintYear(), $_SESSION)
     );
     include __DIR__ . '/includes/footprint-dashboard.php';
 }

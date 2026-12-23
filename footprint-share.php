@@ -86,7 +86,7 @@ if ($share) {
 <script src="<?= h($base) ?>/assets/js/footprint.js?v=<?= APP_VERSION ?>" defer></script>
 <noscript><p class="gone">Το βίντεο χρειάζεται JavaScript.</p></noscript>
 <?php else: ?>
-<p class="gone">Ο σύνδεσμος δεν υπάρχει πια.</p>
+<p class="gone">Ο σύνδεσμος δεν υπάρχει πια.<br><small>Τα βίντεο της χρονιάς παίζουν ως τις 7 Ιανουαρίου.</small></p>
 <?php endif; ?>
 </body>
 </html>

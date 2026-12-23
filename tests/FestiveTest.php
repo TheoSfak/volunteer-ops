@@ -27,6 +27,35 @@ final class FestiveTest extends TestCase
         }
     }
 
+    public function testTheYearBeingWelcomedTurnsOverEveryDecember(): void
+    {
+        foreach (['2026-12-01' => 2027, '2026-12-31' => 2027, '2027-01-01' => 2027, '2027-01-07' => 2027,
+                  '2027-03-10' => 2027, '2027-12-01' => 2028, '2029-01-03' => 2029] as $day => $year) {
+            $this->assertSame($year, festiveNewYear($this->at($day)), $day);
+        }
+    }
+
+    public function testTheShownDatesAreThisSeasonOrTheNextOne(): void
+    {
+        foreach (['2026-12-23', '2027-01-07'] as $day) {
+            $this->assertSame(['1/12/2026', '7/1/2027'], festiveSeasonDates($this->at($day)), $day);
+        }
+        foreach (['2027-01-08', '2027-11-30', '2027-12-05'] as $day) {
+            $this->assertSame(['1/12/2027', '7/1/2028'], festiveSeasonDates($this->at($day)), $day);
+        }
+    }
+
+    public function testTheDashboardWishFollowsTheDecorationsAndLeavesAfterJanuarySeventh(): void
+    {
+        $this->assertSame(2027, festiveWishYear('santa', 'dashboard', $this->at('2026-12-23')));
+        $this->assertSame(2027, festiveWishYear('lights', 'dashboard', $this->at('2027-01-07')));
+        $this->assertSame(2028, festiveWishYear('snowy', 'dashboard', $this->at('2027-12-01')));
+        $this->assertNull(festiveWishYear('santa', 'dashboard', $this->at('2027-01-08')));
+        $this->assertNull(festiveWishYear('santa', 'dashboard', $this->at('2027-07-15')), 'decorations forced on in summer');
+        $this->assertNull(festiveWishYear(null, 'dashboard', $this->at('2026-12-23')), 'decorations off');
+        $this->assertNull(festiveWishYear('santa', 'missions', $this->at('2026-12-23')));
+    }
+
     public function testTheAdminsModeDecidesWhetherTheSeasonMatters(): void
     {
         $summer = $this->at('2027-07-15');

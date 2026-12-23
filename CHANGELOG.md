@@ -2,7 +2,12 @@
 
 All notable changes to VolunteerOps.
 
-### v3.560.0 - 2026-12-23 (Latest)
+### v3.561.0 - 2026-12-23 (Latest)
+- «Αποτύπωμα» now comes and goes with the holidays: volunteers see it from 1 December to 7 January, every year, with that year's numbers. It no longer needs to be switched off by hand, and the public links close with it.
+- The video's year turns over by itself, and so do its wishes.
+- The dashboard wishes «Καλές γιορτές και καλή χρονιά» with the coming year under the large logo, while the decorations are on, from 1 December to 7 January. It replaces the small wish of the snowy theme and shows with every theme.
+
+### v3.560.0 - 2026-12-23
 - Feature: «Αποτύπωμα 2026», a video with music for every rescuer: their hours, missions, nights and trainings, the team's totals, a thank you and wishes for 2027, with the team's own photos. It appears as a popup after login and as a card on the dashboard. Trainees, external guests and mission visitors do not get it.
 - It can be shared to Facebook, WhatsApp, Viber or any app on the phone. The volunteer makes a public link themselves and can delete it. The public copy carries no GPS tracks and only rough places.
 - It is off until an administrator switches it on in «Ρυθμίσεις» → «Αποτύπωμα 2026», which also has a preview and a switch that stops all public links.

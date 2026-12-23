@@ -10,14 +10,16 @@ if (!defined('VOLUNTEEROPS')) {
 }
 
 $fpBase = rtrim(BASE_URL, '/');
-$fpShare = footprintSharingEnabled() ? footprintShareTokenOf((int) getCurrentUserId(), FOOTPRINT_YEAR) : null;
+$fpYear = footprintYear();
+$fpSharing = footprintSharingEnabled() && festiveInSeason(new DateTimeImmutable());
+$fpShare = $fpSharing ? footprintShareTokenOf((int) getCurrentUserId(), $fpYear) : null;
 $fpConfig = [
     'assets'   => $fpBase . '/assets',
     'version'  => APP_VERSION,
     'music'    => $fpBase . '/assets/audio/mission-video/10-inspiring-journey.mp3',
     'api'      => $fpBase . '/footprint-api.php',
     'csrf'     => csrfToken(),
-    'sharing'  => footprintSharingEnabled(),
+    'sharing'  => $fpSharing,
     'shareUrl' => $fpShare ? $fpBase . '/footprint-share.php?t=' . $fpShare : null,
 ];
 ?>
@@ -27,14 +29,14 @@ $fpConfig = [
 <div class="fp-card mb-4" id="fp-card">
     <canvas data-fp-play aria-hidden="true"></canvas>
     <div class="fp-card-text">
-        <h5>Το αποτύπωμά σου <?= FOOTPRINT_YEAR ?></h5>
+        <h5>Το αποτύπωμά σου <?= $fpYear ?></h5>
         <p data-fp-summary>Η χρονιά σου σε ένα βίντεο, με μουσική.</p>
         <button type="button" class="btn btn-light btn-sm fw-bold" data-fp-play>▶ Δες το βίντεο</button>
     </div>
 </div>
 
 <?php if ($footprintPopup): ?>
-<div class="modal fade" id="fp-modal" tabindex="-1" aria-label="Το αποτύπωμά σου <?= FOOTPRINT_YEAR ?>" aria-hidden="true">
+<div class="modal fade" id="fp-modal" tabindex="-1" aria-label="Το αποτύπωμά σου <?= $fpYear ?>" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <canvas aria-hidden="true"></canvas>

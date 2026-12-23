@@ -2290,9 +2290,16 @@ if (isLoggedIn()) {
         
         <!-- Page Content -->
         <div class="content-wrapper">
+            <?php
+            $fxWishYear = festiveWishYear($festiveTheme, $currentPage, new DateTimeImmutable());
+            $fxWish = $fxWishYear ? '<div class="fx-wish">' . h(t('gui.festive_wish', ['year' => $fxWishYear])) . '</div>' : '';
+            ?>
             <?php if ($currentPage !== 'war-room' && !empty($appLogo) && file_exists(__DIR__ . '/../uploads/logos/' . $appLogo)): ?>
-                <div class="app-content-logo text-center mb-4<?= festiveBannerClass($festiveTheme, festiveBannerSetting()) ?>" style="padding: 2rem 0;">
+                <div class="app-content-logo text-center mb-4<?= festiveBannerClass($festiveTheme, festiveBannerSetting()) ?><?= $fxWish !== '' ? ' fx-has-wish' : '' ?>" style="padding: 2rem 0;">
                     <img src="uploads/logos/<?= h($appLogo) ?>" alt="<?= h($appName) ?>" style="max-width: 200px; max-height: 150px; width: auto; height: auto; border-radius: 12px; box-shadow: 0 8px 16px rgba(0,0,0,0.15);">
+                    <?= $fxWish ?>
                 </div>
+            <?php elseif ($fxWish !== ''): ?>
+                <div class="text-center mb-3"><?= $fxWish ?></div>
             <?php endif; ?>
             <?php displayFlash(); ?>

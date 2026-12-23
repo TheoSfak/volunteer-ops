@@ -155,7 +155,21 @@ html.fx-theme-snowy:not(.fx-off) .dash-hero::after {
 @media (max-width: 575.98px) {
     html.fx-theme-snowy:not(.fx-off) .dash-hero::after { width: 90px; height: 58px; }
 }
-.fx-wish { font-size: .8rem; font-weight: 700; color: #fde68a; margin: .15rem 0; }
+/* The wish under the large logo. Its own ground, so it reads over any picture. */
+.fx-wish {
+    display: inline-block;
+    max-width: calc(100% - 1rem);
+    margin-top: .75rem;
+    padding: .4rem 1.4rem;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #9f1d2c, #5c1020);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .28), inset 0 0 0 1px rgba(253, 230, 138, .6);
+    color: #fde68a;
+    font-size: clamp(.95rem, 1.4vw, 1.3rem);
+    font-weight: 800;
+    line-height: 1.4;
+    text-align: center;
+}
 
 /* ---- a Christmas picture behind the large logo, if the admin picked one ---- */
 /* Full width of the content column: the negative margins undo its padding. */
@@ -193,6 +207,8 @@ html.fx-theme-snowy:not(.fx-off) .dash-hero::after {
         background-image: url(../images/festive/bg-village.jpg);
         background-position: center 60%;
     }
+    html.fx:not(.fx-off) .app-content-logo.fx-banner.fx-has-wish { flex-direction: column; gap: .6rem; }
+    html.fx:not(.fx-off) .app-content-logo.fx-banner .fx-wish { margin-top: 0; }
     /* A logo with a transparent background still reads on a dark picture. */
     html.fx:not(.fx-off) .app-content-logo.fx-banner img {
         background: #fff;

@@ -1052,8 +1052,8 @@ if (isPost()) {
             }
         }
         clearSettingsCache();
-        logAudit('update_settings', 'settings', null, 'Αποτύπωμα ' . FOOTPRINT_YEAR);
-        setFlash('success', 'Το Αποτύπωμα ' . FOOTPRINT_YEAR . ' αποθηκεύτηκε.');
+        logAudit('update_settings', 'settings', null, 'Αποτύπωμα ' . footprintYear());
+        setFlash('success', 'Το Αποτύπωμα ' . footprintYear() . ' αποθηκεύτηκε.');
         redirect('settings.php?tab=footprint');
 
     } elseif ($action === 'save_festive') {
@@ -1607,7 +1607,7 @@ $settingsNav = [
         ['tab' => 'notifications', 'icon' => 'bi-bell',               'label' => 'Ειδοποιήσεις',      'hint' => 'Τι στέλνεται και πού'],
         ['tab' => 'menu',          'icon' => 'bi-palette',            'label' => 'Πλαϊνό Μενού',      'hint' => 'Χρώματα και άνοιγμα ενοτήτων'],
         ['tab' => 'festive',       'icon' => 'bi-gift',               'label' => 'Γιορτινός Στολισμός', 'hint' => 'Χριστούγεννα: ποιος και πότε'],
-        ['tab' => 'footprint',     'icon' => 'bi-film',               'label' => 'Αποτύπωμα ' . FOOTPRINT_YEAR, 'hint' => 'Το βίντεο της χρονιάς'],
+        ['tab' => 'footprint',     'icon' => 'bi-film',               'label' => 'Αποτύπωμα ' . footprintYear(), 'hint' => 'Το βίντεο της χρονιάς'],
     ],
     'Επικοινωνία' => [
         ['tab' => 'smtp',      'icon' => 'bi-envelope',           'label' => 'SMTP Email',     'hint' => 'Διακομιστής αποστολής'],
@@ -3100,24 +3100,32 @@ $settingsHref = fn(array $i) => $i['url'] ?? ('settings.php?tab=' . $i['tab']);
 <!-- Footprint Video Tab -->
 <?php if ($activeTab === 'footprint'): ?>
 <?php
+$fpYear = footprintYear();
+[$fpFrom, $fpTo] = festiveSeasonDates(new DateTimeImmutable());
 $fpState = dbFetchOne(
-    'SELECT COUNT(watched_at) AS watched FROM footprint_state WHERE `year` = ?', [FOOTPRINT_YEAR]
+    'SELECT COUNT(watched_at) AS watched FROM footprint_state WHERE `year` = ?', [$fpYear]
 );
-$fpShares = (int) dbFetchValue('SELECT COUNT(*) FROM footprint_shares WHERE `year` = ?', [FOOTPRINT_YEAR]);
+$fpShares = (int) dbFetchValue('SELECT COUNT(*) FROM footprint_shares WHERE `year` = ?', [$fpYear]);
 ?>
 <form method="post">
     <?= csrfField() ?>
     <input type="hidden" name="action" value="save_footprint">
     <div class="card">
         <div class="card-header">
-            <h5 class="mb-0"><i class="bi bi-film me-1"></i>Αποτύπωμα <?= FOOTPRINT_YEAR ?></h5>
+            <h5 class="mb-0"><i class="bi bi-film me-1"></i>Αποτύπωμα <?= $fpYear ?></h5>
         </div>
         <div class="card-body">
             <p class="text-muted">
                 Βίντεο με μουσική για κάθε διασώστη: οι ώρες, οι αποστολές και οι εκπαιδεύσεις του,
-                τα σύνολα της ομάδας, ευχαριστώ και ευχές για το <?= FOOTPRINT_YEAR + 1 ?>.
+                τα σύνολα της ομάδας, ευχαριστώ και ευχές για το <?= $fpYear + 1 ?>.
                 Δεν το βλέπουν εκπαιδευόμενοι, εξωτερικοί ή επισκέπτες αποστολών.
             </p>
+            <div class="alert alert-info small">
+                <i class="bi bi-calendar-event me-1"></i>
+                Οι εθελοντές το βλέπουν μόνο στις γιορτές: από <strong><?= h($fpFrom) ?></strong> έως και <strong><?= h($fpTo) ?></strong>.
+                Μετά φεύγει μόνο του, μαζί με τους δημόσιους συνδέσμους, και ξαναβγαίνει τον επόμενο Δεκέμβριο με τα στοιχεία της νέας χρονιάς.
+                <span class="d-block mt-1">Σήμερα: <strong><?= festiveInSeason(new DateTimeImmutable()) ? 'μέσα στην περίοδο' : 'εκτός περιόδου' ?></strong>.</span>
+            </div>
             <div class="form-check form-switch mb-3">
                 <input class="form-check-input" type="checkbox" id="fpEnabled" name="footprint_enabled" <?= footprintEnabled() ? 'checked' : '' ?>>
                 <label class="form-check-label" for="fpEnabled">
@@ -3164,7 +3172,7 @@ $fxModeOptions = [
 $fxThemeHints = [
     'santa'  => 'Έλατο στα πλαϊνά, χιόνι, και ο Άγιος Βασίλης που χαιρετάει στον Πίνακα Ελέγχου, μία φορά σε κάθε σύνδεση.',
     'lights' => 'Η πιο διακριτική: φωτάκια στην κορυφή της σελίδας και αραιό χιόνι.',
-    'snowy'  => 'Κόκκινο-πράσινο, χιόνι πάνω στο μενού και στην καλημέρα, κλαδί με μπάλες και μια ευχή.',
+    'snowy'  => 'Κόκκινο-πράσινο, χιόνι πάνω στο μενού και στην καλημέρα, και κλαδί με μπάλες.',
 ];
 ?>
 <form method="post">
@@ -3186,6 +3194,11 @@ $fxThemeHints = [
                 </label>
             </div>
             <?php endforeach; ?>
+            <p class="small text-muted mt-3 mb-0">
+                Από 1/12 έως 7/1, όσο ο στολισμός είναι αναμμένος, ο Πίνακας Ελέγχου γράφει κάτω από το λογότυπο
+                «<?= h(t('gui.festive_wish', ['year' => festiveNewYear(new DateTimeImmutable())])) ?>».
+                Η χρονιά αλλάζει μόνη της.
+            </p>
         </div>
     </div>
 
