@@ -233,4 +233,29 @@ final class MobilizationTest extends TestCase
         $this->assertArrayNotHasKey($this->userId, $log['notify']);
         $this->assertArrayHasKey($other, $log['notify']);
     }
+
+    public function testOpeningTheAnswerPageSavesNothing(): void
+    {
+        $id = mobilizationCreate('Ελάτε', $this->userId);
+        $token = $this->row($id, $this->userId)['token'];
+
+        $this->assertSame('form', mobilizationHandleAnswerRequest('GET', $token, 'yes')['state']);
+        $this->assertNull($this->row($id, $this->userId)['answer']);
+    }
+
+    public function testPostingSavesAndAClosedCallOutDoesNot(): void
+    {
+        $id = mobilizationCreate('Ελάτε', $this->userId);
+        $token = $this->row($id, $this->userId)['token'];
+
+        $this->assertSame('saved', mobilizationHandleAnswerRequest('POST', $token, 'yes')['state']);
+        mobilizationClose($id, $this->userId);
+        $this->assertSame('closed', mobilizationHandleAnswerRequest('POST', $token, 'no')['state']);
+        $this->assertSame('yes', $this->row($id, $this->userId)['answer']);
+    }
+
+    public function testAnUnknownTokenIsInvalid(): void
+    {
+        $this->assertSame('invalid', mobilizationHandleAnswerRequest('POST', str_repeat('a', 48), 'yes')['state']);
+    }
 }

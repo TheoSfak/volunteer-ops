@@ -256,3 +256,18 @@ function mobilizationSend(int $broadcastId, array $transports, bool $useTelegram
 
     return $sent;
 }
+
+/** Only a POST saves: mail scanners open every link they see. */
+function mobilizationHandleAnswerRequest(string $method, string $token, string $answer): array {
+    $row = mobilizationFindByToken($token);
+    if (!$row) return ['state' => 'invalid', 'row' => null];
+
+    $saved = false;
+    if ($method === 'POST') {
+        $saved = mobilizationAnswer((int) $row['id'], $answer) === 'saved';
+        $row = mobilizationFindByToken($token);
+    }
+    $state = $saved ? 'saved' : ((int) $row['is_open'] ? 'form' : 'closed');
+
+    return ['state' => $state, 'row' => $row];
+}
