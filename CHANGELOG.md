@@ -2,7 +2,12 @@
 
 All notable changes to VolunteerOps.
 
-### v3.556.0 - 2026-12-23 (Latest)
+### v3.557.0 - 2026-12-23 (Latest)
+- Feature: «Άμεση Κινητοποίηση» now asks for an answer. Volunteers tap Έρχομαι, Έρχομαι σε 1 ώρα or Δεν μπορώ, and the page shows the counts, names and phone numbers as answers arrive, with a reminder button for those who have not answered.
+- It now reaches every active volunteer: Telegram with buttons, and notification plus email for those without Telegram.
+- A Telegram link is now removed only when the bot is blocked or the chat no longer exists.
+
+### v3.556.0 - 2026-12-23
 - Feature: a Christmas picture behind the large logo, picked in Settings → «Γιορτινός Στολισμός»: warm lights, a snowy forest or a village at night. It starts as «Καμία εικόνα» and follows the same season, excluded screens and per-device switch as the other decorations.
 
 ### v3.555.0 - 2026-12-23
