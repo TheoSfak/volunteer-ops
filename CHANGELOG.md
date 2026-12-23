@@ -2,7 +2,12 @@
 
 All notable changes to VolunteerOps.
 
-### v3.559.0 - 2026-12-23 (Latest)
+### v3.560.0 - 2026-12-23 (Latest)
+- Feature: «Αποτύπωμα 2026», a video with music for every rescuer: their hours, missions, nights and trainings, the team's totals, a thank you and wishes for 2027, with the team's own photos. It appears as a popup after login and as a card on the dashboard. Trainees, external guests and mission visitors do not get it.
+- It can be shared to Facebook, WhatsApp, Viber or any app on the phone. The volunteer makes a public link themselves and can delete it. The public copy carries no GPS tracks and only rough places.
+- It is off until an administrator switches it on in «Ρυθμίσεις» → «Αποτύπωμα 2026», which also has a preview and a switch that stops all public links.
+
+### v3.559.0 - 2026-12-23
 - A damaged or missing item on return no longer puts the vehicle into maintenance. The vehicle stays available, and a maintenance job is opened by hand when one is needed. Vehicles already in maintenance stay there until their job is closed.
 - Feature: «Παραλαβή» lists what the last return reported damaged or missing, with the notes, and fills those rows in. «Επιστροφή» starts from what was recorded at pickup, so an item stays reported until it is marked «Εντάξει».
 - The vehicle's «Ημερολόγιο Οχήματος» shows the note next to each damaged or missing item.

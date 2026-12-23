@@ -6,6 +6,7 @@
 require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/includes/subscription-iris.php';
 require_once __DIR__ . '/includes/shift-swap-functions.php';
+require_once __DIR__ . '/includes/footprint.php';
 requireLogin();
 
 $pageTitle = 'Πίνακας Ελέγχου';
@@ -1432,6 +1433,21 @@ $swapAwaitingMe = isAdmin()
     </div>
 </div>
 <?php endif; ?>
+
+<?php
+// Αποτύπωμα της χρονιάς: για διασώστες, όταν το ανοίξει ο διαχειριστής, ο οποίος
+// μπορεί να το δει από πριν με ?footprint_preview=1.
+$footprintPreview = get('footprint_preview') === '1' && isSystemAdmin();
+if ($footprintPreview || (footprintEnabled() && footprintEligible($user))) {
+    // Never on top of another popup; the claim counts only when it is shown.
+    $footprintPopup = $footprintPreview || (
+        empty($pendingAnnouncements)
+        && empty($_SESSION['open_iris_renewal_modal'])
+        && footprintClaimPopup((int) $user['id'], FOOTPRINT_YEAR, $_SESSION)
+    );
+    include __DIR__ . '/includes/footprint-dashboard.php';
+}
+?>
 
 <?php if (!isAdmin()): ?>
     <?php $dashboardSubscriptionDays = $dashboardSubscription ? (int)floor((strtotime($dashboardSubscription['expiry_date']) - strtotime(date('Y-m-d'))) / 86400) : null; $dashboardSubscriptionColor = $dashboardSubscriptionDays === null ? 'secondary' : ($dashboardSubscriptionDays < 0 ? 'danger' : ($dashboardSubscriptionDays <= 7 ? 'danger' : ($dashboardSubscriptionDays <= 30 ? 'warning' : ($dashboardSubscriptionDays <= 90 ? 'info' : 'success')))); ?>

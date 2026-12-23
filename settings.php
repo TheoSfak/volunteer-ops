@@ -7,6 +7,7 @@ require_once __DIR__ . '/bootstrap.php';
 require_once __DIR__ . '/includes/sidebar-theme.php';
 require_once __DIR__ . '/includes/clock-place.php';
 require_once __DIR__ . '/includes/festive.php';
+require_once __DIR__ . '/includes/footprint.php';
 require_once __DIR__ . '/includes/osm-bulk.php';
 requireLogin();
 requireRole([ROLE_SYSTEM_ADMIN]);
@@ -1036,6 +1037,25 @@ if (isPost()) {
         setFlash('success', $flashMessage);
         redirect('settings.php?tab=menu');
 
+    } elseif ($action === 'save_footprint') {
+        $toStore = [
+            'footprint_enabled' => isset($_POST['footprint_enabled']) ? '1' : '0',
+            'footprint_sharing' => isset($_POST['footprint_sharing']) ? '1' : '0',
+            'footprint_org'     => mb_substr(trim((string) post('footprint_org', '')), 0, 60),
+        ];
+        foreach ($toStore as $key => $value) {
+            $exists = dbFetchValue("SELECT COUNT(*) FROM settings WHERE setting_key = ?", [$key]);
+            if ($exists) {
+                dbExecute("UPDATE settings SET setting_value = ?, updated_at = NOW() WHERE setting_key = ?", [$value, $key]);
+            } else {
+                dbInsert("INSERT INTO settings (setting_key, setting_value, created_at, updated_at) VALUES (?, ?, NOW(), NOW())", [$key, $value]);
+            }
+        }
+        clearSettingsCache();
+        logAudit('update_settings', 'settings', null, 'Αποτύπωμα ' . FOOTPRINT_YEAR);
+        setFlash('success', 'Το Αποτύπωμα ' . FOOTPRINT_YEAR . ' αποθηκεύτηκε.');
+        redirect('settings.php?tab=footprint');
+
     } elseif ($action === 'save_festive') {
         $mode = post('festive_mode', 'auto');
         $theme = post('festive_theme', 'santa');
@@ -1577,7 +1597,7 @@ include __DIR__ . '/includes/header.php';
 
 <!-- Tabs -->
 <?php
-// The 14 settings sections, grouped. One source for both the landing grid and
+// The 15 settings sections, grouped. One source for both the landing grid and
 // the sidebar, so the two can never disagree about what exists. 'danger' marks
 // the destructive one so it can be visually separated in both places.
 $settingsNav = [
@@ -1587,6 +1607,7 @@ $settingsNav = [
         ['tab' => 'notifications', 'icon' => 'bi-bell',               'label' => 'Ειδοποιήσεις',      'hint' => 'Τι στέλνεται και πού'],
         ['tab' => 'menu',          'icon' => 'bi-palette',            'label' => 'Πλαϊνό Μενού',      'hint' => 'Χρώματα και άνοιγμα ενοτήτων'],
         ['tab' => 'festive',       'icon' => 'bi-gift',               'label' => 'Γιορτινός Στολισμός', 'hint' => 'Χριστούγεννα: ποιος και πότε'],
+        ['tab' => 'footprint',     'icon' => 'bi-film',               'label' => 'Αποτύπωμα ' . FOOTPRINT_YEAR, 'hint' => 'Το βίντεο της χρονιάς'],
     ],
     'Επικοινωνία' => [
         ['tab' => 'smtp',      'icon' => 'bi-envelope',           'label' => 'SMTP Email',     'hint' => 'Διακομιστής αποστολής'],
@@ -3071,6 +3092,59 @@ $settingsHref = fn(array $i) => $i['url'] ?? ('settings.php?tab=' . $i['tab']);
             <button type="submit" class="btn btn-primary">
                 <i class="bi bi-check-lg me-1"></i>Αποθήκευση Ρυθμίσεων
             </button>
+        </div>
+    </div>
+</form>
+<?php endif; ?>
+
+<!-- Footprint Video Tab -->
+<?php if ($activeTab === 'footprint'): ?>
+<?php
+$fpState = dbFetchOne(
+    'SELECT COUNT(watched_at) AS watched FROM footprint_state WHERE `year` = ?', [FOOTPRINT_YEAR]
+);
+$fpShares = (int) dbFetchValue('SELECT COUNT(*) FROM footprint_shares WHERE `year` = ?', [FOOTPRINT_YEAR]);
+?>
+<form method="post">
+    <?= csrfField() ?>
+    <input type="hidden" name="action" value="save_footprint">
+    <div class="card">
+        <div class="card-header">
+            <h5 class="mb-0"><i class="bi bi-film me-1"></i>Αποτύπωμα <?= FOOTPRINT_YEAR ?></h5>
+        </div>
+        <div class="card-body">
+            <p class="text-muted">
+                Βίντεο με μουσική για κάθε διασώστη: οι ώρες, οι αποστολές και οι εκπαιδεύσεις του,
+                τα σύνολα της ομάδας, ευχαριστώ και ευχές για το <?= FOOTPRINT_YEAR + 1 ?>.
+                Δεν το βλέπουν εκπαιδευόμενοι, εξωτερικοί ή επισκέπτες αποστολών.
+            </p>
+            <div class="form-check form-switch mb-3">
+                <input class="form-check-input" type="checkbox" id="fpEnabled" name="footprint_enabled" <?= footprintEnabled() ? 'checked' : '' ?>>
+                <label class="form-check-label" for="fpEnabled">
+                    <span class="fw-semibold">Να εμφανίζεται στους εθελοντές</span>
+                    <span class="d-block small text-muted">Popup μετά τη σύνδεση (έως 3 φορές, ώσπου να το δουν) και κάρτα στον Πίνακα Ελέγχου.</span>
+                </label>
+            </div>
+            <div class="form-check form-switch mb-3">
+                <input class="form-check-input" type="checkbox" id="fpSharing" name="footprint_sharing" <?= footprintSharingEnabled() ? 'checked' : '' ?>>
+                <label class="form-check-label" for="fpSharing">
+                    <span class="fw-semibold">Κοινοποίηση στα social</span>
+                    <span class="d-block small text-muted">
+                        Ο εθελοντής φτιάχνει, αν θέλει, δημόσιο σύνδεσμο για Facebook, Viber κ.λπ. Ο σύνδεσμος δείχνει το
+                        μικρό του όνομα, τους αριθμούς του και τα σύνολα της ομάδας. Κλείνοντας τον διακόπτη σταματούν όλοι οι σύνδεσμοι.
+                    </span>
+                </label>
+            </div>
+            <div class="mb-3" style="max-width: 360px;">
+                <label class="form-label fw-semibold" for="fpOrg">Όνομα ομάδας στο βίντεο</label>
+                <input class="form-control" id="fpOrg" name="footprint_org" maxlength="60" value="<?= h(footprintOrgName()) ?>">
+            </div>
+            <p class="small text-muted">
+                Το έχουν δει <strong><?= (int) ($fpState['watched'] ?? 0) ?></strong> ·
+                δημόσιοι σύνδεσμοι: <strong><?= $fpShares ?></strong>
+            </p>
+            <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Αποθήκευση</button>
+            <a href="dashboard.php?footprint_preview=1" class="btn btn-outline-secondary ms-2"><i class="bi bi-play-circle me-1"></i>Προεπισκόπηση</a>
         </div>
     </div>
 </form>

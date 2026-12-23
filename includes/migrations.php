@@ -9083,6 +9083,32 @@ body{margin:0;padding:0;background:#0d1117;font-family:"Segoe UI",Roboto,"Helvet
             },
         ],
 
+        [
+            'version'     => 240,
+            'description' => 'Footprint video: popup state and public share links.',
+            'up' => function () {
+                dbExecute("CREATE TABLE IF NOT EXISTS `footprint_state` (
+                        `user_id` INT UNSIGNED NOT NULL,
+                        `year` SMALLINT UNSIGNED NOT NULL,
+                        `popup_count` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+                        `watched_at` DATETIME NULL,
+                        PRIMARY KEY (`user_id`, `year`),
+                        FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+                dbExecute("CREATE TABLE IF NOT EXISTS `footprint_shares` (
+                        `user_id` INT UNSIGNED NOT NULL,
+                        `year` SMALLINT UNSIGNED NOT NULL,
+                        `token` CHAR(32) NOT NULL,
+                        `data` MEDIUMTEXT NOT NULL,
+                        `image` MEDIUMBLOB NULL,
+                        `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        PRIMARY KEY (`user_id`, `year`),
+                        UNIQUE KEY `uq_footprint_token` (`token`),
+                        FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+            },
+        ],
+
     ];
     // ────────────────────────────────────────────────────────────────────────
 

@@ -4053,4 +4053,26 @@ INSERT IGNORE INTO `finance_categories` (`name`, `direction`, `sort_order`) VALU
 ('Συνδρομές μελών', 'IN', 1), ('Δωρεές', 'IN', 2), ('Χορηγίες', 'IN', 3), ('Επιχορηγήσεις', 'IN', 4), ('Λοιπά έσοδα', 'IN', 5);
 
 
+-- Footprint video (migration 240)
+CREATE TABLE IF NOT EXISTS `footprint_state` (
+    `user_id` INT UNSIGNED NOT NULL,
+    `year` SMALLINT UNSIGNED NOT NULL,
+    `popup_count` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+    `watched_at` DATETIME NULL,
+    PRIMARY KEY (`user_id`, `year`),
+    FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `footprint_shares` (
+    `user_id` INT UNSIGNED NOT NULL,
+    `year` SMALLINT UNSIGNED NOT NULL,
+    `token` CHAR(32) NOT NULL,
+    `data` MEDIUMTEXT NOT NULL,
+    `image` MEDIUMBLOB NULL,
+    `created_at` TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`user_id`, `year`),
+    UNIQUE KEY `uq_footprint_token` (`token`),
+    FOREIGN KEY (`user_id`) REFERENCES `users`(`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;
