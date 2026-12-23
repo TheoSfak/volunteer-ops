@@ -251,8 +251,9 @@ function openHandover(int $vehicleId, ?int $shiftId, int $userId, ?float $km, ?i
 
 /**
  * Check a vehicle back in: closes its open handover.
- * Any checkin tick other than 'ok' moves the vehicle into maintenance - a
- * handover is precisely where damage from use actually gets noticed.
+ * A tick other than 'ok' is recorded and reported back as 'flagged', but never
+ * changes the vehicle's status: a missing banner must not ground a vehicle.
+ * Command staff open a maintenance record by hand when it really should be.
  * @return array{success:bool, error?:string, flagged?:bool}
  */
 function closeHandover(int $vehicleId, int $userId, ?float $km, ?int $fuelLevel, string $notes, array $checks): array {
@@ -273,25 +274,7 @@ function closeHandover(int $vehicleId, int $userId, ?float $km, ?int $fuelLevel,
         dbExecute("UPDATE vehicles SET odometer_value = ? WHERE id = ?", [$km, $vehicleId]);
     }
 
-    $flaggedLabels = [];
-    foreach ($checks as $itemId => $check) {
-        if (($check['status'] ?? 'ok') !== 'ok') {
-            $item = dbFetchOne("SELECT label FROM vehicle_checklist_items WHERE id = ?", [(int) $itemId]);
-            $flaggedLabels[] = ($item['label'] ?? ('#' . $itemId)) . ' (' . (getChecklistStatuses()[$check['status']] ?? $check['status']) . ')';
-        }
-    }
-    $flagged = !empty($flaggedLabels);
-    if ($flagged) {
-        openMaintenance(
-            $vehicleId,
-            'repair',
-            'Βλάβη/έλλειψη στο checklist επιστροφής: ' . implode(', ', $flaggedLabels),
-            null,
-            null,
-            $km,
-            $userId
-        );
-    }
+    $flagged = !empty(array_filter($checks, fn($check) => ($check['status'] ?? 'ok') !== 'ok'));
 
     return ['success' => true, 'flagged' => $flagged];
 }
@@ -339,7 +322,7 @@ function getVehicleMaintenanceHistory(int $vehicleId): array {
 /**
  * Open a maintenance record. Moves the vehicle to status='maintenance',
  * unless it is already 'out_of_service' - that is a deliberate retirement,
- * never silently reversed by a maintenance ticket, automatic or not.
+ * never silently reversed by a maintenance ticket.
  */
 function openMaintenance(int $vehicleId, string $type, string $description, ?float $cost, ?string $workshop, ?float $odometer, ?int $userId): array {
     if (!array_key_exists($type, getMaintenanceTypes())) {

@@ -2,8 +2,8 @@
 /**
  * VolunteerOps - Vehicle Handover (Checkout / Check-in)
  * Takes a vehicle out (odometer, fuel level, equipment checklist) and
- * checks it back in the same way. A checkin tick other than "ok" moves the
- * vehicle into maintenance - see includes/fleet-functions.php closeHandover().
+ * checks it back in the same way. A checkin tick other than "ok" is recorded
+ * in the vehicle's log and leaves the vehicle available.
  */
 
 require_once __DIR__ . '/bootstrap.php';
@@ -62,9 +62,11 @@ if (isPost()) {
         $result = closeHandover($vehicleId, getCurrentUser()['id'], $km, $fuelLevel, $notes, $checks);
         if ($result['success']) {
             logAudit('vehicle_handover_checkin', 'vehicles', $vehicleId);
-            setFlash('success', $result['flagged']
-                ? 'Η επιστροφή καταγράφηκε. Το όχημα μπήκε σε συντήρηση λόγω φθοράς/έλλειψης στο checklist.'
-                : 'Η επιστροφή του οχήματος «' . $vehicle['label'] . '» καταγράφηκε.');
+            if ($result['flagged']) {
+                setFlash('warning', 'Η επιστροφή του οχήματος «' . $vehicle['label'] . '» καταγράφηκε με φθορές ή ελλείψεις. Θα τις βρείτε στο ημερολόγιο του οχήματος· το όχημα παραμένει διαθέσιμο.');
+            } else {
+                setFlash('success', 'Η επιστροφή του οχήματος «' . $vehicle['label'] . '» καταγράφηκε.');
+            }
         } else {
             setFlash('error', $result['error']);
         }
@@ -170,7 +172,7 @@ include __DIR__ . '/includes/header.php';
                                     <?php endforeach; ?>
                                 </tbody>
                             </table>
-                            <small class="text-muted">Μια φθορά ή έλλειψη εδώ βάζει αυτόματα το όχημα σε συντήρηση.</small>
+                            <small class="text-muted">Φθορές και ελλείψεις καταγράφονται στο ημερολόγιο του οχήματος. Το όχημα παραμένει διαθέσιμο.</small>
                         </div>
                         <?php endif; ?>
 

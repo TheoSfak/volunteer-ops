@@ -8,10 +8,9 @@ use PHPUnit\Framework\TestCase;
  * Fleet management, M3 (v3.484.0): refuelling and the maintenance cost log,
  * in includes/fleet-functions.php. Opening a maintenance record moves a
  * vehicle to 'maintenance' (unless it is already 'out_of_service' - a
- * deliberate retirement no maintenance ticket, automatic or not, should
- * silently reverse); closing the LAST open one for that vehicle returns it
- * to 'available'. A handover checkin flagging damage (M2) must now open a
- * real vehicle_maintenance row rather than only flipping a status flag.
+ * deliberate retirement no maintenance ticket should silently reverse);
+ * closing the LAST open one for that vehicle returns it to 'available'.
+ * A handover checkin never opens a record by itself - see FleetHandoverTest.
  *
  * Requires includes/fleet-functions.php itself rather than leaning on
  * tests/bootstrap.php's preload list - see FleetVehicleAssignmentTest's
@@ -40,7 +39,6 @@ final class FleetMaintenanceTest extends TestCase
     protected function tearDown(): void
     {
         dbExecute("DELETE FROM vehicles WHERE plate_number LIKE 'TESTMX-%'");
-        dbExecute("DELETE FROM vehicle_checklist_items WHERE label LIKE 'TESTMX %'");
     }
 
     private function makeVehicle(string $plate, string $status = 'available'): int
@@ -132,19 +130,5 @@ final class FleetMaintenanceTest extends TestCase
         $this->assertSame(30.0, $summary['fuel_liters']);
         $this->assertSame(100.0, $summary['maintenance_cost']);
         $this->assertSame(145.0, $summary['total_cost']);
-    }
-
-    public function testADamagedHandoverCheckinOpensARealMaintenanceRecord(): void
-    {
-        $vehicleId = $this->makeVehicle('TESTMX-HANDOVER');
-        $itemId = (int) dbInsert("INSERT INTO vehicle_checklist_items (type, label) VALUES (NULL, 'TESTMX Item')");
-        openHandover($vehicleId, null, self::$userId, 1000.0, 80, '', [$itemId => ['status' => 'ok', 'note' => '']]);
-
-        closeHandover($vehicleId, self::$userId, 1050.0, 60, '', [$itemId => ['status' => 'missing', 'note' => 'λείπει']]);
-
-        $openRecords = getOpenMaintenanceRecords($vehicleId);
-        $this->assertCount(1, $openRecords, 'the flagged checkin opened a real maintenance ticket');
-        $this->assertStringContainsString('TESTMX Item', $openRecords[0]['description']);
-        $this->assertSame('maintenance', dbFetchValue("SELECT status FROM vehicles WHERE id = ?", [$vehicleId]));
     }
 }

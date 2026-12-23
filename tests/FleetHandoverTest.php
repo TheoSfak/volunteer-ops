@@ -7,8 +7,8 @@ use PHPUnit\Framework\TestCase;
 /**
  * Fleet management, M2 (v3.483.0): vehicle handover (checkout/check-in) and
  * its equipment checklist, in includes/fleet-functions.php. A checkin tick
- * other than 'ok' must move the vehicle into maintenance - that is the whole
- * point of checking the equipment both ways, not just logging kilometres.
+ * other than 'ok' is recorded on the handover but leaves the vehicle's status
+ * alone: a missing banner must not ground a vehicle.
  *
  * Requires includes/fleet-functions.php itself rather than leaning on
  * tests/bootstrap.php's preload list - see FleetVehicleAssignmentTest's
@@ -107,17 +107,29 @@ final class FleetHandoverTest extends TestCase
         $this->assertSame(1050.0, (float) dbFetchValue("SELECT odometer_value FROM vehicles WHERE id = ?", [$vehicleId]));
     }
 
-    public function testClosingAHandoverWithADamagedCheckMovesVehicleToMaintenance(): void
+    public function testDamagedOrMissingItemsAreRecordedButTheVehicleStaysAvailable(): void
     {
         $vehicleId = $this->makeVehicle('TESTHO-DAMAGE');
-        $itemId = $this->makeChecklistItem('TEST Item Damaged');
-        openHandover($vehicleId, null, self::$userId, 1000.0, 80, '', [$itemId => ['status' => 'ok', 'note' => '']]);
+        $lampId = $this->makeChecklistItem('TEST Item Damaged');
+        $bannerId = $this->makeChecklistItem('TEST Item Missing');
+        $open = openHandover($vehicleId, null, self::$userId, 1000.0, 80, '', []);
 
-        $result = closeHandover($vehicleId, self::$userId, 1050.0, 60, '', [$itemId => ['status' => 'damaged', 'note' => 'σπασμένο φανάρι']]);
+        $result = closeHandover($vehicleId, self::$userId, 1050.0, 60, '', [
+            $lampId  => ['status' => 'damaged', 'note' => 'σπασμένο φανάρι'],
+            $bannerId => ['status' => 'missing', 'note' => ''],
+        ]);
 
         $this->assertTrue($result['success']);
-        $this->assertTrue($result['flagged']);
-        $this->assertSame('maintenance', dbFetchValue("SELECT status FROM vehicles WHERE id = ?", [$vehicleId]));
+        $this->assertTrue($result['flagged'], 'the caller still learns something was wrong');
+        $this->assertSame('available', dbFetchValue("SELECT status FROM vehicles WHERE id = ?", [$vehicleId]));
+        $this->assertSame([], getOpenMaintenanceRecords($vehicleId), 'no maintenance job is opened on its own');
+
+        $checks = getHandoverChecks($open['handover_id']);
+        $this->assertSame('damaged', $checks[$lampId . ':checkin']['status']);
+        $this->assertSame('missing', $checks[$bannerId . ':checkin']['status']);
+
+        $next = openHandover($vehicleId, null, self::$userId, 1050.0, 60, '', []);
+        $this->assertTrue($next['success'], 'the vehicle can be taken out again straight away');
     }
 
     public function testClosingAHandoverNeverOverridesOutOfService(): void
