@@ -52,7 +52,7 @@ header('Cache-Control: no-store');
             <form method="post" action="mobilization-answer.php?t=<?= h($token) ?>" class="d-grid gap-3">
                 <?php foreach (MOBILIZATION_ANSWERS as $key => $label): ?>
                 <button type="submit" name="answer" value="<?= h($key) ?>"
-                        class="btn btn-lg btn-<?= $row['answer'] === $key ? '' : 'outline-' ?><?= $styles[$key] ?>"><?= h($label) ?></button>
+                        class="btn btn-lg btn-<?= $styles[$key] ?>"><?= $row['answer'] === $key ? '✓ ' : '' ?><?= h($label) ?></button>
                 <?php endforeach; ?>
             </form>
             <?php endif; ?>
