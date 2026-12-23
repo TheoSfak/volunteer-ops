@@ -2,7 +2,12 @@
 
 All notable changes to VolunteerOps.
 
-### v3.557.0 - 2026-12-23 (Latest)
+### v3.558.0 - 2026-12-23 (Latest)
+- Feature: newsletters can be deleted, including sent ones, one at a time or several together. Their send log and statistics go with them; unsubscribe links in emails already delivered keep working.
+- A newsletter that is still being sent cannot be deleted.
+- Fix: on a phone, the buttons of a draft newsletter stay inside its card.
+
+### v3.557.0 - 2026-12-23
 - Feature: «Άμεση Κινητοποίηση» now asks for an answer. Volunteers tap Έρχομαι, Έρχομαι σε 1 ώρα or Δεν μπορώ, and the page shows the counts, names and phone numbers as answers arrive, with a reminder button for those who have not answered.
 - It now reaches every active volunteer: Telegram with buttons, and notification plus email for those without Telegram.
 - A Telegram link is now removed only when the bot is blocked or the chat no longer exists.
