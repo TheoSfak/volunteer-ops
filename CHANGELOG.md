@@ -2,7 +2,12 @@
 
 All notable changes to VolunteerOps.
 
-### v3.558.0 - 2026-12-23 (Latest)
+### v3.559.0 - 2026-12-23 (Latest)
+- A damaged or missing item on return no longer puts the vehicle into maintenance. The vehicle stays available, and a maintenance job is opened by hand when one is needed. Vehicles already in maintenance stay there until their job is closed.
+- Feature: «Παραλαβή» lists what the last return reported damaged or missing, with the notes, and fills those rows in. «Επιστροφή» starts from what was recorded at pickup, so an item stays reported until it is marked «Εντάξει».
+- The vehicle's «Ημερολόγιο Οχήματος» shows the note next to each damaged or missing item.
+
+### v3.558.0 - 2026-12-23
 - Feature: newsletters can be deleted, including sent ones, one at a time or several together. Their send log and statistics go with them; unsubscribe links in emails already delivered keep working.
 - A newsletter that is still being sent cannot be deleted.
 - Fix: on a phone, the buttons of a draft newsletter stay inside its card.
