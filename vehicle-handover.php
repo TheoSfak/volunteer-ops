@@ -86,6 +86,9 @@ $selectedVehicle = $selectedVehicleId ? dbFetchOne("SELECT * FROM vehicles WHERE
 $selectedOpenHandover = $selectedVehicle ? getOpenHandover($selectedVehicle['id']) : null;
 $selectedChecklistItems = $selectedVehicle ? getChecklistItemsForType($selectedVehicle['type']) : [];
 $selectedExistingChecks = $selectedOpenHandover ? getHandoverChecks($selectedOpenHandover['id']) : [];
+// Shown to whoever takes the vehicle next, and pre-filled so it is not lost
+// by leaving the dropdowns on their default.
+$lastProblems = $selectedVehicle && !$selectedOpenHandover ? getLastReturnProblems($selectedVehicle['id']) : [];
 
 // Upcoming/current shifts, for the optional link on checkout
 $shiftsForPicker = dbFetchAll(
@@ -154,6 +157,7 @@ include __DIR__ . '/includes/header.php';
                                                     <span class="badge bg-<?= $outCheck['status'] === 'ok' ? 'success' : 'warning' ?>">
                                                         <?= h($checklistStatuses[$outCheck['status']] ?? $outCheck['status']) ?>
                                                     </span>
+                                                    <?php if ($outCheck['note']): ?><div class="text-muted small"><?= h($outCheck['note']) ?></div><?php endif; ?>
                                                 <?php else: ?>
                                                     <span class="text-muted">-</span>
                                                 <?php endif; ?>
@@ -161,12 +165,12 @@ include __DIR__ . '/includes/header.php';
                                             <td>
                                                 <select class="form-select form-select-sm" name="checks[<?= $ci['id'] ?>][status]">
                                                     <?php foreach ($checklistStatuses as $sk => $sl): ?>
-                                                        <option value="<?= $sk ?>" <?= $sk === 'ok' ? 'selected' : '' ?>><?= h($sl) ?></option>
+                                                        <option value="<?= $sk ?>" <?= $sk === ($outCheck['status'] ?? 'ok') ? 'selected' : '' ?>><?= h($sl) ?></option>
                                                     <?php endforeach; ?>
                                                 </select>
                                             </td>
                                             <td>
-                                                <input type="text" class="form-control form-control-sm" name="checks[<?= $ci['id'] ?>][note]">
+                                                <input type="text" class="form-control form-control-sm" name="checks[<?= $ci['id'] ?>][note]" maxlength="255" value="<?= h($outCheck['note'] ?? '') ?>">
                                             </td>
                                         </tr>
                                     <?php endforeach; ?>
@@ -229,24 +233,40 @@ include __DIR__ . '/includes/header.php';
                         </div>
                         <?php endif; ?>
 
+                        <?php if ($lastProblems): ?>
+                        <div class="alert alert-warning">
+                            <strong><i class="bi bi-exclamation-triangle me-1"></i>Από την τελευταία επιστροφή</strong>
+                            <ul class="mb-0 mt-1">
+                                <?php foreach ($lastProblems as $problem): ?>
+                                    <li>
+                                        <?= h($problem['item_label']) ?>: <?= h($checklistStatuses[$problem['status']] ?? $problem['status']) ?>
+                                        <?php if ($problem['note']): ?> — <?= h($problem['note']) ?><?php endif; ?>
+                                    </li>
+                                <?php endforeach; ?>
+                            </ul>
+                        </div>
+                        <?php endif; ?>
+
                         <?php if (!empty($selectedChecklistItems)): ?>
                         <div class="mb-3">
                             <label class="form-label">Checklist Εξοπλισμού</label>
                             <table class="table table-sm">
                                 <thead><tr><th>Στοιχείο</th><th>Κατάσταση</th><th>Σημείωση</th></tr></thead>
                                 <tbody>
-                                    <?php foreach ($selectedChecklistItems as $ci): ?>
+                                    <?php foreach ($selectedChecklistItems as $ci):
+                                        $last = $lastProblems[$ci['id']] ?? null;
+                                    ?>
                                         <tr>
                                             <td><?= h($ci['label']) ?></td>
                                             <td>
                                                 <select class="form-select form-select-sm" name="checks[<?= $ci['id'] ?>][status]">
                                                     <?php foreach ($checklistStatuses as $sk => $sl): ?>
-                                                        <option value="<?= $sk ?>" <?= $sk === 'ok' ? 'selected' : '' ?>><?= h($sl) ?></option>
+                                                        <option value="<?= $sk ?>" <?= $sk === ($last['status'] ?? 'ok') ? 'selected' : '' ?>><?= h($sl) ?></option>
                                                     <?php endforeach; ?>
                                                 </select>
                                             </td>
                                             <td>
-                                                <input type="text" class="form-control form-control-sm" name="checks[<?= $ci['id'] ?>][note]">
+                                                <input type="text" class="form-control form-control-sm" name="checks[<?= $ci['id'] ?>][note]" maxlength="255" value="<?= h($last['note'] ?? '') ?>">
                                             </td>
                                         </tr>
                                     <?php endforeach; ?>

@@ -279,8 +279,9 @@ include __DIR__ . '/includes/header.php';
                                     <?php if (!empty($flaggedChecks)): ?>
                                         <div class="mt-2">
                                             <?php foreach ($flaggedChecks as $fc): ?>
-                                                <span class="badge bg-danger me-1">
+                                                <span class="badge bg-danger text-wrap text-start me-1 mb-1">
                                                     <?= h($fc['item_label']) ?>: <?= h($checklistStatuses[$fc['status']] ?? $fc['status']) ?>
+                                                    <?php if ($fc['note']): ?> — <?= h($fc['note']) ?><?php endif; ?>
                                                 </span>
                                             <?php endforeach; ?>
                                         </div>

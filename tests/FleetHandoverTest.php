@@ -132,6 +132,40 @@ final class FleetHandoverTest extends TestCase
         $this->assertTrue($next['success'], 'the vehicle can be taken out again straight away');
     }
 
+    public function testLastReturnProblemsCarryTheItemStatusAndNote(): void
+    {
+        $vehicleId = $this->makeVehicle('TESTHO-LAST');
+        $lampId = $this->makeChecklistItem('TEST Lamp');
+        $bannerId = $this->makeChecklistItem('TEST Banner');
+        $this->assertSame([], getLastReturnProblems($vehicleId), 'nothing before the first return');
+
+        openHandover($vehicleId, null, self::$userId, 1000.0, 80, '', []);
+        closeHandover($vehicleId, self::$userId, 1050.0, 60, '', [
+            $lampId   => ['status' => 'ok', 'note' => ''],
+            $bannerId => ['status' => 'missing', 'note' => 'έμεινε στη βάση'],
+        ]);
+        openHandover($vehicleId, null, self::$userId, 1050.0, 60, '', []);
+
+        $problems = getLastReturnProblems($vehicleId);
+
+        $this->assertSame([$bannerId], array_keys($problems), 'still there while the vehicle is out again');
+        $this->assertSame('TEST Banner', $problems[$bannerId]['item_label']);
+        $this->assertSame('missing', $problems[$bannerId]['status']);
+        $this->assertSame('έμεινε στη βάση', $problems[$bannerId]['note']);
+    }
+
+    public function testALaterCleanReturnClearsTheProblems(): void
+    {
+        $vehicleId = $this->makeVehicle('TESTHO-CLEAR');
+        $itemId = $this->makeChecklistItem('TEST Stretcher');
+        openHandover($vehicleId, null, self::$userId, 1000.0, 80, '', []);
+        closeHandover($vehicleId, self::$userId, 1050.0, 60, '', [$itemId => ['status' => 'damaged', 'note' => '']]);
+        openHandover($vehicleId, null, self::$userId, 1050.0, 60, '', []);
+        closeHandover($vehicleId, self::$userId, 1080.0, 50, '', [$itemId => ['status' => 'ok', 'note' => '']]);
+
+        $this->assertSame([], getLastReturnProblems($vehicleId));
+    }
+
     public function testClosingAHandoverNeverOverridesOutOfService(): void
     {
         $vehicleId = $this->makeVehicle('TESTHO-OOS', 'car', 'out_of_service');

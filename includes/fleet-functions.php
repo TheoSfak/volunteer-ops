@@ -206,6 +206,26 @@ function getHandoverChecks(int $handoverId): array {
 }
 
 /**
+ * What the vehicle's last completed return left damaged or missing, keyed by
+ * checklist item id. Empty once a later return ticks everything 'ok'.
+ */
+function getLastReturnProblems(int $vehicleId): array {
+    $handoverId = (int) dbFetchValue(
+        "SELECT id FROM vehicle_handovers
+         WHERE vehicle_id = ? AND checkin_at IS NOT NULL
+         ORDER BY checkin_at DESC, id DESC LIMIT 1",
+        [$vehicleId]
+    );
+    $problems = [];
+    foreach (getHandoverChecks($handoverId) as $check) {
+        if ($check['stage'] === 'checkin' && $check['status'] !== 'ok') {
+            $problems[(int) $check['checklist_item_id']] = $check;
+        }
+    }
+    return $problems;
+}
+
+/**
  * Record one stage's checklist ticks for a handover.
  * $checks: [checklist_item_id => ['status' => 'ok'|'damaged'|'missing', 'note' => string]]
  */
