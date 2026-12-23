@@ -40,6 +40,35 @@ function festiveThemeSetting(): string
     return array_key_exists($theme, festiveThemes()) ? $theme : 'santa';
 }
 
+/** The picture behind the large logo: key => the name the admin sees. */
+function festiveBanners(): array
+{
+    return [
+        'none'    => 'Καμία εικόνα',
+        'lights'  => 'Ζεστά φωτάκια',
+        'forest'  => 'Χιονισμένο δάσος',
+        'village' => 'Χωριό τα Χριστούγεννα',
+    ];
+}
+
+function festiveBannerSetting(): string
+{
+    $banner = (string) getSetting('festive_banner', 'none');
+    return array_key_exists($banner, festiveBanners()) ? $banner : 'none';
+}
+
+/**
+ * Extra classes for the logo block. The picture is part of the decorations, so
+ * it shows only while a theme does: same season, same excluded screens.
+ */
+function festiveBannerClass(?string $theme, string $banner): string
+{
+    if ($theme === null || $banner === 'none' || !array_key_exists($banner, festiveBanners())) {
+        return '';
+    }
+    return ' fx-banner fx-banner-' . $banner;
+}
+
 /** 1 December to 7 January, both included. */
 function festiveInSeason(DateTimeInterface $now): bool
 {

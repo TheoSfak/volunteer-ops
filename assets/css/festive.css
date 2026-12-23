@@ -157,6 +157,55 @@ html.fx-theme-snowy:not(.fx-off) .dash-hero::after {
 }
 .fx-wish { font-size: .8rem; font-weight: 700; color: #fde68a; margin: .15rem 0; }
 
+/* ---- a Christmas picture behind the large logo, if the admin picked one ---- */
+/* Full width of the content column: the negative margins undo its padding. */
+@media screen {
+    html.fx:not(.fx-off) .app-content-logo.fx-banner {
+        position: relative;
+        isolation: isolate;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        height: clamp(214px, 18vw, 300px);
+        margin: -2rem -2rem 1.5rem;
+        padding: 0 !important;
+    }
+    html.fx:not(.fx-off) .app-content-logo.fx-banner::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        background-repeat: no-repeat;
+        background-size: cover;
+        /* Fades into the page, whatever colour is under it. */
+        -webkit-mask-image: linear-gradient(#000 80%, transparent);
+        mask-image: linear-gradient(#000 80%, transparent);
+    }
+    html.fx:not(.fx-off) .app-content-logo.fx-banner-lights::before {
+        background-image: url(../images/festive/bg-lights.jpg);
+        background-position: center top;
+    }
+    html.fx:not(.fx-off) .app-content-logo.fx-banner-forest::before {
+        background-image: url(../images/festive/bg-forest.jpg);
+        background-position: center 70%;
+    }
+    html.fx:not(.fx-off) .app-content-logo.fx-banner-village::before {
+        background-image: url(../images/festive/bg-village.jpg);
+        background-position: center 60%;
+    }
+    /* A logo with a transparent background still reads on a dark picture. */
+    html.fx:not(.fx-off) .app-content-logo.fx-banner img {
+        background: #fff;
+        padding: 6px;
+    }
+}
+@media screen and (max-width: 991.98px) {
+    html.fx:not(.fx-off) .app-content-logo.fx-banner { margin: -1rem -1rem 1rem; }
+}
+@media screen and (max-width: 767.98px) {
+    html.fx:not(.fx-off) .app-content-logo.fx-banner { height: 140px; }
+}
+
 /* ---- Santa looking out from the right edge ---- */
 .fx-santa {
     position: fixed;

@@ -1039,9 +1039,11 @@ if (isPost()) {
     } elseif ($action === 'save_festive') {
         $mode = post('festive_mode', 'auto');
         $theme = post('festive_theme', 'santa');
+        $banner = post('festive_banner', 'none');
         $toStore = [
             'festive_mode'  => in_array($mode, festiveModes(), true) ? $mode : 'auto',
             'festive_theme' => array_key_exists($theme, festiveThemes()) ? $theme : 'santa',
+            'festive_banner' => array_key_exists($banner, festiveBanners()) ? $banner : 'none',
         ];
         foreach ($toStore as $key => $value) {
             $exists = dbFetchValue("SELECT COUNT(*) FROM settings WHERE setting_key = ?", [$key]);
@@ -3079,6 +3081,7 @@ $settingsHref = fn(array $i) => $i['url'] ?? ('settings.php?tab=' . $i['tab']);
 <?php
 $fxMode = festiveModeSetting();
 $fxTheme = festiveThemeSetting();
+$fxBanner = festiveBannerSetting();
 $fxModeOptions = [
     'auto' => ['Αυτόματα στις γιορτές', 'Ανάβει την 1η Δεκεμβρίου και σβήνει μόνος του μετά τις 7 Ιανουαρίου.'],
     'on'   => ['Πάντα ανοιχτός', 'Μένει ώσπου να τον κλείσετε, όποια εποχή κι αν είναι.'],
@@ -3112,7 +3115,7 @@ $fxThemeHints = [
         </div>
     </div>
 
-    <div class="card">
+    <div class="card mb-4">
         <div class="card-header">
             <h5 class="mb-0"><i class="bi bi-gift me-1"></i>Ποιος στολισμός</h5>
         </div>
@@ -3124,6 +3127,31 @@ $fxThemeHints = [
                 <label class="form-check-label" for="fxTheme<?= h($value) ?>">
                     <span class="fw-semibold"><?= h($label) ?></span>
                     <span class="d-block small text-muted"><?= h($fxThemeHints[$value]) ?></span>
+                </label>
+            </div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header">
+            <h5 class="mb-0"><i class="bi bi-image me-1"></i>Εικόνα πίσω από το λογότυπο</h5>
+        </div>
+        <div class="card-body">
+            <p class="small text-muted">
+                Ακολουθεί το «Πότε εμφανίζεται». Φαίνεται όπου φαίνεται το μεγάλο λογότυπο,
+                άρα χρειάζεται να έχει ανεβεί λογότυπο.
+            </p>
+            <?php foreach (festiveBanners() as $value => $label): ?>
+            <div class="form-check mb-3">
+                <input class="form-check-input" type="radio" name="festive_banner"
+                       id="fxBanner<?= h($value) ?>" value="<?= h($value) ?>" <?= $fxBanner === $value ? 'checked' : '' ?>>
+                <label class="form-check-label d-block" for="fxBanner<?= h($value) ?>">
+                    <span class="fw-semibold"><?= h($label) ?></span>
+                    <?php if ($value !== 'none'): ?>
+                    <img src="assets/images/festive/bg-<?= h($value) ?>.jpg?v=<?= APP_VERSION ?>" alt="" loading="lazy"
+                         class="d-block rounded mt-1" style="width: 100%; max-width: 420px; height: 92px; object-fit: cover;">
+                    <?php endif; ?>
                 </label>
             </div>
             <?php endforeach; ?>

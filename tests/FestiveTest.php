@@ -72,6 +72,27 @@ final class FestiveTest extends TestCase
         }
     }
 
+    public function testThePictureBehindTheLogoFollowsTheDecorations(): void
+    {
+        $this->assertSame(' fx-banner fx-banner-forest', festiveBannerClass('santa', 'forest'));
+        $this->assertSame('', festiveBannerClass(null, 'forest'), 'no theme, no picture');
+        $this->assertSame('', festiveBannerClass('santa', 'none'));
+        $this->assertSame('', festiveBannerClass('santa', 'no-such-picture'));
+    }
+
+    public function testEveryPictureOnOfferHasItsFileAndItsStyle(): void
+    {
+        $css = file_get_contents(__DIR__ . '/../assets/css/festive.css');
+        foreach (array_keys(festiveBanners()) as $banner) {
+            if ($banner === 'none') {
+                continue;
+            }
+            $this->assertFileExists(__DIR__ . "/../assets/images/festive/bg-$banner.jpg");
+            $this->assertStringContainsString(".fx-banner-$banner::before", $css);
+            $this->assertStringContainsString("images/festive/bg-$banner.jpg", $css);
+        }
+    }
+
     public function testEveryDecorationIsHiddenFromScreenReaders(): void
     {
         foreach (array_keys(festiveThemes()) as $theme) {
