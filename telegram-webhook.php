@@ -14,7 +14,7 @@
  * call directly, so there is no browser request/response to inspect and no
  * access to server-side PHP error logs from here.
  *
- * The only update this currently handles is "/start <token>" - the second
+ * It handles button presses on a call-out (callback_query) and "/start <token>" - the second
  * half of the account-linking handshake started by a "Σύνδεση Telegram"
  * click on notification-preferences.php. Everything else is acknowledged
  * and ignored: Telegram retries on anything but a fast 200, so this must
@@ -36,6 +36,18 @@ if ($expectedSecret === '' || !hash_equals($expectedSecret, $givenSecret)) {
 }
 
 $update = json_decode(file_get_contents('php://input'), true);
+
+if (!empty($update['callback_query'])) {
+    $callback = $update['callback_query'];
+    $result = mobilizationHandleCallback($callback, 'tgApiCall');
+    logAudit('telegram_webhook_message', null, null, [
+        'chat_id' => $callback['message']['chat']['id'] ?? null,
+        'text' => mb_substr((string) ($callback['data'] ?? ''), 0, 200),
+        'outcome' => 'callback:' . $result,
+    ]);
+    echo json_encode(['ok' => true]);
+    exit;
+}
 $text = trim($update['message']['text'] ?? '');
 $chatId = $update['message']['chat']['id'] ?? null;
 

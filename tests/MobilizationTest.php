@@ -114,4 +114,42 @@ final class MobilizationTest extends TestCase
         $this->assertSame($before['none'] - 2, $after['none']);
         $this->assertNull(mobilizationResults(999999999));
     }
+
+    public function testKeyboardHasTheThreeAnswers(): void
+    {
+        $rows = mobilizationKeyboard(12)['inline_keyboard'];
+        $this->assertSame(
+            ['mob:12:yes', 'mob:12:later', 'mob:12:no'],
+            array_map(fn($r) => $r[0]['callback_data'], $rows)
+        );
+    }
+
+    public function testAPressFromTheRecipientsChatIsSaved(): void
+    {
+        $chat = random_int(1_000_000_000, 2_000_000_000);
+        $user = $this->user($chat);
+        $id = mobilizationCreate('Ελάτε', $this->userId);
+        $recipient = (int) $this->row($id, $user)['id'];
+        $sent = [];
+
+        $outcome = mobilizationHandleCallback(
+            ['id' => 'q1', 'data' => "mob:{$recipient}:later", 'message' => ['chat' => ['id' => $chat]]],
+            function (string $method, array $params) use (&$sent) { $sent[] = [$method, $params]; }
+        );
+
+        $this->assertSame('saved', $outcome);
+        $this->assertSame('later', $this->row($id, $user)['answer']);
+        $this->assertSame('answerCallbackQuery', $sent[0][0]);
+        $this->assertSame('q1', $sent[0][1]['callback_query_id']);
+    }
+
+    public function testAPressFromAnotherChatIsRefused(): void
+    {
+        $user = $this->user(random_int(1_000_000_000, 2_000_000_000));
+        $id = mobilizationCreate('Ελάτε', $this->userId);
+        $recipient = (int) $this->row($id, $user)['id'];
+
+        $this->assertSame('invalid', mobilizationAnswerFromTelegram($recipient, 'yes', 42));
+        $this->assertNull($this->row($id, $user)['answer']);
+    }
 }

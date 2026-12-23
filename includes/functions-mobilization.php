@@ -120,3 +120,41 @@ function mobilizationResults(int $broadcastId): ?array {
 
     return ['broadcast' => $broadcast, 'counts' => $counts, 'rows' => $rows];
 }
+
+function mobilizationKeyboard(int $recipientId): array {
+    $rows = [];
+    foreach (MOBILIZATION_ANSWERS as $key => $label) {
+        $rows[] = [['text' => $label, 'callback_data' => "mob:{$recipientId}:{$key}"]];
+    }
+    return ['inline_keyboard' => $rows];
+}
+
+/** A press counts only from the chat the message was sent to. */
+function mobilizationAnswerFromTelegram(int $recipientId, string $answer, $chatId): string {
+    $linked = dbFetchValue(
+        "SELECT u.telegram_chat_id FROM mobilization_broadcast_recipients r
+           JOIN users u ON u.id = r.user_id
+          WHERE r.id = ?",
+        [$recipientId]
+    );
+    if (!$linked || (string) $linked !== (string) $chatId) return 'invalid';
+    return mobilizationAnswer($recipientId, $answer);
+}
+
+/** @param callable $api fn(string $method, array $params) */
+function mobilizationHandleCallback(array $callback, callable $api): string {
+    $chatId = $callback['message']['chat']['id'] ?? null;
+    $matched = preg_match('/^mob:(\d{1,10}):(yes|later|no)$/', (string) ($callback['data'] ?? ''), $m);
+    $result = ($matched && $chatId !== null)
+        ? mobilizationAnswerFromTelegram((int) $m[1], $m[2], $chatId)
+        : 'invalid';
+
+    $text = match ($result) {
+        'saved'  => '✅ Καταγράφηκε: ' . MOBILIZATION_ANSWERS[$m[2]],
+        'closed' => 'Η κινητοποίηση έχει κλείσει',
+        default  => 'Η απάντηση δεν καταγράφηκε',
+    };
+    $api('answerCallbackQuery', ['callback_query_id' => (string) ($callback['id'] ?? ''), 'text' => $text]);
+
+    return $result;
+}
