@@ -8,6 +8,48 @@ if (!defined('VOLUNTEEROPS')) {
 }
 
 /**
+ * Delete newsletters and their send log.
+ *
+ * newsletter_unsubscribes rows are deliberately kept: they hold the tokens
+ * behind the unsubscribe links in emails that were already delivered.
+ *
+ * A campaign in 'sending' is skipped while it shows activity in the last 10
+ * minutes, because the send loop would keep emailing people after the delete.
+ * One stuck in 'sending' (the request died) can be deleted after that.
+ *
+ * @param array $ids Newsletter IDs; anything that is not a positive number is ignored.
+ * @return int[] The IDs that were actually deleted.
+ */
+function deleteNewsletters(array $ids): array {
+    $ids     = array_unique(array_map('intval', array_filter($ids, 'is_scalar')));
+    $deleted = [];
+
+    foreach ($ids as $id) {
+        if ($id <= 0) continue;
+
+        $rows = dbExecute("
+            DELETE FROM newsletters
+            WHERE id = ?
+              AND (status <> 'sending' OR (
+                    updated_at < NOW() - INTERVAL 10 MINUTE
+                    AND NOT EXISTS (
+                        SELECT 1 FROM newsletter_sends s
+                        WHERE s.newsletter_id = newsletters.id
+                          AND s.sent_at > NOW() - INTERVAL 10 MINUTE
+                    )
+              ))
+        ", [$id]);
+
+        if ($rows) {
+            dbExecute("DELETE FROM newsletter_sends WHERE newsletter_id = ?", [$id]);
+            $deleted[] = $id;
+        }
+    }
+
+    return $deleted;
+}
+
+/**
  * Build the recipient user list or count for a newsletter campaign.
  *
  * @param array  $roles   Array of role constants; non-string elements are
