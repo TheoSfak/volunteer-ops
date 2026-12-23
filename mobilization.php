@@ -55,22 +55,22 @@ function mobilizationRenderResults(array $results): void {
         </div>
         <div class="card shadow-sm">
             <div class="table-responsive">
-                <table class="table table-sm align-middle mb-0">
+                <table class="table table-sm align-middle mb-0 admin-mobile-cards">
                     <thead class="table-light">
                         <tr><th>Όνομα</th><th>Τηλέφωνο</th><th>Απάντηση</th><th>Αποστολή</th></tr>
                     </thead>
                     <tbody>
                     <?php foreach ($results['rows'] as $r): ?>
                         <tr>
-                            <td><?= h($r['name']) ?></td>
-                            <td><?php if ($r['phone']): ?><a href="tel:<?= h($r['phone']) ?>"><?= h($r['phone']) ?></a><?php else: ?>—<?php endif; ?></td>
-                            <td>
+                            <td data-label="Όνομα"><?= h($r['name']) ?></td>
+                            <td data-label="Τηλέφωνο"><?php if ($r['phone']): ?><a href="tel:<?= h($r['phone']) ?>"><?= h($r['phone']) ?></a><?php else: ?>—<?php endif; ?></td>
+                            <td data-label="Απάντηση">
                                 <?php if ($r['answer']): ?>
                                 <span class="badge bg-<?= $boxes[$r['answer']][1] ?>"><?= h(MOBILIZATION_ANSWERS[$r['answer']]) ?></span>
                                 <span class="text-muted small"><?= formatDateTime($r['answered_at'], 'H:i') ?></span>
                                 <?php else: ?>—<?php endif; ?>
                             </td>
-                            <td class="small">
+                            <td class="small" data-label="Αποστολή">
                                 <?= $r['channel'] === 'telegram' ? 'Telegram' : ($r['channel'] === 'email' ? 'Email' : '') ?>
                                 <?php if ($r['status'] === 'failed'): ?><span class="badge bg-danger">Απέτυχε</span>
                                 <?php elseif ($r['status'] === 'pending'): ?><span class="badge bg-light text-dark">Σε αναμονή</span><?php endif; ?>
@@ -216,6 +216,9 @@ include __DIR__ . '/includes/header.php';
             <p class="text-muted mb-3">
                 <strong><?= $total ?></strong> ενεργοί εθελοντές: <?= $viaTelegram ?> με Telegram, <?= $viaEmail ?> με email και ειδοποίηση.
             </p>
+            <?php if (!isTelegramConfigured()): ?>
+            <p class="small text-warning-emphasis">Δεν έχει ρυθμιστεί bot Telegram. <a href="settings.php?tab=general">Ρυθμίσεις</a></p>
+            <?php endif; ?>
             <button type="button" class="btn btn-danger btn-lg px-5 py-3 fw-bold" data-bs-toggle="modal" data-bs-target="#mobilizeModal" <?= $total === 0 ? 'disabled' : '' ?>>
                 <i class="bi bi-broadcast me-2"></i>🚨 Άμεση Κινητοποίηση
             </button>
@@ -225,7 +228,7 @@ include __DIR__ . '/includes/header.php';
     <div class="card shadow-sm">
         <div class="card-header bg-white"><strong>Ιστορικό Κινητοποιήσεων</strong></div>
         <div class="table-responsive">
-            <table class="table table-hover align-middle mb-0">
+            <table class="table table-hover align-middle mb-0 admin-mobile-cards">
                 <thead class="table-light">
                     <tr><th>Μήνυμα</th><th>Απαντήσεις</th><th>Από</th><th>Ημ/νία</th><th></th></tr>
                 </thead>
@@ -235,19 +238,19 @@ include __DIR__ . '/includes/header.php';
                 <?php endif; ?>
                 <?php foreach ($history as $b): $a = $answers[$b['id']] ?? []; ?>
                     <tr>
-                        <td>
+                        <td data-label="Μήνυμα">
                             <a href="mobilization.php?id=<?= (int) $b['id'] ?>"><?= h(mb_strimwidth($b['message'], 0, 120, '…')) ?></a>
                             <?php if ((int) $b['is_open']): ?><span class="badge bg-danger">Ανοιχτή</span><?php endif; ?>
                         </td>
-                        <td class="text-nowrap">
+                        <td class="text-nowrap" data-label="Απαντήσεις">
                             <span class="badge bg-success" title="Έρχομαι"><?= $a['yes'] ?? 0 ?></span>
                             <span class="badge bg-warning text-dark" title="Έρχομαι σε 1 ώρα"><?= $a['later'] ?? 0 ?></span>
                             <span class="badge bg-secondary" title="Δεν μπορώ"><?= $a['no'] ?? 0 ?></span>
                             <span class="text-muted small">/ <?= (int) $b['recipients_count'] ?></span>
                         </td>
-                        <td><?= h($b['sender_name'] ?? '—') ?></td>
-                        <td class="text-muted small"><?= formatDateTime($b['created_at']) ?></td>
-                        <td class="text-end">
+                        <td data-label="Από"><?= h($b['sender_name'] ?? '—') ?></td>
+                        <td data-label="Ημ/νία" class="text-muted small"><?= formatDateTime($b['created_at']) ?></td>
+                        <td data-label="Ενέργειες" class="text-end">
                             <form method="post" class="d-inline" onsubmit="return confirm('Οριστική διαγραφή αυτής της κινητοποίησης από το ιστορικό;');">
                                 <?= csrfField() ?>
                                 <input type="hidden" name="action" value="delete">
@@ -286,5 +289,15 @@ include __DIR__ . '/includes/header.php';
         </div>
     </div>
 <?php endif; ?>
+
+<style>
+@media (max-width: 767.98px) {
+    .admin-mobile-cards thead { display: none; }
+    .admin-mobile-cards, .admin-mobile-cards tbody, .admin-mobile-cards tr, .admin-mobile-cards td { display: block; width: 100%; }
+    .admin-mobile-cards tr:not(:has(td[colspan])) { margin: .75rem; width: calc(100% - 1.5rem); padding: .75rem; border: 1px solid var(--bs-border-color); border-radius: .75rem; background: var(--bs-body-bg); }
+    .admin-mobile-cards tr:not(:has(td[colspan])) td { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; padding: .45rem 0; border: 0; text-align: right !important; }
+    .admin-mobile-cards tr:not(:has(td[colspan])) td::before { content: attr(data-label); flex: 0 0 38%; color: var(--bs-secondary-color); font-weight: 600; text-align: left; }
+}
+</style>
 
 <?php include __DIR__ . '/includes/footer.php'; ?>

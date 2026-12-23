@@ -258,4 +258,18 @@ final class MobilizationTest extends TestCase
     {
         $this->assertSame('invalid', mobilizationHandleAnswerRequest('POST', str_repeat('a', 48), 'yes')['state']);
     }
+
+
+    public function testAReminderSkipsThoseDeactivatedSinceTheSend(): void
+    {
+        $leaver = $this->user();
+        $id = mobilizationCreate('Ελάτε', $this->userId);
+        dbExecute("UPDATE users SET is_active = 0 WHERE id = ?", [$leaver]);
+        $log = [];
+
+        mobilizationSend($id, $this->fakes($log), false, false, true);
+
+        $this->assertArrayNotHasKey($leaver, $log['notify']);
+        $this->assertArrayHasKey($this->userId, $log['notify']);
+    }
 }

@@ -194,7 +194,7 @@ function mobilizationSend(int $broadcastId, array $transports, bool $useTelegram
         "SELECT r.id, r.user_id, r.token, u.email, u.telegram_chat_id
            FROM mobilization_broadcast_recipients r
            JOIN users u ON u.id = r.user_id
-          WHERE r.broadcast_id = ? AND r.token IS NOT NULL"
+          WHERE r.broadcast_id = ? AND r.token IS NOT NULL AND u.is_active = 1 AND u.deleted_at IS NULL"
           . ($onlyUnanswered ? " AND r.answer IS NULL" : "") . "
        ORDER BY r.id",
         [$broadcastId]
