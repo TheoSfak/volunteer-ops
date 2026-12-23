@@ -16,6 +16,32 @@
 
 if (!defined('VOLUNTEEROPS')) die('Direct access not permitted');
 
+const TELEGRAM_ALLOWED_UPDATES = ['message', 'callback_query'];
+
+/**
+ * Whether a sendMessage answer means the volunteer's link is gone. Not every
+ * 400: a malformed button or an over-long text is our fault, and clearing on
+ * it would unlink everyone at once.
+ */
+function telegramLinkIsDead(?array $result): bool {
+    if ($result === null || !empty($result['ok'])) return false;
+    $code = (int) ($result['error_code'] ?? 0);
+    if ($code === 403) return true;
+    return $code === 400 && stripos((string) ($result['description'] ?? ''), 'chat not found') !== false;
+}
+
+/**
+ * True when Telegram is sending us button presses. A bot linked before buttons
+ * existed only sends messages until the webhook is registered again.
+ */
+function telegramEnsureButtonUpdates(?callable $register = null): bool {
+    $current = dbFetchValue("SELECT setting_value FROM settings WHERE setting_key = 'telegram_webhook_updates'");
+    if ($current === implode(',', TELEGRAM_ALLOWED_UPDATES)) return true;
+
+    $result = ($register ?? 'registerTelegramWebhook')();
+    return !empty($result['ok']);
+}
+
 function isTelegramConfigured(): bool {
     return trim(getSetting('telegram_bot_token', '')) !== '' && trim(getSetting('telegram_bot_username', '')) !== '';
 }
@@ -180,11 +206,23 @@ function registerTelegramWebhook(?string $tokenOverride = null): array {
     $result = tgApiCall('setWebhook', [
         'url' => $url,
         'secret_token' => $secret,
-        'allowed_updates' => ['message'],
+        'allowed_updates' => TELEGRAM_ALLOWED_UPDATES,
     ], $tokenOverride);
 
+    $ok = $result !== null && !empty($result['ok']);
+    if ($ok) {
+        dbExecute(
+            "INSERT INTO settings (setting_key, setting_value, created_at, updated_at) VALUES ('telegram_webhook_updates', ?, NOW(), NOW())
+             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)",
+            [implode(',', TELEGRAM_ALLOWED_UPDATES)]
+        );
+    } else {
+        // A new bot token that failed to register must not look ready.
+        dbExecute("DELETE FROM settings WHERE setting_key = 'telegram_webhook_updates'");
+    }
+
     return [
-        'ok' => $result !== null && !empty($result['ok']),
+        'ok' => $ok,
         'description' => $result['description'] ?? ($result === null ? 'Δεν ελήφθη απάντηση από το Telegram (πρόβλημα δικτύου).' : ''),
         'url' => $url,
     ];
