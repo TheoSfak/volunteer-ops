@@ -2,7 +2,10 @@
 
 All notable changes to VolunteerOps.
 
-### v3.554.0 - 2026-12-22 (Latest)
+### v3.554.1 - 2026-12-23 (Latest)
+- Android: new APKs with the Back handling. ΕΠΙΔΡΑΣΙΣ 1.1.26 (versionCode 29) and Εθελοντές Σε Δράση 1.0.27 (versionCode 28), signed with the existing keys, so they update over the old install.
+
+### v3.554.0 - 2026-12-22
 - Feature: in a browser, Back asks «Θέλετε να βγείτε;» before it takes you out of the app, and always in the Action Room.
 - Feature: a mission visitor who left by mistake gets straight back into the Action Room, without the QR code or phone number, while the mission is open. Signing out now asks first.
 - Android: the same Back handling is in the source of both apps; it needs new APKs (docs/handover-apk-back-button.md).
