@@ -158,3 +158,101 @@ function mobilizationHandleCallback(array $callback, callable $api): string {
 
     return $result;
 }
+
+function mobilizationTransports(): array {
+    return [
+        'telegram' => fn($chatId, string $text, ?array $keyboard): ?array => tgApiCall(
+            'sendMessage',
+            ['chat_id' => $chatId, 'text' => $text] + ($keyboard ? ['reply_markup' => $keyboard] : [])
+        ),
+        // No notification code, so a call-out cannot be switched off.
+        'notify' => function (int $userId, string $title, string $body, string $url): void {
+            sendNotification($userId, $title, $body, 'warning', '', ['url' => $url]);
+        },
+        'email' => fn(string $to, string $subject, string $html): array => sendEmail($to, $subject, $html),
+        // Telegram allows about 30 messages a second.
+        'pause' => function (): void { usleep(40000); },
+    ];
+}
+
+function mobilizationMarkSent(int $recipientId, string $channel, bool $delivered): void {
+    dbExecute(
+        "UPDATE mobilization_broadcast_recipients SET channel = ?, status = ? WHERE id = ?",
+        [$channel, $delivered ? 'delivered' : 'failed', $recipientId]
+    );
+}
+
+/**
+ * Telegram first (fast), then notification plus email for everyone else and
+ * for Telegram sends that failed.
+ *
+ * @return array{delivered:int,failed:int}
+ */
+function mobilizationSend(int $broadcastId, array $transports, bool $useTelegram, bool $useButtons, bool $onlyUnanswered = false): array {
+    $message = (string) dbFetchValue("SELECT message FROM mobilization_broadcasts WHERE id = ?", [$broadcastId]);
+    $rows = dbFetchAll(
+        "SELECT r.id, r.user_id, r.token, u.email, u.telegram_chat_id
+           FROM mobilization_broadcast_recipients r
+           JOIN users u ON u.id = r.user_id
+          WHERE r.broadcast_id = ? AND r.token IS NOT NULL"
+          . ($onlyUnanswered ? " AND r.answer IS NULL" : "") . "
+       ORDER BY r.id",
+        [$broadcastId]
+    );
+
+    $sent = ['delivered' => 0, 'failed' => 0];
+    $others = [];
+
+    foreach ($rows as $row) {
+        if (!$useTelegram || empty($row['telegram_chat_id'])) {
+            $others[] = $row;
+            continue;
+        }
+        $text = $useButtons ? $message : $message . "\n\nΑπαντήστε εδώ: " . mobilizationAnswerUrl($row['token']);
+        $result = $transports['telegram']($row['telegram_chat_id'], $text, $useButtons ? mobilizationKeyboard((int) $row['id']) : null);
+        $transports['pause']();
+
+        if ($result !== null && !empty($result['ok'])) {
+            mobilizationMarkSent((int) $row['id'], 'telegram', true);
+            $sent['delivered']++;
+            continue;
+        }
+        if (telegramLinkIsDead($result)) {
+            dbExecute(
+                "UPDATE users SET telegram_chat_id = NULL, telegram_username = NULL, telegram_linked_at = NULL WHERE id = ?",
+                [$row['user_id']]
+            );
+        }
+        $others[] = $row;
+    }
+
+    foreach ($others as $row) {
+        $url = mobilizationAnswerUrl($row['token']);
+        $delivered = false;
+        try {
+            $transports['notify']((int) $row['user_id'], '🚨 Άμεση Κινητοποίηση', mb_strimwidth($message, 0, 300, '…'), $url);
+        } catch (Throwable $e) {
+            error_log('Call-out notification failed: ' . $e->getMessage());
+        }
+        try {
+            $html = '<p>' . nl2br(h($message)) . '</p>'
+                . '<p><a href="' . h($url) . '" style="display:inline-block;padding:14px 24px;background:#dc3545;color:#fff;text-decoration:none;border-radius:6px;font-weight:bold">Απαντήστε τώρα</a></p>';
+            // Push has no delivery receipt, so the status reflects the email.
+            $delivered = !empty($transports['email']((string) $row['email'], '🚨 Άμεση Κινητοποίηση', $html)['success']);
+        } catch (Throwable $e) {
+            error_log('Call-out email failed: ' . $e->getMessage());
+        }
+        mobilizationMarkSent((int) $row['id'], 'email', $delivered);
+        $sent[$delivered ? 'delivered' : 'failed']++;
+    }
+
+    dbExecute(
+        "UPDATE mobilization_broadcasts SET
+            delivered_count = (SELECT COUNT(*) FROM mobilization_broadcast_recipients WHERE broadcast_id = ? AND status = 'delivered'),
+            failed_count = (SELECT COUNT(*) FROM mobilization_broadcast_recipients WHERE broadcast_id = ? AND status = 'failed')
+          WHERE id = ?",
+        [$broadcastId, $broadcastId, $broadcastId]
+    );
+
+    return $sent;
+}

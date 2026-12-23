@@ -152,4 +152,85 @@ final class MobilizationTest extends TestCase
         $this->assertSame('invalid', mobilizationAnswerFromTelegram($recipient, 'yes', 42));
         $this->assertNull($this->row($id, $user)['answer']);
     }
+
+    /** Transports that record instead of sending. */
+    private function fakes(array &$log, ?array $telegramReply = ['ok' => true]): array
+    {
+        return [
+            'telegram' => function ($chatId, string $text, ?array $keyboard) use (&$log, $telegramReply) {
+                $log['telegram'][$chatId] = ['text' => $text, 'keyboard' => $keyboard];
+                return $telegramReply;
+            },
+            'notify' => function (int $userId, string $title, string $body, string $url) use (&$log) {
+                $log['notify'][$userId] = $url;
+            },
+            'email' => function (string $to, string $subject, string $html) use (&$log) {
+                $log['email'][$to] = $html;
+                return ['success' => true];
+            },
+            'pause' => function () {},
+        ];
+    }
+
+    private function emailOf(int $userId): string
+    {
+        return (string) dbFetchValue("SELECT email FROM users WHERE id = ?", [$userId]);
+    }
+
+    public function testTelegramGetsButtonsAndOthersGetNotificationAndEmail(): void
+    {
+        $chat = random_int(1_000_000_000, 2_000_000_000);
+        $linked = $this->user($chat);
+        $id = mobilizationCreate('Ελάτε', $this->userId);
+        $log = [];
+
+        mobilizationSend($id, $this->fakes($log), true, true);
+
+        $this->assertNotNull($log['telegram'][$chat]['keyboard']);
+        $this->assertArrayNotHasKey($linked, $log['notify']);
+        $this->assertStringContainsString('mobilization-answer.php?t=', $log['notify'][$this->userId]);
+        $this->assertStringContainsString($this->row($id, $this->userId)['token'], $log['email'][$this->emailOf($this->userId)]);
+        $this->assertSame('telegram', $this->row($id, $linked)['channel']);
+        $this->assertSame('email', $this->row($id, $this->userId)['channel']);
+        $this->assertSame('delivered', $this->row($id, $this->userId)['status']);
+    }
+
+    public function testWithoutButtonsTheLinkIsInTheText(): void
+    {
+        $chat = random_int(1_000_000_000, 2_000_000_000);
+        $this->user($chat);
+        $id = mobilizationCreate('Ελάτε', $this->userId);
+        $log = [];
+
+        mobilizationSend($id, $this->fakes($log), true, false);
+
+        $this->assertNull($log['telegram'][$chat]['keyboard']);
+        $this->assertStringContainsString('mobilization-answer.php?t=', $log['telegram'][$chat]['text']);
+    }
+
+    public function testABlockedChatIsUnlinkedAndFallsBackToEmail(): void
+    {
+        $user = $this->user(random_int(1_000_000_000, 2_000_000_000));
+        $id = mobilizationCreate('Ελάτε', $this->userId);
+        $log = [];
+
+        mobilizationSend($id, $this->fakes($log, ['ok' => false, 'error_code' => 403]), true, true);
+
+        $this->assertSame('email', $this->row($id, $user)['channel']);
+        $this->assertArrayHasKey($this->emailOf($user), $log['email']);
+        $this->assertNull(dbFetchValue("SELECT telegram_chat_id FROM users WHERE id = ?", [$user]));
+    }
+
+    public function testAReminderSkipsThoseWhoAnswered(): void
+    {
+        $other = $this->user();
+        $id = mobilizationCreate('Ελάτε', $this->userId);
+        mobilizationAnswer((int) $this->row($id, $this->userId)['id'], 'yes');
+        $log = [];
+
+        mobilizationSend($id, $this->fakes($log), false, false, true);
+
+        $this->assertArrayNotHasKey($this->userId, $log['notify']);
+        $this->assertArrayHasKey($other, $log['notify']);
+    }
 }
